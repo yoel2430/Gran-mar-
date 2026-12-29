@@ -1,0 +1,1976 @@
+import {
+  AllyRole,
+  AvatarStyleId,
+  AwakeningDef,
+  BaseStats,
+  BossDropTable,
+  ClassDef,
+  ClassId,
+  DerivedStats,
+  DevilFruitId,
+  EnemyDef,
+  EquipSlot,
+  FruitDef,
+  ItemInstance,
+  NpcDef,
+  PetDef,
+  PetId,
+  PlayerData,
+  QuestDef,
+  Rarity,
+  ShipTier,
+  SkillProgress,
+  ZoneDef,
+  ZoneId,
+} from './types';
+
+export const MAX_PLAYER_LEVEL = 120;
+export const MAX_SKILL_LEVEL = 10;
+
+export const SKILL_REQ_LEVELS: Record<number, number> = {
+  2: 5,
+  3: 10,
+  4: 17,
+  5: 25,
+  6: 34,
+  7: 43,
+  8: 52,
+  9: 61,
+  10: 70,
+};
+
+export function skillMasteryReq(level: number): number {
+  return level * 100;
+}
+
+export function skillUpgradeCost(nextLevel: number): number {
+  return nextLevel * 1500;
+}
+
+export function getSkillProgress(p: PlayerData, skillId: string): SkillProgress {
+  return p.skills?.[skillId] || { level: 1, xp: 0 };
+}
+
+export function getSkillMultipliers(skillLevel: number): { dmgMult: number; sizeMult: number; cdMult: number; isMax: boolean } {
+  const lvl = Math.max(1, Math.min(MAX_SKILL_LEVEL, skillLevel));
+  return {
+    dmgMult: 1 + (lvl - 1) * 0.15,
+    sizeMult: 1 + (lvl - 1) * 0.05,
+    cdMult: lvl >= MAX_SKILL_LEVEL ? 0.7 : Number((1 - (lvl - 1) * 0.03).toFixed(2)),
+    isMax: lvl >= MAX_SKILL_LEVEL,
+  };
+}
+
+export const WORLD_WIDTH = 35800;
+export const SEA_Y = 540;
+export const KNOCK_UP_STREAM_MIN_X = 24640;
+export const KNOCK_UP_STREAM_MAX_X = 24960;
+export const INV_MAX = 30;
+export const SAVE_KEY_2D = 'gran_linea_2d_save_v1';
+
+export const HAIR_COLORS = [
+  '#1f2937',
+  '#b91c1c',
+  '#d97706',
+  '#1d4ed8',
+  '#15803d',
+  '#7c3aed',
+  '#f8fafc',
+  '#ec4899',
+];
+
+export interface AvatarStyleDef {
+  id: AvatarStyleId;
+  name: string;
+  desc: string;
+  defaultHair: string;
+  defaultClass: ClassId;
+}
+
+export const AVATAR_STYLES: AvatarStyleDef[] = [
+  {
+    id: 'sombrero_paja',
+    name: 'Estilo Sombrero de Paja',
+    desc: 'Pelo negro revuelto, cicatriz bajo el ojo, chaleco rojo y sombrero de paja.',
+    defaultHair: '#1f2937',
+    defaultClass: 'pugilista',
+  },
+  {
+    id: 'cazador_espadas',
+    name: 'Estilo Cazador de Piratas',
+    desc: 'Pelo verde, bandana, abrigo largo y 3 katanas (1 en la boca al atacar).',
+    defaultHair: '#15803d',
+    defaultClass: 'espadachin',
+  },
+  {
+    id: 'pierna_negra',
+    name: 'Estilo Pierna Negra',
+    desc: 'Flequillo rubio, ceja en espiral, traje negro y cigarrillo con humo.',
+    defaultHair: '#eab308',
+    defaultClass: 'cocinero',
+  },
+  {
+    id: 'navegante_ladrona',
+    name: 'Estilo Navegante',
+    desc: 'Pelo naranja, tatuaje azul en el hombro y bastón Clima-Tact.',
+    defaultHair: '#ea580c',
+    defaultClass: 'navegante',
+  },
+  {
+    id: 'tirador_valiente',
+    name: 'Estilo Tirador Valiente',
+    desc: 'Nariz larga icónica, gafas en la frente, tirachinas gigante y mochila.',
+    defaultHair: '#1f2937',
+    defaultClass: 'tirador',
+  },
+  {
+    id: 'cirujano_muerte',
+    name: 'Estilo Cirujano de la Muerte',
+    desc: 'Gorro blanco con manchas, ojeras, perilla y nodachi al hombro.',
+    defaultHair: '#111827',
+    defaultClass: 'espadachin',
+  },
+];
+
+export const RARITY_COLORS: Record<Rarity, string> = {
+  comun: '#f8fafc',
+  poco_comun: '#4ade80',
+  raro: '#38bdf8',
+  epico: '#c084fc',
+  legendario: '#fbbf24',
+};
+
+export const RARITY_NAMES: Record<Rarity, string> = {
+  comun: 'Común',
+  poco_comun: 'Poco común',
+  raro: 'Raro',
+  epico: 'Épico',
+  legendario: 'Legendario',
+};
+
+export const SLOT_NAMES: Record<EquipSlot, string> = {
+  arma: 'Arma',
+  sombrero: 'Sombrero',
+  abrigo: 'Abrigo',
+  pantalon: 'Pantalón',
+  botas: 'Botas',
+  amuleto: 'Amuleto',
+};
+
+export const BOUNTY_RANKS = [
+  { min: 0, title: 'Novato', bonusPct: 0, color: '#cbd5e1' },
+  { min: 1500, title: 'Pirata Reconocido', bonusPct: 0.08, color: '#38bdf8' },
+  { min: 6000, title: 'Supernova', bonusPct: 0.16, color: '#4ade80' },
+  { min: 18000, title: 'Comandante', bonusPct: 0.28, color: '#c084fc' },
+  { min: 45000, title: 'Emperador del Mar', bonusPct: 0.45, color: '#fbbf24' },
+  { min: 15000000, title: 'Shichibukai', bonusPct: 0.65, color: '#f97316' },
+  { min: 40000000, title: 'Yonko', bonusPct: 0.85, color: '#ef4444' },
+  { min: 100000000, title: 'Rey de los Piratas', bonusPct: 1.15, color: '#fde047' },
+];
+
+export function getBountyRank(bounty: number) {
+  let rank = BOUNTY_RANKS[0];
+  for (const r of BOUNTY_RANKS) {
+    if (bounty >= r.min) rank = r;
+  }
+  return rank;
+}
+
+export const SHIP_TIERS: Record<ShipTier, { name: string; speed: number; maxHp: number; cost: number; color: string; requiresPlan?: boolean }> = {
+  1: { name: 'Bote de Madera', speed: 290, maxHp: 220, cost: 0, color: '#8b5a2b' },
+  2: { name: 'Carabela', speed: 410, maxHp: 480, cost: 4500, color: '#b45309' },
+  3: { name: 'Bergantín Pirata', speed: 540, maxHp: 850, cost: 14000, color: '#1e293b' },
+  4: { name: 'Arca Maxim', speed: 740, maxHp: 1800, cost: 0, color: '#eab308', requiresPlan: true },
+};
+
+export const CLASSES: Record<ClassId, ClassDef> = {
+  espadachin: {
+    id: 'espadachin',
+    name: 'Espadachín',
+    desc: 'Espada · Daño equilibrado y gran velocidad.',
+    color: '#1d4ed8',
+    accent: '#93c5fd',
+    weaponShape: 'espada',
+    attackRange: 86,
+    isRanged: false,
+    baseStats: { fuerza: 11, agilidad: 11, vitalidad: 9, espiritu: 7 },
+    skills: [
+      { id: 'esp_u', key: 'U', name: 'Corte de Aire', desc: 'Onda cortante que viaja al frente.', mpCost: 12, cooldown: 3.5, damageMult: 1.9, range: 340, color: '#60a5fa', isProjectile: true, kind: 'fisico' },
+      { id: 'esp_i', key: 'I', name: 'Tajo Relámpago', desc: 'Avanza rápido atravesando enemigos.', mpCost: 16, cooldown: 5, damageMult: 2.2, range: 170, color: '#38bdf8', dashX: 210, kind: 'fisico' },
+      { id: 'esp_o', key: 'O', name: 'Tres Espadas', desc: 'Triple corte en área alrededor.', mpCost: 22, cooldown: 7, damageMult: 2.6, range: 145, color: '#93c5fd', isAoe: true, multiHit: 2, kind: 'fisico' },
+      { id: 'esp_p', key: 'P', name: 'Cañón del Fénix', desc: 'Gran corte dorado devastador.', mpCost: 30, cooldown: 10, damageMult: 3.4, range: 430, color: '#fbbf24', isProjectile: true, isAoe: true, kind: 'magico' },
+    ],
+  },
+  pugilista: {
+    id: 'pugilista',
+    name: 'Pugilista',
+    desc: 'Puños · Alta vida, resistencia y golpes pesados.',
+    color: '#b91c1c',
+    accent: '#fca5a5',
+    weaponShape: 'punos',
+    attackRange: 68,
+    isRanged: false,
+    baseStats: { fuerza: 13, agilidad: 7, vitalidad: 13, espiritu: 5 },
+    skills: [
+      { id: 'pug_u', key: 'U', name: 'Gancho Férreo', desc: 'Puño brutal con gran retroceso.', mpCost: 10, cooldown: 3.2, damageMult: 2.0, range: 105, color: '#f87171', kind: 'fisico' },
+      { id: 'pug_i', key: 'I', name: 'Embestida', desc: 'Carga frontal que derriba enemigos.', mpCost: 14, cooldown: 5.5, damageMult: 2.3, range: 160, color: '#ef4444', dashX: 190, kind: 'fisico' },
+      { id: 'pug_o', key: 'O', name: 'Impacto Sísmico', desc: 'Golpea el suelo dañando en área.', mpCost: 22, cooldown: 7.5, damageMult: 2.7, range: 160, color: '#f97316', isAoe: true, kind: 'fisico' },
+      { id: 'pug_p', key: 'P', name: 'Puño Titán', desc: 'Explosión física masiva.', mpCost: 30, cooldown: 10.5, damageMult: 3.6, range: 185, color: '#fbbf24', isAoe: true, kind: 'fisico' },
+    ],
+  },
+  tirador: {
+    id: 'tirador',
+    name: 'Tirador',
+    desc: 'Pistola/Rifle · Ataques certeros a distancia.',
+    color: '#15803d',
+    accent: '#86efac',
+    weaponShape: 'pistola',
+    attackRange: 410,
+    isRanged: true,
+    baseStats: { fuerza: 9, agilidad: 13, vitalidad: 8, espiritu: 8 },
+    skills: [
+      { id: 'tir_u', key: 'U', name: 'Bala Certera', desc: 'Proyectil veloz de gran daño.', mpCost: 10, cooldown: 2.8, damageMult: 1.95, range: 480, color: '#fde047', isProjectile: true, kind: 'fisico' },
+      { id: 'tir_i', key: 'I', name: 'Lluvia de Balas', desc: 'Dispara ráfaga múltiple al frente.', mpCost: 18, cooldown: 5.5, damageMult: 1.45, range: 450, color: '#4ade80', isProjectile: true, multiHit: 3, kind: 'fisico' },
+      { id: 'tir_o', key: 'O', name: 'Bala Explosiva', desc: 'Explota al impactar en área.', mpCost: 24, cooldown: 7.5, damageMult: 2.8, range: 430, color: '#f97316', isProjectile: true, isAoe: true, kind: 'magico' },
+      { id: 'tir_p', key: 'P', name: 'Cañón Estrella', desc: 'Proyectil gigante de largo alcance.', mpCost: 32, cooldown: 11, damageMult: 3.7, range: 520, color: '#facc15', isProjectile: true, isAoe: true, kind: 'magico' },
+    ],
+  },
+  cocinero: {
+    id: 'cocinero',
+    name: 'Cocinero',
+    desc: 'Patadas con fuego · Crítico alto y agilidad.',
+    color: '#d97706',
+    accent: '#fde68a',
+    weaponShape: 'pierna',
+    attackRange: 78,
+    isRanged: false,
+    baseStats: { fuerza: 10, agilidad: 13, vitalidad: 8, espiritu: 7 },
+    skills: [
+      { id: 'coc_u', key: 'U', name: 'Patada Giratoria', desc: 'Golpe flameante en área corta.', mpCost: 11, cooldown: 3.2, damageMult: 1.9, range: 120, color: '#fb923c', isAoe: true, kind: 'fisico' },
+      { id: 'coc_i', key: 'I', name: 'Receta Vital', desc: 'Cura 32% de tu vida máxima.', mpCost: 20, cooldown: 10, damageMult: 0, range: 0, color: '#4ade80', isHeal: true, kind: 'magico' },
+      { id: 'coc_o', key: 'O', name: 'Salto Ígneo', desc: 'Atraviesa enemigos envuelto en fuego.', mpCost: 18, cooldown: 6, damageMult: 2.5, range: 170, color: '#f97316', dashX: 200, isAoe: true, kind: 'magico' },
+      { id: 'coc_p', key: 'P', name: 'Pierna del Diablo', desc: 'Ráfaga ardiente de gran crítico.', mpCost: 28, cooldown: 10, damageMult: 3.5, range: 170, color: '#ef4444', isAoe: true, kind: 'magico' },
+    ],
+  },
+  navegante: {
+    id: 'navegante',
+    name: 'Navegante',
+    desc: 'Bastón climático · Daño mágico en área.',
+    color: '#0e7490',
+    accent: '#67e8f9',
+    weaponShape: 'baston',
+    attackRange: 340,
+    isRanged: true,
+    baseStats: { fuerza: 6, agilidad: 9, vitalidad: 8, espiritu: 15 },
+    skills: [
+      { id: 'nav_u', key: 'U', name: 'Rayo de Nube', desc: 'Descarga eléctrica mágica.', mpCost: 12, cooldown: 3.2, damageMult: 2.1, range: 430, color: '#38bdf8', isProjectile: true, kind: 'magico' },
+      { id: 'nav_i', key: 'I', name: 'Espejismo', desc: 'Pulso de viento que empuja en área.', mpCost: 16, cooldown: 5.5, damageMult: 2.1, range: 185, color: '#a5f3fc', isAoe: true, kind: 'magico' },
+      { id: 'nav_o', key: 'O', name: 'Lluvia Calma', desc: 'Recupera HP y golpea con vapor.', mpCost: 22, cooldown: 9.5, damageMult: 1.5, range: 160, color: '#2dd4bf', isHeal: true, isAoe: true, kind: 'magico' },
+      { id: 'nav_p', key: 'P', name: 'Tempo Tormenta', desc: 'Huracán de relámpagos devastador.', mpCost: 34, cooldown: 11, damageMult: 3.8, range: 260, color: '#818cf8', isAoe: true, kind: 'magico' },
+    ],
+  },
+};
+
+export const FRUIT_ORDER: DevilFruitId[] = [
+  'gomu',
+  'bara',
+  'ope',
+  'gura',
+  'mera',
+  'hie',
+  'goro',
+  'magu',
+  'ushi',
+  'tori',
+  'suna',
+];
+
+export const DEVIL_FRUITS: Record<DevilFruitId, FruitDef> = {
+  gomu: {
+    id: 'gomu',
+    name: 'Gomu Gomu (Goma)',
+    type: 'Paramecia',
+    rarity: 'raro',
+    passive: 'Inmunidad a ataques físicos a distancia (balas/flechas).',
+    desc: 'Cuerpo elástico con brazos que se alargan y ráfagas de golpes.',
+    color: '#9333ea',
+    swirlColor: '#e9d5ff',
+    auraColor: '#f472b6',
+    stemShape: 'curl',
+    awakeningName: 'Gear Second',
+    skills: [
+      { id: 'df_gomu_k', key: 'K', name: 'Pistola de Goma', desc: 'Puñetazo estirable de largo alcance.', mpCost: 14, cooldown: 3.6, damageMult: 2.5, range: 360, color: '#f43f5e', isStretch: true, kind: 'fisico' },
+      { id: 'df_gomu_l', key: 'L', name: 'Ametralladora Gomu', desc: 'Ráfaga brutal de golpes elásticos.', mpCost: 24, cooldown: 7.2, damageMult: 1.55, range: 260, color: '#ec4899', multiHit: 4, isAoe: true, kind: 'fisico' },
+    ],
+  },
+  bara: {
+    id: 'bara',
+    name: 'Bara Bara (Separación)',
+    type: 'Paramecia',
+    rarity: 'comun',
+    passive: 'Inmunidad a cortes y ataques de espada.',
+    desc: 'Separa partes del cuerpo flotando con estela azul.',
+    color: '#2563eb',
+    swirlColor: '#93c5fd',
+    auraColor: '#60a5fa',
+    stemShape: 'leaf',
+    awakeningName: 'Festival Infinito',
+    skills: [
+      { id: 'df_bara_k', key: 'K', name: 'Festival Bara', desc: 'Torbellino de partes separadas en área.', mpCost: 13, cooldown: 3.8, damageMult: 2.25, range: 185, color: '#38bdf8', isAoe: true, isSeparate: true, kind: 'fisico' },
+      { id: 'df_bara_l', key: 'L', name: 'Cañón Bara', desc: 'Lanza tu puño flotante con estela azul.', mpCost: 20, cooldown: 6.5, damageMult: 2.75, range: 430, color: '#60a5fa', isProjectile: true, isSeparate: true, kind: 'fisico' },
+    ],
+  },
+  ope: {
+    id: 'ope',
+    name: 'Ope Ope (Operación)',
+    type: 'Paramecia',
+    rarity: 'legendario',
+    passive: '+20% de probabilidad de crítico.',
+    desc: 'Cúpula quirúrgica ROOM y cortes de energía verde.',
+    color: '#e11d48',
+    swirlColor: '#fda4af',
+    auraColor: '#22d3ee',
+    stemShape: 'curl',
+    awakeningName: 'K-ROOM',
+    skills: [
+      { id: 'df_ope_k', key: 'K', name: 'ROOM', desc: 'Crea una cúpula cian que daña y frena enemigos.', mpCost: 20, cooldown: 5.5, damageMult: 2.7, range: 260, color: '#22d3ee', isAoe: true, isRoom: true, isFreeze: true, kind: 'magico' },
+      { id: 'df_ope_l', key: 'L', name: 'Gamma Knife', desc: 'Estocada de energía verde devastadora.', mpCost: 30, cooldown: 8.5, damageMult: 4.1, range: 220, color: '#4ade80', dashX: 210, isAoe: true, kind: 'magico' },
+    ],
+  },
+  gura: {
+    id: 'gura',
+    name: 'Gura Gura (Terremoto)',
+    type: 'Paramecia',
+    rarity: 'legendario',
+    passive: 'Todos los ataques generan ondas de impacto en área.',
+    desc: 'Esferas agrietadas que sacuden la pantalla entera.',
+    color: '#e2e8f0',
+    swirlColor: '#64748b',
+    auraColor: '#f8fafc',
+    stemShape: 'crown',
+    awakeningName: 'Cataclismo',
+    skills: [
+      { id: 'df_gura_k', key: 'K', name: 'Puño Sísmico', desc: 'Grieta sísmica frontal con sacudida de cámara.', mpCost: 22, cooldown: 5.2, damageMult: 3.1, range: 250, color: '#f8fafc', isAoe: true, isQuake: true, kind: 'fisico' },
+      { id: 'df_gura_l', key: 'L', name: 'Maremoto', desc: 'Invoca una gigantesca ola sísmica.', mpCost: 34, cooldown: 9.0, damageMult: 4.2, range: 520, color: '#7dd3fc', isProjectile: true, isAoe: true, isQuake: true, kind: 'magico' },
+    ],
+  },
+  mera: {
+    id: 'mera',
+    name: 'Mera Mera (Fuego)',
+    type: 'Logia',
+    rarity: 'epico',
+    passive: 'Intangibilidad Logia (esquiva golpes físicos sin Haki).',
+    desc: 'Llamas vivientes naranja y amarillo ascendentes.',
+    color: '#ea580c',
+    swirlColor: '#fed7aa',
+    auraColor: '#fb923c',
+    stemShape: 'flame',
+    awakeningName: 'Modo Elemental Completo',
+    skills: [
+      { id: 'df_mera_k', key: 'K', name: 'Puño de Fuego', desc: 'Enorme bola de fuego explosiva.', mpCost: 18, cooldown: 4.4, damageMult: 2.85, range: 470, color: '#f97316', isProjectile: true, isAoe: true, kind: 'magico' },
+      { id: 'df_mera_l', key: 'L', name: 'Entei (Emperador Solar)', desc: 'Sol ígneo gigante en área.', mpCost: 30, cooldown: 8.2, damageMult: 3.9, range: 240, color: '#facc15', isAoe: true, kind: 'magico' },
+    ],
+  },
+  hie: {
+    id: 'hie',
+    name: 'Hie Hie (Hielo)',
+    type: 'Logia',
+    rarity: 'epico',
+    passive: 'Intangibilidad Logia (esquiva golpes físicos sin Haki).',
+    desc: 'Aura celeste cristalina, copos de nieve y congelación.',
+    color: '#0284c7',
+    swirlColor: '#bae6fd',
+    auraColor: '#67e8f9',
+    stemShape: 'leaf',
+    awakeningName: 'Era de Hielo',
+    skills: [
+      { id: 'df_hie_k', key: 'K', name: 'Ice Time', desc: 'Congela enemigos cercanos por 2 segundos.', mpCost: 17, cooldown: 4.6, damageMult: 2.6, range: 240, color: '#38bdf8', isAoe: true, isFreeze: true, kind: 'magico' },
+      { id: 'df_hie_l', key: 'L', name: 'Faisán Azul', desc: 'Proyectil glaciar gigante que congela.', mpCost: 28, cooldown: 8.0, damageMult: 3.6, range: 520, color: '#a5f3fc', isProjectile: true, isAoe: true, isFreeze: true, kind: 'magico' },
+    ],
+  },
+  goro: {
+    id: 'goro',
+    name: 'Goro Goro (Rayo)',
+    type: 'Logia',
+    rarity: 'legendario',
+    passive: 'Intangibilidad Logia (esquiva golpes físicos sin Haki).',
+    desc: 'Rayos amarillos y azules zigzagueantes rodeando el cuerpo.',
+    color: '#facc15',
+    swirlColor: '#0284c7',
+    auraColor: '#fde047',
+    stemShape: 'crown',
+    awakeningName: 'Amaru 200M Voltios',
+    skills: [
+      { id: 'df_goro_k', key: 'K', name: 'El Thor', desc: 'Descarga eléctrica fulminante de largo alcance.', mpCost: 20, cooldown: 4.5, damageMult: 3.15, range: 500, color: '#fde047', isProjectile: true, isAoe: true, kind: 'magico' },
+      { id: 'df_goro_l', key: 'L', name: 'Raigo', desc: 'Esfera eléctrica apocalíptica en área.', mpCost: 34, cooldown: 9.0, damageMult: 4.35, range: 270, color: '#38bdf8', isAoe: true, isQuake: true, kind: 'magico' },
+    ],
+  },
+  magu: {
+    id: 'magu',
+    name: 'Magu Magu (Magma)',
+    type: 'Logia',
+    rarity: 'legendario',
+    passive: 'Intangibilidad Logia (esquiva golpes físicos sin Haki).',
+    desc: 'Gotas de lava roja oscura y humo negro volcánico.',
+    color: '#7f1d1d',
+    swirlColor: '#f97316',
+    auraColor: '#dc2626',
+    stemShape: 'flame',
+    awakeningName: 'Infierno Volcánico',
+    skills: [
+      { id: 'df_magu_k', key: 'K', name: 'Perro de Magma', desc: 'Onda de magma ardiente destructiva.', mpCost: 22, cooldown: 4.8, damageMult: 3.35, range: 470, color: '#ef4444', isProjectile: true, isAoe: true, kind: 'magico' },
+      { id: 'df_magu_l', key: 'L', name: 'Lluvia de Meteoros', desc: 'Meteoritos de lava caen sobre los enemigos.', mpCost: 36, cooldown: 9.2, damageMult: 4.45, range: 300, color: '#f97316', isAoe: true, isMeteors: true, isQuake: true, kind: 'magico' },
+    ],
+  },
+  ushi: {
+    id: 'ushi',
+    name: 'Ushi Ushi: Jirafa',
+    type: 'Zoan',
+    rarity: 'raro',
+    passive: '+25% de Vitalidad (HP Máximo).',
+    desc: 'Orejas, garras y aura roja salvaje de bestia.',
+    color: '#ca8a04',
+    swirlColor: '#fef08a',
+    auraColor: '#ef4444',
+    stemShape: 'leaf',
+    awakeningName: 'Bestia Despertada',
+    skills: [
+      { id: 'df_ushi_k', key: 'K', name: 'Forma Híbrida', desc: 'Impacto bestial que sacude y golpea fuerte.', mpCost: 15, cooldown: 4.2, damageMult: 2.65, range: 170, color: '#f59e0b', isAoe: true, kind: 'fisico' },
+      { id: 'df_ushi_l', key: 'L', name: 'Garra Feroz', desc: 'Salto salvaje atravesando enemigos.', mpCost: 24, cooldown: 7.0, damageMult: 3.25, range: 210, color: '#ef4444', dashX: 240, isAoe: true, kind: 'fisico' },
+    ],
+  },
+  tori: {
+    id: 'tori',
+    name: 'Tori Tori: Fénix',
+    type: 'Zoan Mítica',
+    rarity: 'legendario',
+    passive: 'Vuelo libre en el aire y regeneración con llamas azules.',
+    desc: 'Alas de fuego azul cian dibujadas en la espalda.',
+    color: '#06b6d4',
+    swirlColor: '#fde047',
+    auraColor: '#22d3ee',
+    stemShape: 'crown',
+    awakeningName: 'Renacimiento Fénix',
+    skills: [
+      { id: 'df_tori_k', key: 'K', name: 'Llamas Azules', desc: 'Cura 32% HP y quema en área con fuego cian.', mpCost: 22, cooldown: 6.5, damageMult: 2.6, range: 210, color: '#22d3ee', isHeal: true, isAoe: true, kind: 'magico' },
+      { id: 'df_tori_l', key: 'L', name: 'Vuelo del Fénix', desc: 'Embestida aérea de llamas míticas.', mpCost: 30, cooldown: 8.2, damageMult: 3.9, range: 260, color: '#38bdf8', dashX: 280, isAoe: true, kind: 'magico' },
+    ],
+  },
+  suna: {
+    id: 'suna',
+    name: 'Suna Suna (Arena)',
+    type: 'Logia',
+    rarity: 'epico',
+    passive: 'Intangibilidad Logia (esquiva golpes físicos sin Haki).',
+    desc: 'Remolinos dorados y cuchillas cortantes de arena.',
+    color: '#d97706',
+    swirlColor: '#fef3c7',
+    auraColor: '#f59e0b',
+    stemShape: 'curl',
+    awakeningName: 'Sequía Total',
+    skills: [
+      { id: 'df_suna_k', key: 'K', name: 'Desert Spada', desc: 'Onda cortante de arena a ras de suelo.', mpCost: 19, cooldown: 4.2, damageMult: 3.0, range: 520, color: '#f59e0b', isProjectile: true, isAoe: true, kind: 'magico' },
+      { id: 'df_suna_l', key: 'L', name: 'Sables', desc: 'Tornado masivo de arena que arrasa en área.', mpCost: 30, cooldown: 7.8, damageMult: 3.85, range: 250, color: '#fde68a', isAoe: true, isQuake: true, kind: 'magico' },
+    ],
+  },
+};
+
+export const AWAKENING_REQ_LEVEL = 80;
+export const AWAKENING_REQ_BERRIES = 500000;
+
+export const AWAKENINGS: Record<DevilFruitId, AwakeningDef> = {
+  gomu: {
+    fruitId: 'gomu',
+    tag: 'Gear 5',
+    skillUpgradeDesc: 'Puños gigantes (x3 tamaño) con rayos negros de Haki del Rey y +45% daño.',
+    zName: 'Dios del Sol Nika (20s)',
+    zDesc: 'Cabello y ropa blancos brillantes, vuelo libre y suelo convertido en goma rebotante.',
+    zDuration: 20,
+    zCooldown: 35,
+    visualDesc: 'Cabello blanco ondulado, nube blanca en el cuello y rayos morados/negros.',
+    accentColor: '#f8fafc',
+  },
+  ope: {
+    fruitId: 'ope',
+    tag: 'K-Room',
+    skillUpgradeDesc: 'El domo ROOM cubre toda la pantalla sin drenar MP y +45% daño.',
+    zName: 'Puncture Wille',
+    zDesc: 'Espada gigante que atraviesa todo el mapa causando daño masivo inbloqueable.',
+    zDuration: 0,
+    zCooldown: 28,
+    visualDesc: 'Aura azul eléctrica intensa y espada alargada hasta el borde de la pantalla.',
+    accentColor: '#38bdf8',
+  },
+  gura: {
+    fruitId: 'gura',
+    tag: 'Cataclismo',
+    skillUpgradeDesc: 'Grietas sísmicas en toda la pantalla que atraen enemigos y +45% daño.',
+    zName: 'Inclinación del Mundo',
+    zDesc: 'Inclina la pantalla 15° y golpea con un terremoto masivo a todos los enemigos visibles.',
+    zDuration: 2.6,
+    zCooldown: 30,
+    visualDesc: 'Dos esferas sísmicas brillantes permanentes en ambas manos.',
+    accentColor: '#f8fafc',
+  },
+  mera: {
+    fruitId: 'mera',
+    tag: 'Sol Azul',
+    skillUpgradeDesc: 'Fuego azul/blanco con el doble de velocidad, quemadura intensa y +45% daño.',
+    zName: 'Enkai: Prominencia',
+    zDesc: 'Invoca una estrella de fuego azul que incinera a los enemigos cercanos durante 8s.',
+    zDuration: 8,
+    zCooldown: 30,
+    visualDesc: 'Sprite envuelto en fuego azul intenso con chispas blancas.',
+    accentColor: '#60a5fa',
+  },
+  hie: {
+    fruitId: 'hie',
+    tag: 'Edad de Hielo',
+    skillUpgradeDesc: 'Congela durante 4 segundos completos, reduce defensa enemiga a 0 y +45% daño.',
+    zName: 'Ice Age',
+    zDesc: 'Congela el suelo y el mar visible por 10s, permitiendo caminar sobre el océano.',
+    zDuration: 10,
+    zCooldown: 32,
+    visualDesc: 'Cuerpo cristalizado en hielo brillante y ventisca constante.',
+    accentColor: '#67e8f9',
+  },
+  goro: {
+    fruitId: 'goro',
+    tag: 'Amaru',
+    skillUpgradeDesc: 'Rayos el doble de rápidos que paralizan 1.5s con cada impacto y +45% daño.',
+    zName: '200M Voltios: Amaru (20s)',
+    zDesc: 'El sprite crece x1.5 como un gigante de rayo dorado/azul con tambores eléctricos.',
+    zDuration: 20,
+    zCooldown: 36,
+    visualDesc: 'Gigante luminoso deidad del trueno con tambores eléctricos.',
+    accentColor: '#fde047',
+  },
+  magu: {
+    fruitId: 'magu',
+    tag: 'Infierno',
+    skillUpgradeDesc: 'Los charcos de magma duran 10s, explotan al desaparecer y +45% daño.',
+    zName: 'Juicio Volcánico',
+    zDesc: 'Hace erupcionar volcanes de lava debajo de cada enemigo visible en pantalla.',
+    zDuration: 0,
+    zCooldown: 28,
+    visualDesc: 'Brazos de magma incandescente y humo volcánico denso.',
+    accentColor: '#ef4444',
+  },
+  tori: {
+    fruitId: 'tori',
+    tag: 'Llama Eterna',
+    skillUpgradeDesc: 'Curación duplicada que también cura a los aliados IA cercanos y +45% daño.',
+    zName: 'Renacimiento',
+    zDesc: 'Al morir con energía de despertar, revives automáticamente con 60% HP en fuego azul.',
+    zDuration: 0,
+    zCooldown: 45,
+    visualDesc: 'Alas gigantes de fénix con estela de plumas azules y doradas.',
+    accentColor: '#22d3ee',
+  },
+  bara: {
+    fruitId: 'bara',
+    tag: 'Sobrecarga',
+    skillUpgradeDesc: '+60% área de impacto, cooldowns a la mitad y +45% daño.',
+    zName: 'Sobrecarga de Fruta (20s)',
+    zDesc: 'Duplica la velocidad de ataque y otorga superarmadura (inmunidad a retroceso).',
+    zDuration: 20,
+    zCooldown: 32,
+    visualDesc: 'Aura dorada pulsante con partículas elementales.',
+    accentColor: '#fbbf24',
+  },
+  ushi: {
+    fruitId: 'ushi',
+    tag: 'Sobrecarga',
+    skillUpgradeDesc: '+60% área de impacto, cooldowns a la mitad y +45% daño.',
+    zName: 'Sobrecarga de Fruta (20s)',
+    zDesc: 'Duplica la velocidad de ataque y otorga superarmadura (inmunidad a retroceso).',
+    zDuration: 20,
+    zCooldown: 32,
+    visualDesc: 'Aura dorada pulsante con partículas elementales.',
+    accentColor: '#fbbf24',
+  },
+  suna: {
+    fruitId: 'suna',
+    tag: 'Sobrecarga',
+    skillUpgradeDesc: '+60% área de impacto, cooldowns a la mitad y +45% daño.',
+    zName: 'Sobrecarga de Fruta (20s)',
+    zDesc: 'Duplica la velocidad de ataque y otorga superarmadura (inmunidad a retroceso).',
+    zDuration: 20,
+    zCooldown: 32,
+    visualDesc: 'Aura dorada pulsante con partículas elementales.',
+    accentColor: '#fbbf24',
+  },
+};
+
+export function pickRandomDevilFruitTemplate(highTierBias = false): string {
+  const pool: DevilFruitId[] = highTierBias
+    ? ['ope', 'gura', 'goro', 'magu', 'tori', 'mera', 'hie', 'ushi', 'gomu']
+    : ['bara', 'gomu', 'ushi', 'mera', 'hie', 'ope', 'gura', 'goro', 'magu', 'tori'];
+  return `fruta_${pool[Math.floor(Math.random() * pool.length)]}`;
+}
+
+const SAFE_W = 1480;
+const COMBAT_W = 2800;
+
+export const ZONES: ZoneDef[] = [
+  // === 1. VILLA MOLINO (Segura ↔ Combate) ===
+  {
+    id: 'puerto_molino',
+    name: 'Villa Molino · Puerto',
+    levelRange: 'Zona Segura',
+    isSafeZone: true,
+    minLevel: 1,
+    minPower: 0,
+    lore: 'Puerto pacífico protegido por el viejo molino de viento. Aquí encontrarás misiones, tienda naval, herrería y el tablón de cazarrecompensas antes de adentrarte en el Bosque Pirata.',
+    theme: 'villa',
+    startX: 0,
+    endX: SAFE_W,
+    groundY: 500,
+    dockX: 120,
+    skyTop: '#38bdf8',
+    skyBottom: '#bae6fd',
+    groundColor: '#4d9b44',
+    npcs: ['npc_alcalde', 'npc_tablon_1', 'npc_herrero_1', 'npc_tienda_1', 'npc_vegapunk_test', 'npc_astillero_1'],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [
+      { x: 420, y: 390, w: 220, h: 20, style: 'madera' },
+      { x: 820, y: 390, w: 220, h: 20, style: 'madera' },
+    ],
+    portals: [
+      {
+        id: 'p_molino_to_mar',
+        x: 110,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'mar_abierto',
+        targetSpawnX: 250,
+        label: 'Mar Abierto · Barco',
+        minLevel: 1,
+        color: '#06b6d4',
+        side: 'left',
+      },
+      {
+        id: 'p_molino_to_bosque',
+        x: SAFE_W - 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'isla_inicio',
+        targetSpawnX: 250,
+        label: 'Bosque Pirata',
+        minLevel: 1,
+        color: '#4ade80',
+        side: 'right',
+      },
+    ],
+  },
+  {
+    id: 'isla_inicio',
+    name: 'Bosque Pirata',
+    levelRange: 'Nv. 1-10',
+    isSafeZone: false,
+    minLevel: 1,
+    minPower: 0,
+    lore: 'Sendero boscoso a las afueras de Villa Molino tomado por los Bandidos de la Montaña. Al fondo del claro aguarda el arrogante Jefe Higuma.',
+    theme: 'villa',
+    startX: 0,
+    endX: COMBAT_W,
+    groundY: 500,
+    dockX: 100,
+    skyTop: '#2ea5e3',
+    skyBottom: '#a5e1fa',
+    groundColor: '#3f8a39',
+    npcs: [],
+    enemies: ['bandido_montana', 'boss_higuma'],
+    enemyIds: ['bandido_montana'],
+    bossId: 'boss_higuma',
+    chestXs: [340, 720, 1100, 1480, 1860, 2220, 2500],
+    platforms: [
+      { x: 380, y: 405, w: 200, h: 20, style: 'madera' },
+      { x: 760, y: 335, w: 190, h: 20, style: 'tierra' },
+      { x: 1140, y: 405, w: 220, h: 20, style: 'madera' },
+      { x: 1560, y: 335, w: 200, h: 20, style: 'tierra' },
+      { x: 1980, y: 400, w: 210, h: 20, style: 'madera' },
+      { x: 2340, y: 340, w: 180, h: 20, style: 'tierra' },
+    ],
+    portals: [
+      {
+        id: 'p_bosque_to_molino',
+        x: 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'puerto_molino',
+        targetSpawnX: SAFE_W - 250,
+        label: 'Villa Molino · Puerto',
+        minLevel: 1,
+        color: '#38bdf8',
+        side: 'left',
+      },
+      {
+        id: 'p_bosque_to_shell',
+        x: COMBAT_W - 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'ciudad_shell_puerto',
+        targetSpawnX: 250,
+        label: 'Base Shell · Pueblo',
+        minLevel: 10,
+        color: '#60a5fa',
+        side: 'right',
+      },
+    ],
+  },
+
+  // === 2. CIUDAD SHELL (Segura ↔ Combate) ===
+  {
+    id: 'ciudad_shell_puerto',
+    name: 'Base Shell · Pueblo',
+    levelRange: 'Zona Segura',
+    isSafeZone: true,
+    minLevel: 10,
+    minPower: 0,
+    lore: 'Pueblo costero bajo la mirada de la 153.ª División. Koby y el Herrero Naval te preparan antes de asaltar la Fortaleza Shell.',
+    theme: 'marina',
+    startX: 0,
+    endX: SAFE_W,
+    groundY: 500,
+    dockX: 120,
+    skyTop: '#2563eb',
+    skyBottom: '#93c5fd',
+    groundColor: '#94a3b8',
+    npcs: ['npc_astillero_2', 'npc_mis_2', 'npc_tablon_2', 'npc_herrero_2'],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [
+      { x: 460, y: 390, w: 220, h: 20, style: 'piedra' },
+      { x: 860, y: 390, w: 220, h: 20, style: 'piedra' },
+    ],
+    portals: [
+      {
+        id: 'p_shellp_to_bosque',
+        x: 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'isla_inicio',
+        targetSpawnX: COMBAT_W - 250,
+        label: 'Bosque Pirata',
+        minLevel: 1,
+        color: '#4ade80',
+        side: 'left',
+      },
+      {
+        id: 'p_shellp_to_shell',
+        x: SAFE_W - 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'ciudad_shell',
+        targetSpawnX: 250,
+        label: 'Fortaleza Shell',
+        minLevel: 10,
+        color: '#3b82f6',
+        side: 'right',
+      },
+    ],
+  },
+  {
+    id: 'ciudad_shell',
+    name: 'Fortaleza Shell',
+    levelRange: 'Nv. 10-20',
+    isSafeZone: false,
+    minLevel: 10,
+    minPower: 1400,
+    lore: 'Patio militar dominado por el tiránico Capitán Mano de Hacha Morgan. Abre paso entre los soldados rasos hasta su estatua.',
+    theme: 'marina',
+    startX: 0,
+    endX: COMBAT_W,
+    groundY: 500,
+    dockX: 100,
+    skyTop: '#1d4ed8',
+    skyBottom: '#7db4fb',
+    groundColor: '#8191a6',
+    npcs: [],
+    enemies: ['soldado_raso', 'boss_morgan'],
+    enemyIds: ['soldado_raso'],
+    bossId: 'boss_morgan',
+    chestXs: [340, 720, 1100, 1480, 1860, 2220, 2500],
+    platforms: [
+      { x: 400, y: 400, w: 210, h: 20, style: 'piedra' },
+      { x: 820, y: 325, w: 210, h: 20, style: 'piedra' },
+      { x: 1240, y: 395, w: 220, h: 20, style: 'piedra' },
+      { x: 1680, y: 330, w: 210, h: 20, style: 'piedra' },
+      { x: 2100, y: 395, w: 210, h: 20, style: 'piedra' },
+    ],
+    portals: [
+      {
+        id: 'p_shell_to_shellp',
+        x: 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'ciudad_shell_puerto',
+        targetSpawnX: SAFE_W - 250,
+        label: 'Base Shell · Pueblo',
+        minLevel: 10,
+        color: '#38bdf8',
+        side: 'left',
+      },
+      {
+        id: 'p_shell_to_payasop',
+        x: COMBAT_W - 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'villa_payaso_puerto',
+        targetSpawnX: 250,
+        label: 'Villa Payaso · Puerto',
+        minLevel: 20,
+        color: '#c084fc',
+        side: 'right',
+      },
+    ],
+  },
+
+  // === 3. VILLA PAYASO (Segura ↔ Combate) ===
+  {
+    id: 'villa_payaso_puerto',
+    name: 'Villa Payaso · Puerto',
+    levelRange: 'Zona Segura',
+    isSafeZone: true,
+    minLevel: 20,
+    minPower: 0,
+    lore: 'Refugio del alcalde Boodle y del legendario Maestro Ray, quien enseña el poder del Haki (Nv.25) lejos de los cañones de Buggy.',
+    theme: 'payaso',
+    startX: 0,
+    endX: SAFE_W,
+    groundY: 500,
+    dockX: 120,
+    skyTop: '#9333ea',
+    skyBottom: '#f5d0fe',
+    groundColor: '#b45309',
+    npcs: ['npc_astillero_3', 'npc_mis_3', 'npc_ray', 'npc_tienda_3'],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [
+      { x: 460, y: 390, w: 220, h: 20, style: 'lona' },
+      { x: 860, y: 390, w: 220, h: 20, style: 'madera' },
+    ],
+    portals: [
+      {
+        id: 'p_payasop_to_shell',
+        x: 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'ciudad_shell',
+        targetSpawnX: COMBAT_W - 250,
+        label: 'Fortaleza Shell',
+        minLevel: 10,
+        color: '#60a5fa',
+        side: 'left',
+      },
+      {
+        id: 'p_payasop_to_payaso',
+        x: SAFE_W - 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'villa_payaso',
+        targetSpawnX: 250,
+        label: 'Circo de Buggy',
+        minLevel: 20,
+        color: '#e879f9',
+        side: 'right',
+      },
+    ],
+  },
+  {
+    id: 'villa_payaso',
+    name: 'Circo de Buggy',
+    levelRange: 'Nv. 20-30',
+    isSafeZone: false,
+    minLevel: 20,
+    minPower: 2800,
+    lore: 'Carpa ocupada por los piratas acróbatas del Payaso Buggy. Su fruta Bara Bara lo hace inmune a cortes sin Haki.',
+    theme: 'payaso',
+    startX: 0,
+    endX: COMBAT_W,
+    groundY: 500,
+    dockX: 100,
+    skyTop: '#7e22ce',
+    skyBottom: '#e9d5ff',
+    groundColor: '#9c4508',
+    npcs: [],
+    enemies: ['pirata_acrobata', 'boss_buggy'],
+    enemyIds: ['pirata_acrobata'],
+    bossId: 'boss_buggy',
+    chestXs: [340, 720, 1100, 1480, 1860, 2220, 2500],
+    platforms: [
+      { x: 420, y: 395, w: 210, h: 20, style: 'lona' },
+      { x: 840, y: 320, w: 210, h: 20, style: 'lona' },
+      { x: 1280, y: 395, w: 220, h: 20, style: 'madera' },
+      { x: 1720, y: 325, w: 210, h: 20, style: 'lona' },
+      { x: 2140, y: 395, w: 210, h: 20, style: 'madera' },
+    ],
+    portals: [
+      {
+        id: 'p_payaso_to_payasop',
+        x: 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'villa_payaso_puerto',
+        targetSpawnX: SAFE_W - 250,
+        label: 'Villa Payaso · Puerto',
+        minLevel: 20,
+        color: '#38bdf8',
+        side: 'left',
+      },
+      {
+        id: 'p_payaso_to_baratiep',
+        x: COMBAT_W - 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'baratie_puerto',
+        targetSpawnX: 250,
+        label: 'Baratie · Salón',
+        minLevel: 30,
+        color: '#fb923c',
+        side: 'right',
+      },
+    ],
+  },
+
+  // === 4. BARATIE (Segura ↔ Combate) ===
+  {
+    id: 'baratie_puerto',
+    name: 'Baratie · Salón',
+    levelRange: 'Zona Segura',
+    isSafeZone: true,
+    minLevel: 30,
+    minPower: 0,
+    lore: 'Interior cálido del restaurante flotante del Chef Zeff. Repara tu equipo en la fragua antes de salir a la cubierta asediada.',
+    theme: 'baratie',
+    startX: 0,
+    endX: SAFE_W,
+    groundY: 500,
+    dockX: 120,
+    skyTop: '#ea580c',
+    skyBottom: '#fde68a',
+    groundColor: '#7c5332',
+    npcs: ['npc_astillero_4', 'npc_mis_4', 'npc_herrero_4'],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [
+      { x: 460, y: 390, w: 220, h: 20, style: 'barco' },
+      { x: 860, y: 390, w: 220, h: 20, style: 'barco' },
+    ],
+    portals: [
+      {
+        id: 'p_baratiep_to_payaso',
+        x: 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'villa_payaso',
+        targetSpawnX: COMBAT_W - 250,
+        label: 'Circo de Buggy',
+        minLevel: 20,
+        color: '#c084fc',
+        side: 'left',
+      },
+      {
+        id: 'p_baratiep_to_baratie',
+        x: SAFE_W - 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'baratie',
+        targetSpawnX: 250,
+        label: 'Cubierta Baratie',
+        minLevel: 30,
+        color: '#f59e0b',
+        side: 'right',
+      },
+    ],
+  },
+  {
+    id: 'baratie',
+    name: 'Cubierta Baratie',
+    levelRange: 'Nv. 30-45',
+    isSafeZone: false,
+    minLevel: 30,
+    minPower: 4600,
+    lore: 'La cubierta exterior del Baratie bajo el asedio de la armada blindada de Don Krieg.',
+    theme: 'baratie',
+    startX: 0,
+    endX: COMBAT_W,
+    groundY: 500,
+    dockX: 100,
+    skyTop: '#c2410c',
+    skyBottom: '#fcd34d',
+    groundColor: '#6d4729',
+    npcs: [],
+    enemies: ['pirata_krieg', 'boss_krieg'],
+    enemyIds: ['pirata_krieg'],
+    bossId: 'boss_krieg',
+    chestXs: [340, 720, 1100, 1480, 1860, 2220, 2500],
+    platforms: [
+      { x: 400, y: 395, w: 220, h: 20, style: 'barco' },
+      { x: 840, y: 325, w: 210, h: 20, style: 'barco' },
+      { x: 1280, y: 395, w: 220, h: 20, style: 'barco' },
+      { x: 1720, y: 320, w: 210, h: 20, style: 'barco' },
+      { x: 2140, y: 395, w: 220, h: 20, style: 'barco' },
+    ],
+    portals: [
+      {
+        id: 'p_baratie_to_baratiep',
+        x: 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'baratie_puerto',
+        targetSpawnX: SAFE_W - 250,
+        label: 'Baratie · Salón',
+        minLevel: 30,
+        color: '#38bdf8',
+        side: 'left',
+      },
+      {
+        id: 'p_baratie_to_alabastap',
+        x: COMBAT_W - 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'alabasta_puerto',
+        targetSpawnX: 250,
+        label: 'Alabasta · Oasis',
+        minLevel: 45,
+        color: '#fbbf24',
+        side: 'right',
+      },
+    ],
+  },
+
+  // === 5. ALABASTA (Segura ↔ Combate) ===
+  {
+    id: 'alabasta_puerto',
+    name: 'Alabasta · Oasis',
+    levelRange: 'Zona Segura',
+    isSafeZone: true,
+    minLevel: 45,
+    minPower: 0,
+    lore: 'Oasis real resguardado por la Princesa Vivi y el Herrero Real. Descansa aquí antes de internarte en las tormentas del desierto.',
+    theme: 'alabasta',
+    startX: 0,
+    endX: SAFE_W,
+    groundY: 500,
+    dockX: 120,
+    skyTop: '#d97706',
+    skyBottom: '#fef3c7',
+    groundColor: '#e7b55c',
+    npcs: ['npc_astillero_5', 'npc_mis_5', 'npc_herrero_5'],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [
+      { x: 460, y: 390, w: 220, h: 20, style: 'arena' },
+      { x: 860, y: 390, w: 220, h: 20, style: 'arena' },
+    ],
+    portals: [
+      {
+        id: 'p_alabastap_to_baratie',
+        x: 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'baratie',
+        targetSpawnX: COMBAT_W - 250,
+        label: 'Cubierta Baratie',
+        minLevel: 30,
+        color: '#fb923c',
+        side: 'left',
+      },
+      {
+        id: 'p_alabastap_to_alabasta',
+        x: SAFE_W - 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'alabasta',
+        targetSpawnX: 250,
+        label: 'Desierto Alabasta',
+        minLevel: 45,
+        color: '#f59e0b',
+        side: 'right',
+      },
+    ],
+  },
+  {
+    id: 'alabasta',
+    name: 'Desierto Alabasta',
+    levelRange: 'Nv. 45-65',
+    isSafeZone: false,
+    minLevel: 45,
+    minPower: 7200,
+    lore: 'Dunas interminables azotadas por Baroque Works, Kung-Fu Dugongs y el temible Shichibukai Sir Crocodile (Logia de Arena).',
+    theme: 'alabasta',
+    startX: 0,
+    endX: COMBAT_W,
+    groundY: 500,
+    dockX: 100,
+    skyTop: '#b45309',
+    skyBottom: '#fde68a',
+    groundColor: '#d9a44b',
+    npcs: [],
+    enemies: ['baroque_agent', 'kung_fu_dugong', 'boss_crocodile'],
+    enemyIds: ['baroque_agent', 'kung_fu_dugong'],
+    bossId: 'boss_crocodile',
+    chestXs: [340, 720, 1100, 1480, 1860, 2220, 2500],
+    platforms: [
+      { x: 420, y: 400, w: 210, h: 20, style: 'arena' },
+      { x: 860, y: 330, w: 220, h: 20, style: 'arena' },
+      { x: 1320, y: 400, w: 220, h: 20, style: 'arena' },
+      { x: 1780, y: 325, w: 220, h: 20, style: 'arena' },
+      { x: 2200, y: 400, w: 220, h: 20, style: 'arena' },
+    ],
+    portals: [
+      {
+        id: 'p_alabasta_to_alabastap',
+        x: 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'alabasta_puerto',
+        targetSpawnX: SAFE_W - 250,
+        label: 'Alabasta · Oasis',
+        minLevel: 45,
+        color: '#38bdf8',
+        side: 'left',
+      },
+      {
+        id: 'p_alabasta_to_skypieap',
+        x: COMBAT_W - 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'skypiea_puerto',
+        targetSpawnX: 250,
+        label: 'Skypiea · Puerto Nube',
+        minLevel: 65,
+        color: '#7dd3fc',
+        side: 'right',
+      },
+    ],
+  },
+
+  // === 6. SKYPIEA (Segura ↔ Combate) ===
+  {
+    id: 'skypiea_puerto',
+    name: 'Skypiea · Puerto Nube',
+    levelRange: 'Zona Segura',
+    isSafeZone: true,
+    minLevel: 65,
+    minPower: 0,
+    lore: 'Muelle celestial de nubes blancas atendido por Conis. Abastécete antes de enfrentar los rayos del Dios Enel.',
+    theme: 'skypiea',
+    startX: 0,
+    endX: SAFE_W,
+    groundY: 460,
+    dockX: 120,
+    skyTop: '#0369a1',
+    skyBottom: '#7dd3fc',
+    groundColor: '#f1f5f9',
+    npcs: ['npc_astillero_6', 'npc_mis_6', 'npc_tienda_6'],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [
+      { x: 460, y: 350, w: 220, h: 22, style: 'nube' },
+      { x: 860, y: 350, w: 220, h: 22, style: 'nube' },
+    ],
+    portals: [
+      {
+        id: 'p_skypieap_to_alabasta',
+        x: 95,
+        y: 460,
+        radius: 56,
+        targetZoneId: 'alabasta',
+        targetSpawnX: COMBAT_W - 250,
+        label: 'Desierto Alabasta',
+        minLevel: 45,
+        color: '#fbbf24',
+        side: 'left',
+      },
+      {
+        id: 'p_skypieap_to_skypiea',
+        x: SAFE_W - 95,
+        y: 460,
+        radius: 56,
+        targetZoneId: 'skypiea',
+        targetSpawnX: 250,
+        label: 'Ruinas de Skypiea',
+        minLevel: 65,
+        color: '#38bdf8',
+        side: 'right',
+      },
+    ],
+  },
+  {
+    id: 'skypiea',
+    name: 'Ruinas de Skypiea',
+    levelRange: 'Nv. 65-85',
+    isSafeZone: false,
+    minLevel: 65,
+    minPower: 10800,
+    lore: 'Upper Yard flotante custodiado por Guerreros Shandia, Sacerdotes del Cielo y Dios Enel con su Logia Goro Goro.',
+    theme: 'skypiea',
+    startX: 0,
+    endX: COMBAT_W,
+    groundY: 460,
+    dockX: 100,
+    skyTop: '#0284c7',
+    skyBottom: '#bae6fd',
+    groundColor: '#e2e8f0',
+    npcs: [],
+    enemies: ['guerrero_shandia', 'sacerdote_cielo', 'boss_enel'],
+    enemyIds: ['guerrero_shandia', 'sacerdote_cielo'],
+    bossId: 'boss_enel',
+    chestXs: [340, 720, 1100, 1480, 1860, 2220, 2500],
+    platforms: [
+      { x: 420, y: 355, w: 220, h: 22, style: 'nube' },
+      { x: 860, y: 275, w: 220, h: 22, style: 'nube' },
+      { x: 1320, y: 350, w: 230, h: 22, style: 'nube' },
+      { x: 1780, y: 270, w: 220, h: 22, style: 'nube' },
+      { x: 2200, y: 350, w: 220, h: 22, style: 'nube' },
+    ],
+    portals: [
+      {
+        id: 'p_skypiea_to_skypieap',
+        x: 95,
+        y: 460,
+        radius: 56,
+        targetZoneId: 'skypiea_puerto',
+        targetSpawnX: SAFE_W - 250,
+        label: 'Skypiea · Puerto Nube',
+        minLevel: 65,
+        color: '#38bdf8',
+        side: 'left',
+      },
+      {
+        id: 'p_skypiea_to_mfp',
+        x: COMBAT_W - 95,
+        y: 460,
+        radius: 56,
+        targetZoneId: 'marineford_puerto',
+        targetSpawnX: 250,
+        label: 'Marineford · Muelle Aliado',
+        minLevel: 85,
+        color: '#f87171',
+        side: 'right',
+      },
+    ],
+  },
+
+  // === 7. MARINEFORD (Segura ↔ Combate) ===
+  {
+    id: 'marineford_puerto',
+    name: 'Marineford · Muelle Aliado',
+    levelRange: 'Zona Segura',
+    isSafeZone: true,
+    minLevel: 85,
+    minPower: 0,
+    lore: 'Cuartel de mando aliado antes de cruzar hacia la plaza principal. En la plataforma elevada se oculta el laboratorio del Sabio Vegapunk.',
+    theme: 'marineford',
+    startX: 0,
+    endX: SAFE_W,
+    groundY: 500,
+    dockX: 120,
+    skyTop: '#1e3a8a',
+    skyBottom: '#93c5fd',
+    groundColor: '#cbd5e1',
+    npcs: ['npc_astillero_7', 'npc_mis_7', 'npc_herrero_7', 'npc_vegapunk_mf'],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [
+      { x: 560, y: 390, w: 220, h: 20, style: 'hielo' },
+      { x: 860, y: 295, w: 240, h: 20, style: 'nube' },
+    ],
+    portals: [
+      {
+        id: 'p_mfp_to_skypiea',
+        x: 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'skypiea',
+        targetSpawnX: COMBAT_W - 250,
+        label: 'Ruinas de Skypiea',
+        minLevel: 65,
+        color: '#7dd3fc',
+        side: 'left',
+      },
+      {
+        id: 'p_mfp_to_mf',
+        x: SAFE_W - 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'marineford',
+        targetSpawnX: 250,
+        label: 'Plaza de Marineford',
+        minLevel: 85,
+        color: '#ef4444',
+        side: 'right',
+      },
+    ],
+  },
+  {
+    id: 'marineford',
+    name: 'Plaza de Marineford',
+    levelRange: 'Nv. 85-100+',
+    isSafeZone: false,
+    minLevel: 85,
+    minPower: 15500,
+    lore: 'El campo de batalla definitivo. Vicealmirantes, Pacifistas PX y el implacable Almirante Akainu defienden la fortaleza.',
+    theme: 'marineford',
+    startX: 0,
+    endX: COMBAT_W,
+    groundY: 500,
+    dockX: 100,
+    skyTop: '#172554',
+    skyBottom: '#60a5fa',
+    groundColor: '#b8c4d4',
+    npcs: [],
+    enemies: ['vicealmirante', 'pacifista', 'boss_akainu'],
+    enemyIds: ['vicealmirante', 'pacifista'],
+    bossId: 'boss_akainu',
+    chestXs: [340, 720, 1100, 1480, 1860, 2220, 2500],
+    platforms: [
+      { x: 420, y: 390, w: 220, h: 22, style: 'hielo' },
+      { x: 860, y: 320, w: 220, h: 22, style: 'hielo' },
+      { x: 1320, y: 390, w: 230, h: 22, style: 'piedra' },
+      { x: 1780, y: 320, w: 230, h: 22, style: 'hielo' },
+      { x: 2200, y: 390, w: 220, h: 22, style: 'piedra' },
+    ],
+    portals: [
+      {
+        id: 'p_mf_to_mfp',
+        x: 95,
+        y: 500,
+        radius: 56,
+        targetZoneId: 'marineford_puerto',
+        targetSpawnX: SAFE_W - 250,
+        label: 'Marineford · Muelle Aliado',
+        minLevel: 85,
+        color: '#38bdf8',
+        side: 'left',
+      },
+    ],
+  },
+  // === MAR ABIERTO (Ruta de Barcos entre Islas · Único lugar de Bestias Marinas) ===
+  {
+    id: 'mar_abierto',
+    name: 'Mar Abierto · Ruta de Barcos',
+    levelRange: 'Alta Mar',
+    isSafeZone: false,
+    minLevel: 1,
+    minPower: 0,
+    lore: 'Océano abierto que conecta todas las islas del Gran Mar. Navega en tu barco entre puertos, enfrenta galeones piratas y desafía al Rey Marino cuando decidas atacarlo.',
+    theme: 'mar',
+    startX: 0,
+    endX: 3400,
+    groundY: SEA_Y,
+    dockX: 140,
+    skyTop: '#0284c7',
+    skyBottom: '#bae6fd',
+    groundColor: '#0369a1',
+    npcs: [],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [],
+    portals: [
+      { id: 'p_mar_molino', x: 130, y: SEA_Y, radius: 58, targetZoneId: 'puerto_molino', targetSpawnX: 260, label: 'Villa Molino', minLevel: 1, color: '#4ade80', side: 'left' },
+      { id: 'p_mar_shell', x: 680, y: SEA_Y, radius: 56, targetZoneId: 'ciudad_shell_puerto', targetSpawnX: 260, label: 'Base Shell', minLevel: 10, color: '#60a5fa', side: 'left' },
+      { id: 'p_mar_payaso', x: 1220, y: SEA_Y, radius: 56, targetZoneId: 'villa_payaso_puerto', targetSpawnX: 260, label: 'Villa Payaso', minLevel: 20, color: '#f472b6', side: 'left' },
+      { id: 'p_mar_baratie', x: 1760, y: SEA_Y, radius: 56, targetZoneId: 'baratie_puerto', targetSpawnX: 260, label: 'Baratie', minLevel: 30, color: '#fbbf24', side: 'right' },
+      { id: 'p_mar_alabasta', x: 2300, y: SEA_Y, radius: 56, targetZoneId: 'alabasta_puerto', targetSpawnX: 260, label: 'Alabasta', minLevel: 45, color: '#f59e0b', side: 'right' },
+      { id: 'p_mar_skypiea', x: 2800, y: SEA_Y, radius: 56, targetZoneId: 'skypiea_puerto', targetSpawnX: 260, label: 'Skypiea', minLevel: 65, color: '#e0f2fe', side: 'right' },
+      { id: 'p_mar_mf', x: 3270, y: SEA_Y, radius: 58, targetZoneId: 'marineford_puerto', targetSpawnX: 260, label: 'Marineford', minLevel: 85, color: '#ef4444', side: 'right' },
+    ],
+  },
+];
+
+export const ZONE_MAP: Record<ZoneId, ZoneDef> = ZONES.reduce(
+  (acc, z) => {
+    acc[z.id] = z;
+    return acc;
+  },
+  {} as Record<ZoneId, ZoneDef>,
+);
+
+export const SAFE_ZONES: ZoneDef[] = ZONES.filter((z) => z.isSafeZone);
+export const COMBAT_ZONES: ZoneDef[] = ZONES.filter((z) => !z.isSafeZone && z.id !== 'mar_abierto');
+
+const SAFE_PAIR: Record<ZoneId, ZoneId> = {
+  puerto_molino: 'puerto_molino',
+  isla_inicio: 'puerto_molino',
+  ciudad_shell_puerto: 'ciudad_shell_puerto',
+  ciudad_shell: 'ciudad_shell_puerto',
+  villa_payaso_puerto: 'villa_payaso_puerto',
+  villa_payaso: 'villa_payaso_puerto',
+  baratie_puerto: 'baratie_puerto',
+  baratie: 'baratie_puerto',
+  alabasta_puerto: 'alabasta_puerto',
+  alabasta: 'alabasta_puerto',
+  skypiea_puerto: 'skypiea_puerto',
+  skypiea: 'skypiea_puerto',
+  marineford_puerto: 'marineford_puerto',
+  marineford: 'marineford_puerto',
+  mar_abierto: 'puerto_molino',
+};
+
+const COMBAT_PAIR: Record<ZoneId, ZoneId> = {
+  puerto_molino: 'isla_inicio',
+  isla_inicio: 'isla_inicio',
+  ciudad_shell_puerto: 'ciudad_shell',
+  ciudad_shell: 'ciudad_shell',
+  villa_payaso_puerto: 'villa_payaso',
+  villa_payaso: 'villa_payaso',
+  baratie_puerto: 'baratie',
+  baratie: 'baratie',
+  alabasta_puerto: 'alabasta',
+  alabasta: 'alabasta',
+  skypiea_puerto: 'skypiea',
+  skypiea: 'skypiea',
+  marineford_puerto: 'marineford',
+  marineford: 'marineford',
+  mar_abierto: 'mar_abierto',
+};
+
+export function getSafeZoneFor(zoneId: ZoneId): ZoneId {
+  return SAFE_PAIR[zoneId] || 'puerto_molino';
+}
+
+export function getPairedCombatZone(zoneId: ZoneId): ZoneId {
+  return COMBAT_PAIR[zoneId] || 'isla_inicio';
+}
+
+// NPCs strictly live ONLY inside Safe Zones (isSafeZone: true)
+export const NPCS: NpcDef[] = [
+  // Villa Molino · Puerto
+  { id: 'npc_alcalde', name: 'Alcalde Woop', title: 'Misiones', role: 'misiones', zoneId: 'puerto_molino', x: 300, y: 500, color: '#0f766e', accent: '#fde047', hairColor: '#cbd5e1', dialog: '¡Higuma y sus bandidos acechan el Bosque Pirata al este!' },
+  { id: 'npc_tablon_1', name: 'Tablón', title: 'Cazarrecompensas', role: 'tablon', zoneId: 'puerto_molino', x: 460, y: 500, color: '#78350f', accent: '#fbbf24', hairColor: '#78350f', dialog: 'Contratos diarios contra enemigos élite.' },
+  { id: 'npc_herrero_1', name: 'Herrero Kuro', title: 'Herrero +1..+15', role: 'herrero', zoneId: 'puerto_molino', x: 630, y: 500, color: '#7c2d12', accent: '#fb923c', hairColor: '#1f2937', dialog: 'Mejora tu arma hasta +15. Usa Polvo Protector tras +5.' },
+  { id: 'npc_tienda_1', name: 'Mercader Makino', title: 'Tienda Naval', role: 'tienda', zoneId: 'puerto_molino', x: 800, y: 500, color: '#be123c', accent: '#fef08a', hairColor: '#15803d', dialog: 'Pociones, armas de tu clase y piedras de mejora.' },
+  { id: 'npc_vegapunk_test', name: 'Sabio Vegapunk', title: 'Despertar (Nv.80)', role: 'vegapunk', zoneId: 'puerto_molino', x: 960, y: 500, color: '#f8fafc', accent: '#38bdf8', hairColor: '#f8fafc', dialog: '¡Despierta el poder oculto de tu Fruta del Diablo!' },
+  { id: 'npc_astillero_1', name: 'Astillero', title: 'Barco / Viaje', role: 'astillero', zoneId: 'puerto_molino', x: 1120, y: 500, color: '#1e3a8a', accent: '#38bdf8', hairColor: '#1f2937', dialog: 'Mejora tu barco o consulta el mapa de islas.' },
+  // Base Shell · Pueblo
+  { id: 'npc_astillero_2', name: 'Astillero', title: 'Barco / Viaje', role: 'astillero', zoneId: 'ciudad_shell_puerto', x: 340, y: 500, color: '#1e3a8a', accent: '#38bdf8', hairColor: '#1f2937', dialog: 'Prepara tu embarcación para el Grand Line.' },
+  { id: 'npc_mis_2', name: 'Koby', title: 'Misiones', role: 'misiones', zoneId: 'ciudad_shell_puerto', x: 560, y: 500, color: '#e2e8f0', accent: '#2563eb', hairColor: '#f472b6', dialog: '¡Derrota al Capitán Mano de Hacha en la Fortaleza!' },
+  { id: 'npc_tablon_2', name: 'Tablón', title: 'Cazarrecompensas', role: 'tablon', zoneId: 'ciudad_shell_puerto', x: 780, y: 500, color: '#78350f', accent: '#fbbf24', hairColor: '#78350f', dialog: 'Contratos diarios disponibles.' },
+  { id: 'npc_herrero_2', name: 'Herrero Naval', title: 'Herrero', role: 'herrero', zoneId: 'ciudad_shell_puerto', x: 1000, y: 500, color: '#334155', accent: '#38bdf8', hairColor: '#94a3b8', dialog: 'Acero marino listo para templar.' },
+  // Villa Payaso · Puerto
+  { id: 'npc_astillero_3', name: 'Astillero', title: 'Barco / Viaje', role: 'astillero', zoneId: 'villa_payaso_puerto', x: 340, y: 500, color: '#1e3a8a', accent: '#38bdf8', hairColor: '#1f2937', dialog: 'Siguiente parada: Baratie.' },
+  { id: 'npc_mis_3', name: 'Boodle', title: 'Misiones', role: 'misiones', zoneId: 'villa_payaso_puerto', x: 560, y: 500, color: '#7e22ce', accent: '#fde047', hairColor: '#e2e8f0', dialog: '¡Expulsa al Payaso Buggy del circo!' },
+  { id: 'npc_ray', name: 'Maestro Ray', title: 'Haki (Nv.25)', role: 'ray', zoneId: 'villa_payaso_puerto', x: 780, y: 500, color: '#f8fafc', accent: '#a855f7', hairColor: '#cbd5e1', dialog: 'Despierta el Haki de Armadura (H) y Observación (G) al nivel 25.' },
+  { id: 'npc_tienda_3', name: 'Tienda Payaso', title: 'Tienda', role: 'tienda', zoneId: 'villa_payaso_puerto', x: 1000, y: 500, color: '#991b1b', accent: '#fbbf24', hairColor: '#dc2626', dialog: 'Suministros para el Grand Line.' },
+  // Baratie · Salón
+  { id: 'npc_astillero_4', name: 'Astillero', title: 'Barco / Viaje', role: 'astillero', zoneId: 'baratie_puerto', x: 380, y: 500, color: '#1e3a8a', accent: '#38bdf8', hairColor: '#1f2937', dialog: 'Cruza al este hacia el reino de Alabasta.' },
+  { id: 'npc_mis_4', name: 'Chef Zeff', title: 'Misiones', role: 'misiones', zoneId: 'baratie_puerto', x: 690, y: 500, color: '#f8fafc', accent: '#f59e0b', hairColor: '#eab308', dialog: '¡Detén al tirano Don Krieg en la cubierta!' },
+  { id: 'npc_herrero_4', name: 'Herrero Baratie', title: 'Herrero', role: 'herrero', zoneId: 'baratie_puerto', x: 1000, y: 500, color: '#7c2d12', accent: '#fbbf24', hairColor: '#1f2937', dialog: 'Solo un arma bien forjada rompe la armadura de Krieg.' },
+  // Alabasta · Oasis
+  { id: 'npc_astillero_5', name: 'Astillero', title: 'Barco / Viaje', role: 'astillero', zoneId: 'alabasta_puerto', x: 380, y: 500, color: '#1e3a8a', accent: '#fbbf24', hairColor: '#1f2937', dialog: 'Próximo destino: Skypiea.' },
+  { id: 'npc_mis_5', name: 'Princesa Vivi', title: 'Misiones', role: 'misiones', zoneId: 'alabasta_puerto', x: 690, y: 500, color: '#38bdf8', accent: '#fef08a', hairColor: '#0284c7', dialog: '¡Detén a Sir Crocodile en el desierto!' },
+  { id: 'npc_herrero_5', name: 'Herrero Real', title: 'Herrero +15', role: 'herrero', zoneId: 'alabasta_puerto', x: 1000, y: 500, color: '#b45309', accent: '#fbbf24', hairColor: '#1f2937', dialog: 'Templa tus armas con Piedras Nv.2 y Nv.3.' },
+  // Skypiea · Puerto Nube
+  { id: 'npc_astillero_6', name: 'Puerto Nube', title: 'Barco / Viaje', role: 'astillero', zoneId: 'skypiea_puerto', x: 380, y: 460, color: '#0284c7', accent: '#fde047', hairColor: '#f8fafc', dialog: 'Prepara el Arca Maxim para surcar el cielo.' },
+  { id: 'npc_mis_6', name: 'Conis', title: 'Misiones', role: 'misiones', zoneId: 'skypiea_puerto', x: 690, y: 460, color: '#f8fafc', accent: '#38bdf8', hairColor: '#fde047', dialog: '¡Cuidado con los rayos de Dios Enel en las ruinas!' },
+  { id: 'npc_tienda_6', name: 'Mercader Nube', title: 'Tienda', role: 'tienda', zoneId: 'skypiea_puerto', x: 1000, y: 460, color: '#0e7490', accent: '#fde047', hairColor: '#e2e8f0', dialog: 'Suministros celestiales antes de enfrentar a Enel.' },
+  // Marineford · Muelle Aliado
+  { id: 'npc_astillero_7', name: 'Muelle Naval', title: 'Barco / Viaje', role: 'astillero', zoneId: 'marineford_puerto', x: 360, y: 500, color: '#1e3a8a', accent: '#ef4444', hairColor: '#1f2937', dialog: 'Has llegado a la guerra final en Marineford.' },
+  { id: 'npc_mis_7', name: 'Sengoku', title: 'Misiones', role: 'misiones', zoneId: 'marineford_puerto', x: 620, y: 500, color: '#f8fafc', accent: '#fbbf24', hairColor: '#94a3b8', dialog: 'Solo un verdadero Rey sobrevivirá ante Akainu.' },
+  { id: 'npc_herrero_7', name: 'Arsenales', title: 'Herrero +15', role: 'herrero', zoneId: 'marineford_puerto', x: 880, y: 500, color: '#334155', accent: '#f97316', hairColor: '#1f2937', dialog: 'Equipa lo mejor antes del combate final.' },
+  { id: 'npc_vegapunk_mf', name: 'Sabio Vegapunk', title: 'Despertar (Nv.80)', role: 'vegapunk', zoneId: 'marineford_puerto', x: 980, y: 295, color: '#f8fafc', accent: '#38bdf8', hairColor: '#f8fafc', dialog: 'Has hallado mi laboratorio secreto. Trae una Piedra de Despertar y 500,000 Berries.' },
+];
+
+export const ENEMIES: Record<string, EnemyDef> = {
+  bandido_montana: { id: 'bandido_montana', name: 'Bandido', zoneId: 'isla_inicio', level: 3, isBoss: false, maxHp: 210, atk: 36, def: 4, exp: 160, berries: 10, bounty: 120, rubyChance: 0.05, speed: 84, width: 32, height: 48, color: '#78350f', accent: '#f59e0b', hairColor: '#1f2937', hat: 'bandana', weapon: 'espada' },
+  boss_higuma: { id: 'boss_higuma', name: 'Jefe Higuma', zoneId: 'isla_inicio', level: 9, isBoss: true, maxHp: 1450, atk: 68, def: 10, exp: 1400, berries: 180, bounty: 2000, rubyChance: 0.85, speed: 100, width: 46, height: 64, color: '#7f1d1d', accent: '#fbbf24', hairColor: '#111827', hat: 'none', weapon: 'espada' },
+  soldado_raso: { id: 'soldado_raso', name: 'Soldado Raso', zoneId: 'ciudad_shell', level: 13, isBoss: false, maxHp: 460, atk: 64, def: 9, exp: 3650, berries: 28, bounty: 320, rubyChance: 0.08, speed: 92, width: 34, height: 50, color: '#f1f5f9', accent: '#1d4ed8', hairColor: '#374151', hat: 'marina', weapon: 'espada' },
+  boss_morgan: { id: 'boss_morgan', name: 'Cap. Mano de Hacha', zoneId: 'ciudad_shell', level: 19, isBoss: true, maxHp: 2800, atk: 112, def: 16, exp: 18000, berries: 380, bounty: 5500, rubyChance: 0.9, speed: 106, width: 52, height: 72, color: '#1e3a8a', accent: '#94a3b8', hairColor: '#eab308', hat: 'marina', weapon: 'hacha' },
+  pirata_acrobata: { id: 'pirata_acrobata', name: 'Pirata Acróbata', zoneId: 'villa_payaso', level: 23, isBoss: false, isLogia: true, maxHp: 850, atk: 98, def: 14, exp: 6400, berries: 55, bounty: 650, rubyChance: 0.12, speed: 114, width: 34, height: 50, color: '#7c3aed', accent: '#fbbf24', hairColor: '#dc2626', hat: 'payaso', weapon: 'cuchillo' },
+  boss_buggy: { id: 'boss_buggy', name: 'Payaso Buggy', zoneId: 'villa_payaso', level: 29, isBoss: true, isLogia: true, maxHp: 5200, atk: 158, def: 22, exp: 38000, berries: 720, bounty: 15000, rubyChance: 1, speed: 122, width: 50, height: 68, color: '#b91c1c', accent: '#38bdf8', hairColor: '#2563eb', hat: 'payaso', weapon: 'cuchillo' },
+  pirata_krieg: { id: 'pirata_krieg', name: 'Pirata de Krieg', zoneId: 'baratie', level: 34, isBoss: false, maxHp: 1450, atk: 140, def: 22, exp: 14000, berries: 95, bounty: 1100, rubyChance: 0.15, speed: 110, width: 36, height: 52, color: '#334155', accent: '#eab308', hairColor: '#1f2937', hat: 'armadura', weapon: 'lanza' },
+  boss_krieg: { id: 'boss_krieg', name: 'Don Krieg', zoneId: 'baratie', level: 42, isBoss: true, maxHp: 9000, atk: 215, def: 32, exp: 85000, berries: 1400, bounty: 32000, rubyChance: 1, speed: 104, width: 58, height: 76, color: '#ca8a04', accent: '#ef4444', hairColor: '#4c1d95', hat: 'armadura', weapon: 'lanza' },
+  // Isla 5: Alabasta
+  baroque_agent: { id: 'baroque_agent', name: 'Agente Baroque Works', zoneId: 'alabasta', level: 48, isBoss: false, maxHp: 2450, atk: 198, def: 30, exp: 25000, berries: 160, bounty: 12000, rubyChance: 0.18, speed: 120, width: 36, height: 52, color: '#312e81', accent: '#f59e0b', hairColor: '#111827', hat: 'baroque', weapon: 'espada' },
+  kung_fu_dugong: { id: 'kung_fu_dugong', name: 'Kung-Fu Dugong', zoneId: 'alabasta', level: 52, isBoss: false, maxHp: 3000, atk: 225, def: 36, exp: 26000, berries: 210, bounty: 18000, rubyChance: 0.2, speed: 134, width: 34, height: 42, color: '#22c55e', accent: '#d97706', hairColor: '#15803d', hat: 'dugong', weapon: 'none' },
+  boss_crocodile: { id: 'boss_crocodile', name: 'Sir Crocodile', zoneId: 'alabasta', level: 65, isBoss: true, isLogia: true, maxHp: 17500, atk: 310, def: 50, exp: 220000, berries: 12000, bounty: 15000000, rubyChance: 1, speed: 118, width: 54, height: 76, color: '#1f2937', accent: '#eab308', hairColor: '#0f172a', hat: 'crocodile', weapon: 'garfio' },
+  // Isla 6: Skypiea
+  guerrero_shandia: { id: 'guerrero_shandia', name: 'Guerrero Shandia', zoneId: 'skypiea', level: 70, isBoss: false, maxHp: 4800, atk: 290, def: 48, exp: 41800, berries: 320, bounty: 35000, rubyChance: 0.24, speed: 136, width: 36, height: 54, color: '#78350f', accent: '#f8fafc', hairColor: '#1f2937', hat: 'shandia', weapon: 'lanza' },
+  sacerdote_cielo: { id: 'sacerdote_cielo', name: 'Sacerdote del Cielo', zoneId: 'skypiea', level: 75, isBoss: false, maxHp: 6000, atk: 330, def: 54, exp: 46200, berries: 420, bounty: 48000, rubyChance: 0.28, speed: 126, width: 42, height: 60, color: '#f8fafc', accent: '#38bdf8', hairColor: '#eab308', hat: 'sacerdote', weapon: 'espada' },
+  boss_enel: { id: 'boss_enel', name: 'Dios Enel', zoneId: 'skypiea', level: 85, isBoss: true, isLogia: true, hasObservation: true, maxHp: 34000, atk: 430, def: 65, exp: 460000, berries: 28000, bounty: 40000000, rubyChance: 1, speed: 148, width: 52, height: 74, color: '#fef08a', accent: '#0284c7', hairColor: '#facc15', hat: 'enel', weapon: 'nonosama' },
+  // Isla 7: Marineford
+  vicealmirante: { id: 'vicealmirante', name: 'Vicealmirante', zoneId: 'marineford', level: 90, isBoss: false, maxHp: 9500, atk: 400, def: 70, exp: 68000, berries: 680, bounty: 95000, rubyChance: 0.32, speed: 134, width: 40, height: 60, color: '#f8fafc', accent: '#1e3a8a', hairColor: '#374151', hat: 'marina', weapon: 'espada' },
+  pacifista: { id: 'pacifista', name: 'Pacifista PX', zoneId: 'marineford', level: 95, isBoss: false, isRanged: true, maxHp: 11800, atk: 460, def: 80, exp: 76000, berries: 820, bounty: 140000, rubyChance: 0.36, speed: 100, width: 50, height: 70, color: '#111827', accent: '#fde047', hairColor: '#0f172a', hat: 'pacifista', weapon: 'laser' },
+  boss_akainu: { id: 'boss_akainu', name: 'Almirante Akainu', zoneId: 'marineford', level: 100, isBoss: true, isLogia: true, maxHp: 66000, atk: 590, def: 92, exp: 900000, berries: 75000, bounty: 100000000, rubyChance: 1, speed: 124, width: 56, height: 78, color: '#dc2626', accent: '#f8fafc', hairColor: '#0f172a', hat: 'akainu', weapon: 'puno_magma' },
+};
+
+export const BOSS_DROP_TABLES: Record<string, BossDropTable> = {
+  boss_crocodile: {
+    berries: 12000,
+    exp: 220000,
+    bounty: 15000000,
+    entries: [
+      { templateId: 'piedra_mejora_2', qty: 3, chance: 1, label: '3x Piedra de Mejora Nv.2' },
+      { templateId: 'garfio_dorado', qty: 1, chance: 0.25, label: 'Garfio Dorado' },
+      { templateId: 'abrigo_desierto', qty: 1, chance: 0.4, label: 'Abrigo de Desierto' },
+      { templateId: 'fruta_suna', altTemplateId: 'fruta_gomu', qty: 1, chance: 0.05, label: 'Fruta Suna / Gomu Gomu' },
+      { templateId: 'polvo_protector', qty: 1, chance: 0.15, label: 'Polvo Protector' },
+    ],
+  },
+  boss_enel: {
+    berries: 28000,
+    exp: 460000,
+    bounty: 40000000,
+    entries: [
+      { templateId: 'piedra_mejora_3', qty: 5, chance: 1, label: '5x Piedra de Mejora Nv.3' },
+      { templateId: 'baculo_nonosama', qty: 1, chance: 0.18, label: 'Báculo Dorado Nonosama' },
+      { templateId: 'tambores_raijin', qty: 1, chance: 0.3, label: 'Tambores de Raijin' },
+      { templateId: 'fruta_goro', qty: 1, chance: 0.04, label: 'Fruta Goro Goro (Rayo)' },
+      { templateId: 'plano_maxim', qty: 1, chance: 0.1, label: 'Plano: Arca Maxim' },
+    ],
+  },
+  boss_akainu: {
+    berries: 75000,
+    rubies: 2,
+    exp: 900000,
+    bounty: 100000000,
+    entries: [
+      { templateId: 'piedra_mejora_3', qty: 5, chance: 1, label: '5x Piedra de Mejora Nv.3' },
+      { templateId: 'capa_justicia', qty: 1, chance: 0.15, label: 'Capa de Justicia de Almirante' },
+      { templateId: 'gorra_marina', qty: 1, chance: 0.35, label: 'Gorra de la Marina' },
+      { templateId: 'fruta_magu', qty: 1, chance: 0.03, label: 'Fruta Magu Magu (Magma)' },
+      { templateId: 'fruta_tori', qty: 1, chance: 0.02, label: 'Fruta Tori Tori: Fénix' },
+      { templateId: 'piedra_despertar', qty: 1, chance: 0.1, label: 'Piedra de Despertar' },
+    ],
+  },
+};
+
+export const ITEM_TEMPLATES: Record<string, Omit<ItemInstance, 'uid' | 'qty'>> = {
+  pocion_hp: { templateId: 'pocion_hp', name: 'Poción HP', kind: 'pocion_hp', rarity: 'comun', levelReq: 1, healAmt: 160, price: 120, desc: 'Restaura 160 HP.', color: '#ef4444' },
+  pocion_mp: { templateId: 'pocion_mp', name: 'Poción MP', kind: 'pocion_mp', rarity: 'comun', levelReq: 1, healAmt: 100, price: 110, desc: 'Restaura 100 MP.', color: '#3b82f6' },
+  piedra_mejora: { templateId: 'piedra_mejora', name: 'Piedra de Mejora', kind: 'piedra_mejora', rarity: 'raro', levelReq: 1, price: 450, desc: 'Refina equipo (+1 a +15).', color: '#38bdf8' },
+  piedra_mejora_2: { templateId: 'piedra_mejora_2', name: 'Piedra de Mejora Nv.2', kind: 'piedra_mejora_2', rarity: 'epico', levelReq: 1, price: 1900, desc: 'Piedra superior (+12% éxito en el Herrero).', color: '#818cf8' },
+  piedra_mejora_3: { templateId: 'piedra_mejora_3', name: 'Piedra de Mejora Nv.3', kind: 'piedra_mejora_3', rarity: 'legendario', levelReq: 1, price: 5200, desc: 'Piedra mítica (+25% éxito en el Herrero).', color: '#fbbf24' },
+  polvo_protector: { templateId: 'polvo_protector', name: 'Polvo Protector', kind: 'polvo_protector', rarity: 'epico', levelReq: 1, price: 1400, desc: 'Evita bajar de nivel si falla una mejora (+6..+15).', color: '#c084fc' },
+  plano_maxim: { templateId: 'plano_maxim', name: 'Plano: Arca Maxim', kind: 'plano_maxim', rarity: 'legendario', levelReq: 1, price: 25000, desc: 'Úsalo para desbloquear el barco Arca Maxim (Tier 4).', color: '#fde047' },
+  piedra_despertar: { templateId: 'piedra_despertar', name: 'Piedra de Despertar', kind: 'piedra_despertar', rarity: 'legendario', levelReq: 1, price: 30000, desc: 'Llena tu Furia al 100% y activa el Despertar.', color: '#f472b6' },
+  fruta_gomu: { templateId: 'fruta_gomu', name: 'Gomu Gomu (Goma)', kind: 'fruta', rarity: 'raro', fruitId: 'gomu', levelReq: 1, price: 1400, desc: 'Paramecia · Inmune a balas. Brazos elásticos (K/L).', color: '#9333ea' },
+  fruta_bara: { templateId: 'fruta_bara', name: 'Bara Bara (Separación)', kind: 'fruta', rarity: 'comun', fruitId: 'bara', levelReq: 1, price: 750, desc: 'Paramecia · Inmune a cortes. Festival y Cañón (K/L).', color: '#2563eb' },
+  fruta_ope: { templateId: 'fruta_ope', name: 'Ope Ope (Operación)', kind: 'fruta', rarity: 'legendario', fruitId: 'ope', levelReq: 1, price: 3600, desc: 'Paramecia · +20% crítico. ROOM y Gamma Knife (K/L).', color: '#e11d48' },
+  fruta_gura: { templateId: 'fruta_gura', name: 'Gura Gura (Terremoto)', kind: 'fruta', rarity: 'legendario', fruitId: 'gura', levelReq: 1, price: 3900, desc: 'Paramecia · Ondas de área. Puño Sísmico y Maremoto (K/L).', color: '#e2e8f0' },
+  fruta_mera: { templateId: 'fruta_mera', name: 'Mera Mera (Fuego)', kind: 'fruta', rarity: 'epico', fruitId: 'mera', levelReq: 1, price: 2400, desc: 'Logia · Intangibilidad. Puño de Fuego y Entei (K/L).', color: '#ea580c' },
+  fruta_hie: { templateId: 'fruta_hie', name: 'Hie Hie (Hielo)', kind: 'fruta', rarity: 'epico', fruitId: 'hie', levelReq: 1, price: 2500, desc: 'Logia · Intangibilidad. Ice Time y Faisán Azul (K/L).', color: '#0284c7' },
+  fruta_goro: { templateId: 'fruta_goro', name: 'Goro Goro (Rayo)', kind: 'fruta', rarity: 'legendario', fruitId: 'goro', levelReq: 1, price: 3800, desc: 'Logia · Intangibilidad. El Thor y Raigo (K/L).', color: '#facc15' },
+  fruta_magu: { templateId: 'fruta_magu', name: 'Magu Magu (Magma)', kind: 'fruta', rarity: 'legendario', fruitId: 'magu', levelReq: 1, price: 4100, desc: 'Logia · Intangibilidad. Perro de Magma y Meteoros (K/L).', color: '#7f1d1d' },
+  fruta_ushi: { templateId: 'fruta_ushi', name: 'Ushi Ushi: Jirafa', kind: 'fruta', rarity: 'raro', fruitId: 'ushi', levelReq: 1, price: 1650, desc: 'Zoan · +25% Vitalidad. Forma Híbrida y Garra Feroz (K/L).', color: '#ca8a04' },
+  fruta_tori: { templateId: 'fruta_tori', name: 'Tori Tori: Fénix', kind: 'fruta', rarity: 'legendario', fruitId: 'tori', levelReq: 1, price: 4400, desc: 'Zoan Mítica · Vuelo libre. Llamas Azules y Vuelo (K/L).', color: '#06b6d4' },
+  fruta_suna: { templateId: 'fruta_suna', name: 'Suna Suna (Arena)', kind: 'fruta', rarity: 'epico', fruitId: 'suna', levelReq: 1, price: 3200, desc: 'Logia · Intangibilidad. Desert Spada y Sables (K/L).', color: '#d97706' },
+  // Espadachín (Espadas / Katanas / Sables)
+  arma_aprendiz: { templateId: 'arma_aprendiz', name: 'Hoja de Aprendiz', kind: 'equipo', slot: 'arma', classReq: 'espadachin', rarity: 'comun', levelReq: 1, upgradeLevel: 0, atk: 8, stats: { fuerza: 2 }, color: '#cbd5e1', shape: 'katana', price: 120, desc: 'Katana básica · Solo Espadachín.' },
+  arma_curva: { templateId: 'arma_curva', name: 'Sable Curvo', kind: 'equipo', slot: 'arma', classReq: 'espadachin', rarity: 'poco_comun', levelReq: 5, upgradeLevel: 0, atk: 18, stats: { fuerza: 4, agilidad: 2 }, color: '#4ade80', shape: 'curva', price: 450, desc: 'Filo ligero de pirata · Solo Espadachín.' },
+  arma_azur: { templateId: 'arma_azur', name: 'Katana Azur', kind: 'equipo', slot: 'arma', classReq: 'espadachin', rarity: 'raro', levelReq: 12, upgradeLevel: 0, atk: 32, stats: { fuerza: 7, espiritu: 4 }, color: '#38bdf8', shape: 'katana', price: 1100, desc: 'Corta con frío viento marino · Solo Espadachín.' },
+  arma_oscura: { templateId: 'arma_oscura', name: 'Yoru Sombría', kind: 'equipo', slot: 'arma', classReq: 'espadachin', rarity: 'epico', levelReq: 22, upgradeLevel: 0, atk: 54, stats: { fuerza: 12, agilidad: 6 }, color: '#c084fc', shape: 'curva', price: 2600, desc: 'Espada épica de gran alcance · Solo Espadachín.' },
+  arma_emperador: { templateId: 'arma_emperador', name: 'Reliquia Suprema', kind: 'equipo', slot: 'arma', classReq: 'espadachin', rarity: 'legendario', levelReq: 30, upgradeLevel: 0, atk: 86, stats: { fuerza: 18, agilidad: 10, espiritu: 10 }, color: '#fbbf24', shape: 'curva', price: 5200, desc: 'Hoja legendaria de Emperador · Solo Espadachín.' },
+
+  // Pugilista (Guanteletes / Puños / Garfio)
+  guante_aprendiz: { templateId: 'guante_aprendiz', name: 'Vendas de Lucha', kind: 'equipo', slot: 'arma', classReq: 'pugilista', rarity: 'comun', levelReq: 1, upgradeLevel: 0, atk: 8, stats: { fuerza: 2, vitalidad: 1 }, color: '#e2e8f0', shape: 'guante', price: 120, desc: 'Puños vendados · Solo Pugilista.' },
+  guante_hierro: { templateId: 'guante_hierro', name: 'Puños de Hierro', kind: 'equipo', slot: 'arma', classReq: 'pugilista', rarity: 'poco_comun', levelReq: 5, upgradeLevel: 0, atk: 19, stats: { fuerza: 4, vitalidad: 2 }, color: '#94a3b8', shape: 'guante', price: 450, desc: 'Guanteletes reforzados · Solo Pugilista.' },
+  guante_acero: { templateId: 'guante_acero', name: 'Brazales de Acero', kind: 'equipo', slot: 'arma', classReq: 'pugilista', rarity: 'raro', levelReq: 12, upgradeLevel: 0, atk: 33, stats: { fuerza: 7, vitalidad: 4 }, color: '#f87171', shape: 'guante', price: 1100, desc: 'Golpes demoledores · Solo Pugilista.' },
+  guante_titan: { templateId: 'guante_titan', name: 'Guanteletes Titán', kind: 'equipo', slot: 'arma', classReq: 'pugilista', rarity: 'epico', levelReq: 22, upgradeLevel: 0, atk: 56, stats: { fuerza: 12, vitalidad: 7 }, color: '#fb923c', shape: 'guante', price: 2600, desc: 'Aplastan escudos y rocas · Solo Pugilista.' },
+  guante_rey: { templateId: 'guante_rey', name: 'Puños del Rey', kind: 'equipo', slot: 'arma', classReq: 'pugilista', rarity: 'legendario', levelReq: 30, upgradeLevel: 0, atk: 88, stats: { fuerza: 18, vitalidad: 12, agilidad: 6 }, color: '#fbbf24', shape: 'guante', price: 5200, desc: 'Puños legendarios · Solo Pugilista.' },
+  garfio_dorado: { templateId: 'garfio_dorado', name: 'Garfio Dorado', kind: 'equipo', slot: 'arma', classReq: 'pugilista', rarity: 'epico', levelReq: 45, upgradeLevel: 0, atk: 110, atkPct: 0.35, poison: true, stats: { fuerza: 16, agilidad: 12 }, color: '#fbbf24', shape: 'garfio', price: 14000, desc: 'Exclusivo de Crocodile · Solo Pugilista · +35% Daño y veneno.' },
+
+  // Tirador (Pistolas / Rifles)
+  rifle_aprendiz: { templateId: 'rifle_aprendiz', name: 'Pistola de Pedernal', kind: 'equipo', slot: 'arma', classReq: 'tirador', rarity: 'comun', levelReq: 1, upgradeLevel: 0, atk: 8, stats: { agilidad: 2 }, color: '#cbd5e1', shape: 'rifle', price: 120, desc: 'Pistola clásica · Solo Tirador.' },
+  rifle_chispa: { templateId: 'rifle_chispa', name: 'Rifle de Chispa', kind: 'equipo', slot: 'arma', classReq: 'tirador', rarity: 'poco_comun', levelReq: 5, upgradeLevel: 0, atk: 18, stats: { agilidad: 4, fuerza: 2 }, color: '#4ade80', shape: 'rifle', price: 450, desc: 'Tiro veloz y certero · Solo Tirador.' },
+  rifle_marino: { templateId: 'rifle_marino', name: 'Mosquete Marino', kind: 'equipo', slot: 'arma', classReq: 'tirador', rarity: 'raro', levelReq: 12, upgradeLevel: 0, atk: 32, stats: { agilidad: 8, fuerza: 3 }, color: '#38bdf8', shape: 'rifle', price: 1100, desc: 'Gran alcance · Solo Tirador.' },
+  rifle_kabuto: { templateId: 'rifle_kabuto', name: 'Rifle Francotirador', kind: 'equipo', slot: 'arma', classReq: 'tirador', rarity: 'epico', levelReq: 22, upgradeLevel: 0, atk: 54, stats: { agilidad: 13, espiritu: 5 }, color: '#a855f7', shape: 'rifle', price: 2600, desc: 'Precisión letal · Solo Tirador.' },
+  rifle_emperador: { templateId: 'rifle_emperador', name: 'Cañón Estelar', kind: 'equipo', slot: 'arma', classReq: 'tirador', rarity: 'legendario', levelReq: 30, upgradeLevel: 0, atk: 85, stats: { agilidad: 18, fuerza: 10, espiritu: 8 }, color: '#fbbf24', shape: 'rifle', price: 5200, desc: 'Arma legendaria de largo alcance · Solo Tirador.' },
+
+  // Cocinero (Grebas / Botas de Combate)
+  greba_aprendiz: { templateId: 'greba_aprendiz', name: 'Zapatos de Cocina', kind: 'equipo', slot: 'arma', classReq: 'cocinero', rarity: 'comun', levelReq: 1, upgradeLevel: 0, atk: 8, stats: { agilidad: 2 }, color: '#fde68a', shape: 'greba', price: 120, desc: 'Calzado firme para patear · Solo Cocinero.' },
+  greba_brasa: { templateId: 'greba_brasa', name: 'Grebas de Brasa', kind: 'equipo', slot: 'arma', classReq: 'cocinero', rarity: 'poco_comun', levelReq: 5, upgradeLevel: 0, atk: 18, stats: { agilidad: 4, fuerza: 2 }, color: '#fb923c', shape: 'greba', price: 450, desc: 'Patadas ardientes · Solo Cocinero.' },
+  greba_llama: { templateId: 'greba_llama', name: 'Grebas Ígneas', kind: 'equipo', slot: 'arma', classReq: 'cocinero', rarity: 'raro', levelReq: 12, upgradeLevel: 0, atk: 32, stats: { agilidad: 7, espiritu: 4 }, color: '#f97316', shape: 'greba', price: 1100, desc: 'Encienden el aire al girar · Solo Cocinero.' },
+  greba_diablo: { templateId: 'greba_diablo', name: 'Grebas del Diablo', kind: 'equipo', slot: 'arma', classReq: 'cocinero', rarity: 'epico', levelReq: 22, upgradeLevel: 0, atk: 55, stats: { agilidad: 12, fuerza: 6 }, color: '#ef4444', shape: 'greba', price: 2600, desc: 'Fuego intenso en cada golpe · Solo Cocinero.' },
+  greba_sol: { templateId: 'greba_sol', name: 'Grebas Sol Negro', kind: 'equipo', slot: 'arma', classReq: 'cocinero', rarity: 'legendario', levelReq: 30, upgradeLevel: 0, atk: 86, stats: { agilidad: 18, fuerza: 10, espiritu: 10 }, color: '#fbbf24', shape: 'greba', price: 5200, desc: 'Patadas legendarias · Solo Cocinero.' },
+
+  // Navegante (Bastones Climáticos)
+  baston_aprendiz: { templateId: 'baston_aprendiz', name: 'Vara de Madera', kind: 'equipo', slot: 'arma', classReq: 'navegante', rarity: 'comun', levelReq: 1, upgradeLevel: 0, atk: 8, stats: { espiritu: 2 }, color: '#67e8f9', shape: 'baston', price: 120, desc: 'Bastón básico climático · Solo Navegante.' },
+  baston_brisa: { templateId: 'baston_brisa', name: 'Bastón de Brisa', kind: 'equipo', slot: 'arma', classReq: 'navegante', rarity: 'poco_comun', levelReq: 5, upgradeLevel: 0, atk: 18, stats: { espiritu: 5, agilidad: 1 }, color: '#38bdf8', shape: 'baston', price: 450, desc: 'Canaliza corrientes de aire · Solo Navegante.' },
+  baston_clima: { templateId: 'baston_clima', name: 'Clima-Tact', kind: 'equipo', slot: 'arma', classReq: 'navegante', rarity: 'raro', levelReq: 12, upgradeLevel: 0, atk: 33, stats: { espiritu: 8, agilidad: 3 }, color: '#0ea5e9', shape: 'baston', price: 1100, desc: 'Genera nubes y rayos · Solo Navegante.' },
+  baston_tormenta: { templateId: 'baston_tormenta', name: 'Cetro Tormenta', kind: 'equipo', slot: 'arma', classReq: 'navegante', rarity: 'epico', levelReq: 22, upgradeLevel: 0, atk: 55, stats: { espiritu: 14, agilidad: 4 }, color: '#818cf8', shape: 'baston', price: 2600, desc: 'Poder de huracán · Solo Navegante.' },
+  baston_celeste: { templateId: 'baston_celeste', name: 'Vara Celeste', kind: 'equipo', slot: 'arma', classReq: 'navegante', rarity: 'legendario', levelReq: 30, upgradeLevel: 0, atk: 85, stats: { espiritu: 20, agilidad: 8, vitalidad: 6 }, color: '#fbbf24', shape: 'baston', price: 5200, desc: 'Dominio absoluto del cielo · Solo Navegante.' },
+  baculo_nonosama: { templateId: 'baculo_nonosama', name: 'Báculo Dorado Nonosama', kind: 'equipo', slot: 'arma', classReq: 'navegante', rarity: 'legendario', levelReq: 65, upgradeLevel: 0, atk: 145, magAtkPct: 0.5, stats: { espiritu: 28, agilidad: 12 }, color: '#fde047', shape: 'nonosama', price: 32000, desc: 'Exclusivo de Enel · Solo Navegante · +50% Daño Mágico.' },
+
+  // Armaduras y accesorios (universales — visibles en el personaje y con icono único)
+  sombrero_paja: { templateId: 'sombrero_paja', name: 'Sombrero de Paja', kind: 'equipo', slot: 'sombrero', rarity: 'comun', levelReq: 1, upgradeLevel: 0, def: 4, stats: { vitalidad: 2 }, color: '#eab308', shape: 'paja', price: 140, desc: 'Clásico sombrero de aventurero.' },
+  sombrero_capitan: { templateId: 'sombrero_capitan', name: 'Tricornio de Capitán', kind: 'equipo', slot: 'sombrero', rarity: 'raro', levelReq: 10, upgradeLevel: 0, def: 11, stats: { vitalidad: 5, espiritu: 4 }, color: '#1e293b', shape: 'tricornio', price: 820, desc: 'Elegante sombrero de capitán.' },
+  casco_hierro: { templateId: 'casco_hierro', name: 'Casco de Hierro Marino', kind: 'equipo', slot: 'sombrero', rarity: 'poco_comun', levelReq: 6, upgradeLevel: 0, def: 9, stats: { vitalidad: 4, fuerza: 2 }, color: '#64748b', shape: 'casco', price: 480, desc: 'Yelmo firme de la guardia naval.' },
+  sombrero_rey: { templateId: 'sombrero_rey', name: 'Corona del Nuevo Mundo', kind: 'equipo', slot: 'sombrero', rarity: 'legendario', levelReq: 35, upgradeLevel: 0, def: 32, critPct: 0.14, stats: { fuerza: 12, agilidad: 12, vitalidad: 12, espiritu: 12 }, color: '#fbbf24', shape: 'tricornio', price: 14000, desc: 'Corona dorada de un Emperador del mar.' },
+  gorra_marina: { templateId: 'gorra_marina', name: 'Gorra de la Marina', kind: 'equipo', slot: 'sombrero', rarity: 'epico', levelReq: 85, upgradeLevel: 0, def: 38, critPct: 0.25, stats: { agilidad: 16, fuerza: 12 }, color: '#f8fafc', shape: 'gorra_marina', price: 24000, desc: 'Exclusivo de Akainu · +25% Crítico.' },
+  abrigo_lino: { templateId: 'abrigo_lino', name: 'Chaleco Marino', kind: 'equipo', slot: 'abrigo', rarity: 'comun', levelReq: 1, upgradeLevel: 0, def: 5, stats: { vitalidad: 2 }, color: '#1d4ed8', shape: 'chaleco', price: 150, desc: 'Ligero para combatir.' },
+  abrigo_marino: { templateId: 'abrigo_marino', name: 'Chaqueta de Oficial', kind: 'equipo', slot: 'abrigo', rarity: 'poco_comun', levelReq: 8, upgradeLevel: 0, def: 11, stats: { vitalidad: 5, agilidad: 3 }, color: '#0284c7', shape: 'chaleco', price: 540, desc: 'Chaqueta azul celeste reforzada.' },
+  abrigo_capa: { templateId: 'abrigo_capa', name: 'Capa de Capitán', kind: 'equipo', slot: 'abrigo', rarity: 'epico', levelReq: 15, upgradeLevel: 0, def: 18, stats: { fuerza: 6, vitalidad: 8 }, color: '#b91c1c', shape: 'capa', price: 1650, desc: 'Ondeante capa escarlata.' },
+  abrigo_sombra: { templateId: 'abrigo_sombra', name: 'Gabardina Sombría', kind: 'equipo', slot: 'abrigo', rarity: 'epico', levelReq: 28, upgradeLevel: 0, def: 28, stats: { agilidad: 12, espiritu: 10, fuerza: 8 }, color: '#6b21a8', shape: 'capa', price: 5200, desc: 'Abrigo místico bordado en violeta.' },
+  abrigo_desierto: { templateId: 'abrigo_desierto', name: 'Abrigo de Desierto', kind: 'equipo', slot: 'abrigo', rarity: 'raro', levelReq: 45, upgradeLevel: 0, def: 32, spiritPct: 0.2, stats: { espiritu: 18, vitalidad: 10 }, color: '#d97706', shape: 'capa', price: 9500, desc: 'Exclusivo de Crocodile · +20% Espíritu.' },
+  capa_justicia: { templateId: 'capa_justicia', name: 'Capa de Justicia de Almirante', kind: 'equipo', slot: 'abrigo', rarity: 'legendario', levelReq: 85, upgradeLevel: 0, def: 75, strDefPct: 0.4, stats: { fuerza: 24, vitalidad: 24 }, color: '#f8fafc', shape: 'capa_justicia', price: 45000, desc: 'Exclusivo de Akainu · +40% Fuerza y Defensa.' },
+  pantalon_azul: { templateId: 'pantalon_azul', name: 'Pantalón Pirata', kind: 'equipo', slot: 'pantalon', rarity: 'comun', levelReq: 1, upgradeLevel: 0, def: 4, stats: { agilidad: 2 }, color: '#1e3a8a', price: 120, desc: 'Tela resistente.' },
+  pantalon_seda: { templateId: 'pantalon_seda', name: 'Pantalón Carmesí', kind: 'equipo', slot: 'pantalon', rarity: 'raro', levelReq: 12, upgradeLevel: 0, def: 12, stats: { agilidad: 6, vitalidad: 4 }, color: '#be123c', price: 980, desc: 'Seda fina con ribete dorado.' },
+  pantalon_sombra: { templateId: 'pantalon_sombra', name: 'Pantalón de Tormenta', kind: 'equipo', slot: 'pantalon', rarity: 'epico', levelReq: 25, upgradeLevel: 0, def: 22, stats: { agilidad: 10, fuerza: 8, espiritu: 6 }, color: '#312e81', price: 3200, desc: 'Ligero como un vendaval.' },
+  pantalon_emperador: { templateId: 'pantalon_emperador', name: 'Grebas Reales', kind: 'equipo', slot: 'pantalon', rarity: 'legendario', levelReq: 42, upgradeLevel: 0, def: 38, stats: { vitalidad: 16, agilidad: 14, fuerza: 12 }, color: '#d97706', price: 11500, desc: 'Pantalón real tejido con hilos de oro.' },
+  botas_cuero: { templateId: 'botas_cuero', name: 'Botas de Cubierta', kind: 'equipo', slot: 'botas', rarity: 'comun', levelReq: 1, upgradeLevel: 0, def: 3, stats: { agilidad: 3 }, color: '#78350f', price: 120, desc: 'Buen agarre en olas.' },
+  botas_viento: { templateId: 'botas_viento', name: 'Botas Céfiro', kind: 'equipo', slot: 'botas', rarity: 'poco_comun', levelReq: 7, upgradeLevel: 0, def: 7, stats: { agilidad: 5, vitalidad: 2 }, color: '#0d9488', price: 520, desc: 'Impulso rápido al correr.' },
+  botas_doradas: { templateId: 'botas_doradas', name: 'Botas Relámpago', kind: 'equipo', slot: 'botas', rarity: 'raro', levelReq: 12, upgradeLevel: 0, def: 9, stats: { agilidad: 8 }, color: '#eab308', price: 950, desc: 'Aumenta tu agilidad.' },
+  botas_fuego: { templateId: 'botas_fuego', name: 'Botas Volcánicas', kind: 'equipo', slot: 'botas', rarity: 'epico', levelReq: 26, upgradeLevel: 0, def: 19, stats: { agilidad: 12, fuerza: 8 }, color: '#ea580c', price: 3400, desc: 'Dejan chispas ígneas al pisar.' },
+  botas_emperador: { templateId: 'botas_emperador', name: 'Botas Celestiales', kind: 'equipo', slot: 'botas', rarity: 'legendario', levelReq: 45, upgradeLevel: 0, def: 34, speedPct: 0.12, stats: { agilidad: 18, vitalidad: 12 }, color: '#38bdf8', price: 12800, desc: 'Velocidad divina de los cielos.' },
+  amuleto_brujula: { templateId: 'amuleto_brujula', name: 'Amuleto Brújula', kind: 'equipo', slot: 'amuleto', rarity: 'poco_comun', levelReq: 4, upgradeLevel: 0, mp: 30, stats: { espiritu: 4 }, color: '#4ade80', shape: 'amuleto', price: 380, desc: 'Guía mágica del Grand Line.' },
+  amuleto_rubi: { templateId: 'amuleto_rubi', name: 'Talismán Rubí', kind: 'equipo', slot: 'amuleto', rarity: 'epico', levelReq: 22, upgradeLevel: 0, hp: 90, mp: 70, stats: { fuerza: 6, espiritu: 10 }, color: '#f43f5e', shape: 'amuleto', price: 3100, desc: 'Gema encendida que potencia tu energía.' },
+  amuleto_rey: { templateId: 'amuleto_rey', name: 'Collar del Emperador', kind: 'equipo', slot: 'amuleto', rarity: 'legendario', levelReq: 25, upgradeLevel: 0, hp: 120, mp: 80, stats: { fuerza: 8, agilidad: 8, vitalidad: 8, espiritu: 8 }, color: '#fbbf24', shape: 'amuleto', price: 4200, desc: 'Tesoro legendario.' },
+  tambores_raijin: { templateId: 'tambores_raijin', name: 'Tambores de Raijin', kind: 'equipo', slot: 'amuleto', rarity: 'epico', levelReq: 65, upgradeLevel: 0, mp: 140, speedPct: 0.25, stats: { agilidad: 22, espiritu: 14 }, color: '#38bdf8', shape: 'tambores', price: 22000, desc: 'Exclusivo de Enel · +25% Velocidad.' },
+};
+
+const WEAPON_POOLS_BY_TIER: Record<'low' | 'mid' | 'high' | 'legend', string[]> = {
+  low: ['arma_curva', 'guante_hierro', 'rifle_chispa', 'greba_brasa', 'baston_brisa'],
+  mid: ['arma_azur', 'guante_acero', 'rifle_marino', 'greba_llama', 'baston_clima'],
+  high: ['arma_oscura', 'guante_titan', 'rifle_kabuto', 'greba_diablo', 'baston_tormenta'],
+  legend: ['arma_emperador', 'guante_rey', 'rifle_emperador', 'greba_sol', 'baston_celeste'],
+};
+
+const ARMOR_POOLS_BY_TIER: Record<'low' | 'mid' | 'high' | 'legend', string[]> = {
+  low: ['casco_hierro', 'abrigo_marino', 'botas_viento', 'amuleto_brujula'],
+  mid: ['sombrero_capitan', 'pantalon_seda', 'botas_doradas', 'abrigo_capa'],
+  high: ['abrigo_sombra', 'pantalon_sombra', 'botas_fuego', 'amuleto_rubi'],
+  legend: ['sombrero_rey', 'pantalon_emperador', 'botas_emperador', 'amuleto_rey'],
+};
+
+/** Picks balanced random gear across ALL 5 classes AND all universal armor slots */
+export function rollBalancedBossGearDrop(bossLevel: number, forceHigh = false): string {
+  const tier: 'low' | 'mid' | 'high' | 'legend' = forceHigh
+    ? Math.random() < 0.45
+      ? 'legend'
+      : 'high'
+    : bossLevel >= 65
+      ? Math.random() < 0.42
+        ? 'legend'
+        : 'high'
+      : bossLevel >= 35
+        ? Math.random() < 0.55
+          ? 'high'
+          : 'mid'
+        : bossLevel >= 16
+          ? Math.random() < 0.4
+            ? 'mid'
+            : 'low'
+          : 'low';
+  // 50% random weapon from ANY of the 5 classes, 50% universal hat/coat/pants/boots/amulet!
+  const pool = Math.random() < 0.5 ? WEAPON_POOLS_BY_TIER[tier] : ARMOR_POOLS_BY_TIER[tier];
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+export function getClassMatchedWeapon(classId: ClassId, tier: 'low' | 'mid' | 'high' | 'legend'): string {
+  const idx = classId === 'espadachin' ? 0 : classId === 'pugilista' ? 1 : classId === 'tirador' ? 2 : classId === 'cocinero' ? 3 : 4;
+  return WEAPON_POOLS_BY_TIER[tier][idx];
+}
+
+export const STARTER_WEAPON_BY_CLASS: Record<ClassId, string> = {
+  espadachin: 'arma_aprendiz',
+  pugilista: 'guante_aprendiz',
+  tirador: 'rifle_aprendiz',
+  cocinero: 'greba_aprendiz',
+  navegante: 'baston_aprendiz',
+};
+
+export const SHOP_IDS = [
+  'pocion_hp',
+  'pocion_mp',
+  'piedra_mejora',
+  'polvo_protector',
+  'arma_curva',
+  'arma_azur',
+  'guante_hierro',
+  'guante_acero',
+  'rifle_chispa',
+  'rifle_marino',
+  'greba_brasa',
+  'greba_llama',
+  'baston_brisa',
+  'baston_clima',
+  'sombrero_capitan',
+  'abrigo_capa',
+  'botas_doradas',
+  'amuleto_brujula',
+];
+
+export const PETS: Record<PetId, PetDef> = {
+  mono: { id: 'mono', name: 'Mono Pirata', desc: 'Salta tras de ti y recoge Berries.', color: '#92400e', accent: '#fde68a', bonusLabel: '+15% XP', xpBonus: 0.15, critBonus: 0, priceBerries: 700, priceRubies: 0 },
+  loro: { id: 'loro', name: 'Loro Dorado', desc: 'Vuela junto a ti recogiendo Berries.', color: '#eab308', accent: '#ef4444', bonusLabel: '+8% Crítico', xpBonus: 0, critBonus: 0.08, priceBerries: 1400, priceRubies: 0 },
+  mini_rey: { id: 'mini_rey', name: 'Mini-Rey Marino', desc: 'Leyenda bebé con bono doble.', color: '#0284c7', accent: '#f8fafc', bonusLabel: '+20% XP · +10% Crít.', xpBonus: 0.2, critBonus: 0.1, priceBerries: 0, priceRubies: 25 },
+};
+
+export const ALLY_TEMPLATES: Record<AllyRole, { name: string; costBerries: number; color: string; accent: string; desc: string }> = {
+  espadachin: { name: 'Roronoa Aliado', costBerries: 950, color: '#15803d', accent: '#cbd5e1', desc: 'Espadachín IA que ataca enemigos cercanos.' },
+  tirador_medico: { name: 'Usopp Médico', costBerries: 1100, color: '#ca8a04', accent: '#4ade80', desc: 'Tirador IA que dispara y te cura HP.' },
+};
+
+export const QUESTS: QuestDef[] = [
+  // Isla 1: Villa Molino
+  { id: 'q1_bandidos', zoneId: 'isla_inicio', title: 'Defiende Villa Molino', desc: 'Derrota 10 Bandidos de la montaña.', lore: 'El alcalde Woop pide tu ayuda: los bandidos de Higuma bajaron del monte y están saqueando el puerto.', type: 'matar', targetId: 'bandido_montana', required: 10, exp: 300, berries: 450, rubies: 4, bounty: 600, rewardItem: 'arma_curva', nextId: 'q1_cofres' },
+  { id: 'q1_cofres', zoneId: 'isla_inicio', title: 'Botín de la Costa', desc: 'Recolecta 6 Cofres en Bosque Pirata (zona de combate al este de Villa Molino).', lore: 'Los pescadores escondieron suministros y mapas a lo largo del bosque para que los bandidos no los roben.', type: 'cofres', targetId: 'isla_inicio', required: 6, exp: 320, berries: 600, rubies: 5, bounty: 750, rewardItem: 'sombrero_capitan', nextId: 'q1_patrulla' },
+  { id: 'q1_patrulla', zoneId: 'isla_inicio', title: 'Limpieza en la Colina', desc: 'Derrota 14 Bandidos más en el camino este.', lore: 'Antes de cruzar al muelle, despeja la guardia personal de Higuma apostada tras el viejo molino.', type: 'matar', targetId: 'bandido_montana', required: 14, exp: 420, berries: 720, rubies: 6, bounty: 900, nextId: 'q1_higuma' },
+  { id: 'q1_higuma', zoneId: 'isla_inicio', title: 'Jefe de la Montaña', desc: 'Vence al Jefe Higuma en el extremo este.', lore: 'Higuma se jacta de tener una recompensa de 8 millones. Demuéstrale quién manda en Villa Molino.', type: 'jefe', targetId: 'boss_higuma', required: 1, exp: 650, berries: 1100, rubies: 10, bounty: 2800, rewardItem: 'arma_azur', nextId: 'q2_shell_soldados' },
+
+  // Isla 2: Ciudad Shell
+  { id: 'q2_shell_soldados', zoneId: 'ciudad_shell', title: 'La Tiranía de la Base', desc: 'Derrota 12 Soldados Rasos en Ciudad Shell.', lore: 'Koby confiesa que la Marina obedece por miedo al Capitán Morgan. Debilita su patrulla por toda la ciudad.', type: 'matar', targetId: 'soldado_raso', required: 12, exp: 780, berries: 1200, rubies: 8, bounty: 2200, nextId: 'q2_shell_cofres' },
+  { id: 'q2_shell_cofres', zoneId: 'ciudad_shell', title: 'Arsenales Confiscados', desc: 'Abre 6 Cofres en las calles de Ciudad Shell.', lore: 'El ejército confiscó las pertenencias de los habitantes. Recupera las provisiones selladas.', type: 'cofres', targetId: 'ciudad_shell', required: 6, exp: 860, berries: 1450, rubies: 10, bounty: 2600, nextId: 'q2_shell_morgan' },
+  { id: 'q2_shell_morgan', zoneId: 'ciudad_shell', title: 'Capitán Mano de Hacha', desc: 'Vence a Mano de Hacha Morgan en la fortaleza.', lore: 'Morgan sostiene su hacha gigante frente al cuartel. Liberar Ciudad Shell abrirá la ruta hacia Villa Payaso.', type: 'jefe', targetId: 'boss_morgan', required: 1, exp: 1400, berries: 2100, rubies: 15, bounty: 6800, rewardItem: 'abrigo_capa', nextId: 'q3_buggy_circo' },
+
+  // Isla 3: Villa Payaso
+  { id: 'q3_buggy_circo', zoneId: 'villa_payaso', title: 'Feria del Caos', desc: 'Derrota 12 Piratas Acróbatas en Villa Payaso.', lore: 'Los acróbatas de Buggy convirtieron cada plaza en un campo de batalla. Ábrete paso entre las carpas.', type: 'matar', targetId: 'pirata_acrobata', required: 12, exp: 1350, berries: 2000, rubies: 12, bounty: 4800, nextId: 'q3_buggy_cofres' },
+  { id: 'q3_buggy_cofres', zoneId: 'villa_payaso', title: 'El Tesoro del Circo', desc: 'Abre 6 Cofres en Villa Payaso.', lore: 'Boodle asegura que el botín robado a los aldeanos está oculto bajo las plataformas de lona.', type: 'cofres', targetId: 'villa_payaso', required: 6, exp: 1500, berries: 2400, rubies: 14, bounty: 5600, nextId: 'q3_buggy_refuerzos' },
+  { id: 'q3_buggy_refuerzos', zoneId: 'villa_payaso', title: 'Prueba de Haki', desc: 'Derrota 16 Piratas Acróbatas (entrena tu poder).', lore: 'El Maestro Ray te observa desde el puerto: fortalece tu espíritu antes de encarar al capitán payaso.', type: 'matar', targetId: 'pirata_acrobata', required: 16, exp: 1850, berries: 2800, rubies: 16, bounty: 6500, nextId: 'q3_buggy_jefe' },
+  { id: 'q3_buggy_jefe', zoneId: 'villa_payaso', title: 'El Circo Pirata', desc: 'Vence al Payaso Buggy (requiere Haki o Fruta).', lore: 'Buggy se separa en pedazos para evadir cortes. Recurre a tu poder y recupera la paz de Villa Payaso.', type: 'jefe', targetId: 'boss_buggy', required: 1, exp: 2600, berries: 3500, rubies: 24, bounty: 18000, rewardItem: 'arma_oscura', nextId: 'q4_baratie_asedio' },
+
+  // Isla 4: Baratie
+  { id: 'q4_baratie_asedio', zoneId: 'baratie', title: 'Asedio al Restaurante', desc: 'Derrota 14 Piratas de Krieg en el Baratie.', lore: 'El Chef Zeff defiende el Baratie con su vida. La armada hambrienta de Don Krieg ha abordado la cubierta.', type: 'matar', targetId: 'pirata_krieg', required: 14, exp: 2600, berries: 3600, rubies: 18, bounty: 9500, nextId: 'q4_baratie_cofres' },
+  { id: 'q4_baratie_cofres', zoneId: 'baratie', title: 'Provisiones del Barco', desc: 'Recupera 6 Cofres en el Baratie.', lore: 'Encuentra los ingredientes raros y armas guardadas a lo largo de los decks flotantes.', type: 'cofres', targetId: 'baratie', required: 6, exp: 2900, berries: 4200, rubies: 20, bounty: 11000, nextId: 'q4_baratie_flota' },
+  { id: 'q4_baratie_flota', zoneId: 'baratie', title: 'Muralla de Hierro', desc: 'Derrota 18 Piratas de Krieg en la cubierta este.', lore: 'Los veteranos blindados de Krieg protegen la proa. Despeja el camino para el duelo contra el almirante pirata.', type: 'matar', targetId: 'pirata_krieg', required: 18, exp: 3400, berries: 4800, rubies: 24, bounty: 13500, nextId: 'q4_krieg' },
+  { id: 'q4_krieg', zoneId: 'baratie', title: 'Batalla en el Baratie', desc: 'Vence a Don Krieg en la proa del Baratie.', lore: 'Con su armadura dorada repleta de lanzas y cañones, Krieg exige el barco. Defiende el honor del restaurante.', type: 'jefe', targetId: 'boss_krieg', required: 1, exp: 5200, berries: 6500, rubies: 40, bounty: 38000, rewardItem: 'arma_emperador', nextId: 'q5_alabasta_baroque' },
+
+  // Isla 5: Alabasta
+  { id: 'q5_alabasta_baroque', zoneId: 'alabasta', title: 'Sombras en la Arena', desc: 'Derrota 14 Agentes de Baroque Works.', lore: 'La princesa Vivi alerta sobre los agentes infiltrados en las dunas que sabotean la rebelión del reino.', type: 'matar', targetId: 'baroque_agent', required: 14, exp: 9500, berries: 9000, rubies: 20, bounty: 120000, nextId: 'q5_alabasta_dugong' },
+  { id: 'q5_alabasta_dugong', zoneId: 'alabasta', title: 'Duelo con los Dugongs', desc: 'Derrota 14 Kung-Fu Dugongs en el desierto.', lore: 'Estos feroces guerreros del río custodian los antiguos senderos y solo respetan a un auténtico maestro de combate.', type: 'matar', targetId: 'kung_fu_dugong', required: 14, exp: 12000, berries: 11500, rubies: 22, bounty: 180000, nextId: 'q5_alabasta_cofres' },
+  { id: 'q5_alabasta_cofres', zoneId: 'alabasta', title: 'Reliquias de las Pirámides', desc: 'Abre 6 Cofres en el desierto de Alabasta.', lore: 'Bajo la tormenta de arena yacen cofres reales olvidados desde hace siglos. Recógelos antes que Crocodile.', type: 'cofres', targetId: 'alabasta', required: 6, exp: 13500, berries: 13000, rubies: 24, bounty: 220000, nextId: 'q5_crocodile' },
+  { id: 'q5_crocodile', zoneId: 'alabasta', title: 'Tormenta en Alabasta', desc: 'Derrota a Sir Crocodile (Nv.65 · Usa Haki H).', lore: 'Sir Crocodile domina la arena con su fruta Logia. Desata tu Haki de Armadura para devolver la lluvia al reino.', type: 'jefe', targetId: 'boss_crocodile', required: 1, exp: 52000, berries: 30000, rubies: 30, bounty: 15000000, nextId: 'q6_skypiea_shandia' },
+
+  // Isla 6: Skypiea
+  { id: 'q6_skypiea_shandia', zoneId: 'skypiea', title: 'Guerreros del Cielo', desc: 'Derrota 14 Guerreros Shandia en Skypiea.', lore: 'Tras ascender por el Knock Up Stream, los Shandia te ven como un intruso. Demuestra tu valía en las nubes.', type: 'matar', targetId: 'guerrero_shandia', required: 14, exp: 26000, berries: 21000, rubies: 26, bounty: 420000, nextId: 'q6_skypiea_sacerdotes' },
+  { id: 'q6_skypiea_sacerdotes', zoneId: 'skypiea', title: 'Juicio de los Sacerdotes', desc: 'Derrota 14 Sacerdotes del Cielo.', lore: 'Conis advierte que los siervos de Enel vigilan cada plataforma celestial para castigar a los navegantes.', type: 'matar', targetId: 'sacerdote_cielo', required: 14, exp: 32000, berries: 26000, rubies: 28, bounty: 580000, nextId: 'q6_skypiea_cofres' },
+  { id: 'q6_skypiea_cofres', zoneId: 'skypiea', title: 'Oro de la Ciudad Perdida', desc: 'Abre 6 Cofres en las nubes de Skypiea.', lore: 'El oro ancestral de Shandora brilla entre las ruinas flotantes. Reúnelo antes de desafiar al tirano del rayo.', type: 'cofres', targetId: 'skypiea', required: 6, exp: 36000, berries: 30000, rubies: 30, bounty: 750000, nextId: 'q6_enel' },
+  { id: 'q6_enel', zoneId: 'skypiea', title: 'Juicio en Skypiea', desc: 'Derrota a Dios Enel (Nv.85 · Usa Haki H).', lore: 'Con su fruta Goro Goro y Haki de Observación, Enel planea destruir Skypiea. Haz sonar la campana dorada.', type: 'jefe', targetId: 'boss_enel', required: 1, exp: 125000, berries: 70000, rubies: 40, bounty: 40000000, nextId: 'q7_mf_vice' },
+
+  // Isla 7: Marineford
+  { id: 'q7_mf_vice', zoneId: 'marineford', title: 'Muralla de la Marina', desc: 'Derrota 14 Vicealmirantes en Marineford.', lore: 'El almirante Sengoku movilizó a toda la élite naval. Rompe la primera línea de defensa en los muelles helados.', type: 'matar', targetId: 'vicealmirante', required: 14, exp: 58000, berries: 42000, rubies: 34, bounty: 1200000, nextId: 'q7_mf_pacifista' },
+  { id: 'q7_mf_pacifista', zoneId: 'marineford', title: 'Amenaza Pacifista', desc: 'Destruye 14 Pacifistas PX en la plaza.', lore: 'Las armas humanas creadas por Vegapunk barren el campo con láseres. No te detengas ni un segundo.', type: 'matar', targetId: 'pacifista', required: 14, exp: 68000, berries: 52000, rubies: 38, bounty: 1600000, nextId: 'q7_mf_cofres' },
+  { id: 'q7_mf_cofres', zoneId: 'marineford', title: 'Secretos del Cuartel', desc: 'Abre 6 Cofres en Marineford.', lore: 'Entre los muros de hielo y el laboratorio secreto se ocultan tesoros navales indispensables para la batalla final.', type: 'cofres', targetId: 'marineford', required: 6, exp: 76000, berries: 60000, rubies: 42, bounty: 2100000, nextId: 'q7_akainu' },
+  { id: 'q7_akainu', zoneId: 'marineford', title: 'Guerra de Marineford', desc: 'Derrota al Almirante Akainu (Nv.100).', lore: 'El puño de magma que forjó la justicia absoluta te espera al final del bastión. Conquista la Gran Línea.', type: 'jefe', targetId: 'boss_akainu', required: 1, exp: 280000, berries: 180000, rubies: 60, bounty: 100000000 },
+];
+
+export function upgradeConfig(nextLvl: number): { chance: number; berries: number; stones: number } {
+  const chance = Math.max(0.14, Number((0.96 - (nextLvl - 1) * 0.062).toFixed(2)));
+  return {
+    chance,
+    berries: 320 + nextLvl * nextLvl * 115,
+    stones: Math.max(1, Math.ceil(nextLvl / 3)),
+  };
+}
+
+let itemCounter = 1;
+export function makeItem(templateId: string, qty = 1, upgradeLevel = 0): ItemInstance {
+  const tpl = ITEM_TEMPLATES[templateId];
+  return {
+    ...tpl,
+    uid: `${templateId}_${Date.now()}_${itemCounter++}`,
+    qty,
+    upgradeLevel: tpl.kind === 'equipo' ? upgradeLevel : undefined,
+  };
+}
+
+export function generateDailyQuest(zoneId: ZoneId): QuestDef {
+  const combatId = getPairedCombatZone(zoneId);
+  const z = ZONE_MAP[combatId] || COMBAT_ZONES[0];
+  const en = ENEMIES[z.enemyIds[0]];
+  return {
+    id: `daily_${combatId}_${Date.now()}`,
+    zoneId: combatId,
+    title: `Contrato: ${en.name} Élite`,
+    desc: `Derrota 6 ${en.name} en ${z.name} para cobrar recompensa.`,
+    type: 'matar',
+    targetId: en.id,
+    required: 6,
+    exp: en.exp * 5,
+    berries: 420 + en.level * 35,
+    rubies: 3,
+    bounty: 900 + en.level * 110,
+    isDaily: true,
+  };
+}
+
+export function getTotalStats(p: PlayerData): BaseStats {
+  const s: BaseStats = { ...p.stats };
+  let spiritPct = 0;
+  let strDefPct = 0;
+  for (const slot of Object.keys(p.equipment) as EquipSlot[]) {
+    const it = p.equipment[slot];
+    if (!it) continue;
+    if (it.spiritPct) spiritPct += it.spiritPct;
+    if (it.strDefPct) strDefPct += it.strDefPct;
+    if (!it.stats) continue;
+    const mult = 1 + (it.upgradeLevel || 0) * 0.14;
+    if (it.stats.fuerza) s.fuerza += Math.round(it.stats.fuerza * mult);
+    if (it.stats.agilidad) s.agilidad += Math.round(it.stats.agilidad * mult);
+    if (it.stats.vitalidad) s.vitalidad += Math.round(it.stats.vitalidad * mult);
+    if (it.stats.espiritu) s.espiritu += Math.round(it.stats.espiritu * mult);
+  }
+  if (spiritPct > 0) s.espiritu = Math.round(s.espiritu * (1 + spiritPct));
+  if (strDefPct > 0) s.fuerza = Math.round(s.fuerza * (1 + strDefPct));
+  return s;
+}
+
+export function computeDerived(p: PlayerData): DerivedStats {
+  const s = getTotalStats(p);
+  const rank = getBountyRank(p.bounty);
+  let gearAtk = 0;
+  let gearDef = 0;
+  let gearHp = 0;
+  let gearMp = 0;
+  let atkPct = 0;
+  let magAtkPct = 0;
+  let speedPct = 0;
+  let strDefPct = 0;
+  let critPct = 0;
+  for (const slot of Object.keys(p.equipment) as EquipSlot[]) {
+    const it = p.equipment[slot];
+    if (!it) continue;
+    const mult = 1 + (it.upgradeLevel || 0) * 0.14;
+    if (it.atk) gearAtk += Math.round(it.atk * mult);
+    if (it.def) gearDef += Math.round(it.def * mult);
+    if (it.hp) gearHp += Math.round(it.hp * mult);
+    if (it.mp) gearMp += Math.round(it.mp * mult);
+    if (it.atkPct) atkPct += it.atkPct;
+    if (it.magAtkPct) magAtkPct += it.magAtkPct;
+    if (it.speedPct) speedPct += it.speedPct;
+    if (it.strDefPct) strDefPct += it.strDefPct;
+    if (it.critPct) critPct += it.critPct;
+  }
+  for (const ally of p.allies) {
+    if (ally.equippedWeapon?.atk) {
+      gearAtk += Math.round(ally.equippedWeapon.atk * 0.25);
+    }
+  }
+  const petCrit = p.activePet ? PETS[p.activePet].critBonus : 0;
+  const opeCrit = p.devilFruit === 'ope' ? 0.2 : 0;
+  const ushiHpMult = p.devilFruit === 'ushi' ? 1.25 : 1;
+  const bountyMult = 1 + rank.bonusPct;
+  return {
+    maxHp: Math.round((80 + p.level * 18 + s.vitalidad * 14 + gearHp) * ushiHpMult),
+    maxMp: Math.round(50 + p.level * 10 + s.espiritu * 13 + gearMp),
+    physAtk: Math.round((8 + p.level * 2.5 + s.fuerza * 2.6 + gearAtk) * bountyMult * (1 + atkPct)),
+    magAtk: Math.round((8 + p.level * 2.5 + s.espiritu * 2.6 + gearAtk * 0.55) * bountyMult * (1 + magAtkPct)),
+    defense: Math.round((2 + p.level * 1.1 + s.agilidad * 0.9 + gearDef) * (1 + strDefPct)),
+    attackSpeed: Number(((1 + s.agilidad * 0.002) * (1 + speedPct)).toFixed(3)),
+    evasion: Math.min(0.42, 0.02 + s.agilidad * 0.0025),
+    critChance: Math.min(0.85, 0.08 + s.agilidad * 0.0035 + petCrit + opeCrit + critPct),
+    critDmgMult: Number((1.7 + s.fuerza * 0.005).toFixed(3)),
+    hpRegen: Number((0.5 + s.vitalidad * 0.12).toFixed(1)),
+    skillDmgMult: Number((1 + s.espiritu * 0.03).toFixed(3)),
+    moveSpeed: Math.min(480, Math.round((235 + s.agilidad * 2.2) * (1 + speedPct))),
+  };
+}
+
+export function computePower(p: PlayerData): number {
+  const d = computeDerived(p);
+  const fruitBonus = p.devilFruit
+    ? p.awakenedFruits?.includes(p.devilFruit)
+      ? 1800
+      : 450
+    : 0;
+  const hakiBonus = p.hakiUnlocked ? 650 : 0;
+  return Math.round(
+    p.level * 18 +
+      d.physAtk * 2.4 +
+      d.magAtk * 2.1 +
+      d.maxHp * 0.28 +
+      d.maxMp * 0.25 +
+      d.defense * 3.8 +
+      d.critChance * 400 +
+      fruitBonus +
+      hakiBonus,
+  );
+}
+
+export function expForLevel(level: number): number {
+  return Math.floor(250 * Math.pow(Math.max(1, level), 2.25));
+}
+
+export function createNewPlayer(
+  name: string,
+  hairColor: string,
+  classId: ClassId,
+  avatarStyle: AvatarStyleId = 'sombrero_paja',
+): PlayerData {
+  const cls = CLASSES[classId];
+  const p: PlayerData = {
+    name: name.trim() || 'Luffy Jr.',
+    hairColor,
+    classId,
+    avatarStyle,
+    level: 1,
+    exp: 0,
+    expNext: expForLevel(1),
+    statPoints: 5,
+    stats: { ...cls.baseStats },
+    hp: 300,
+    mp: 140,
+    will: 100,
+    fury: 35,
+    berries: 250,
+    rubies: 10,
+    bounty: 0,
+    devilFruit: null,
+    awakenedFruits: [],
+    skills: {},
+    hakiUnlocked: false,
+    equipment: {
+      arma: makeItem(STARTER_WEAPON_BY_CLASS[classId], 1, 0),
+      sombrero: makeItem('sombrero_paja', 1, 0),
+      abrigo: makeItem('abrigo_lino', 1, 0),
+      pantalon: makeItem('pantalon_azul', 1, 0),
+      botas: makeItem('botas_cuero', 1, 0),
+    },
+    inventory: [
+      makeItem('pocion_hp', 5),
+      makeItem('pocion_mp', 4),
+      makeItem('piedra_mejora', 3),
+      makeItem('polvo_protector', 1),
+    ],
+    shipTier: 1,
+    shipHp: SHIP_TIERS[1].maxHp,
+    ownedPets: [],
+    activePet: null,
+    allies: [],
+    zoneId: 'puerto_molino',
+    lastSafeZoneId: 'puerto_molino',
+    x: 340,
+    y: 496,
+    activeQuestId: 'q1_bandidos',
+    dailyQuest: generateDailyQuest('isla_inicio'),
+    dailyProgress: 0,
+    dailyDone: false,
+    questStates: {
+      q1_bandidos: { id: 'q1_bandidos', progress: 0, done: false, claimed: false },
+    },
+    chestsOpened: [],
+  };
+  const d = computeDerived(p);
+  p.hp = d.maxHp;
+  p.mp = d.maxMp;
+  return p;
+}
+
+export function getZoneAtX(x: number): ZoneDef | null {
+  for (const z of ZONES) {
+    if (x >= z.startX && x <= z.endX) return z;
+  }
+  return null;
+}

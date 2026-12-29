@@ -61,6 +61,13 @@ export function getItemStatLines(it: InspectableItem): { label: string; value: s
       accent: it.kind === 'pocion_mp' ? '#38bdf8' : '#4ade80',
     });
   }
+  if (it.staminaAmt) {
+    lines.push({
+      label: 'Estamina Grumete',
+      value: `+${it.staminaAmt}`,
+      accent: '#f59e0b',
+    });
+  }
   return lines;
 }
 

@@ -16,13 +16,16 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ALLY_TEMPLATES,
   AWAKENINGS,
   AWAKENING_REQ_BERRIES,
   AWAKENING_REQ_LEVEL,
   BOUNTY_RANKS,
   CLASSES,
   DEVIL_FRUITS,
+  DISCIPLE_CLASSES,
+  DISCIPLE_EQUIP_SLOTS,
+  DISCIPLE_SKILLS,
+  DISCIPLE_TIER_META,
   FRUIT_ORDER,
   INV_MAX,
   ITEM_TEMPLATES,
@@ -42,25 +45,41 @@ import {
   COMBAT_ZONES,
   ZONES,
   computeDerived,
+  computeDiscipleDerived,
   computePower,
+  discipleEquipSlotFromItemSlot,
   ENEMIES,
+  formatPowerCompact,
   getBountyRank,
+  getDiscipleGearReqOk,
+  getDiscipleUpgradeCost,
   getSkillMultipliers,
   getSkillProgress,
   getTotalStats,
+  ISLAND_PROGRESSION,
+  ZONE_MAP,
+  getIslandQuestProgress,
+  getZoneUnlockStatus,
+  formatFruitBonusStats,
   skillMasteryReq,
   skillUpgradeCost,
   upgradeConfig,
 } from '../../rpg/data';
 import { drawDevilFruitIcon } from '../../rpg/sprites';
+import { drawDiscipleSprite } from '../../rpg/pixelSprites';
 import { ItemIconCanvas } from './ItemIconCanvas';
 import { InspectableItem, ItemTooltipOverlay, getShortEquipSummary } from './ItemTooltipCard';
+import { WorldMapChart } from './WorldMapChart';
 import { classifySkillVfx, getMasteryVisualPalette } from '../../rpg/skillVfx';
 import {
-  AllyRole,
   BaseStats,
   DevilFruitId,
+  DiscipleEquipSlot,
+  DiscipleMode,
+  DiscipleState,
+  DiscipleStats,
   EquipSlot,
+  HudState,
   ItemInstance,
   ModalTab,
   PetId,
@@ -86,6 +105,54 @@ export const FruitIconCanvas: React.FC<{ fruitId: DevilFruitId; size?: number; c
   return <canvas ref={ref} width={size} height={size} className={className} />;
 };
 
+const DisciplePreviewCanvas: React.FC<{
+  disciple: DiscipleState;
+  hakiActive?: boolean;
+  furiaActive?: boolean;
+  phoenixActive?: boolean;
+}> = ({ disciple, hakiActive, furiaActive, phoenixActive }) => {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    let raf = 0;
+    const start = performance.now();
+    const loop = (now: number) => {
+      const t = (now - start) / 1000;
+      ctx.clearRect(0, 0, c.width, c.height);
+      const dd = computeDiscipleDerived(disciple, hakiActive, furiaActive);
+      const cyc = t % 3.2;
+      const isSwinging = cyc > 2.45 && cyc < 2.95;
+      const swingProg = isSwinging ? (cyc - 2.45) / 0.5 : 0;
+      const showPhoenix = Boolean(disciple.devilFruit === 'tori' && (phoenixActive || cyc > 1.35 && cyc < 2.4));
+      drawDiscipleSprite(ctx, {
+        name: disciple.name,
+        classType: disciple.classType,
+        tier: disciple.tier || 'NORMAL',
+        x: c.width / 2,
+        y: c.height - 18,
+        facing: 1,
+        moving: cyc > 0.65 && cyc < 1.85,
+        swinging: isSwinging,
+        swingProgress: swingProg,
+        hpRatio: dd.maxHp > 0 ? disciple.hp / dd.maxHp : 1,
+        time: t,
+        hakiActive,
+        furiaActive,
+        devilFruit: disciple.devilFruit || null,
+        phoenixActive: showPhoenix,
+        equipment: disciple.equipment,
+      });
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [disciple, hakiActive, furiaActive, phoenixActive]);
+  return <canvas ref={ref} width={164} height={144} className="block mx-auto" />;
+};
+
 interface Props {
   tab: ModalTab;
   onChangeTab: (t: ModalTab) => void;
@@ -94,6 +161,8 @@ interface Props {
   playerX: number;
   seaKingActive: boolean;
   seaKingTimerSec: number;
+  seaKingZoneId?: ZoneId;
+  seaKingZoneName?: string;
   wildFruitActive?: boolean;
   wildFruitZoneName?: string;
   wildFruitTimerSec?: number;
@@ -102,10 +171,9 @@ interface Props {
   onEquip: (it: ItemInstance) => void;
   onUse: (it: ItemInstance) => void;
   onSell: (it: ItemInstance) => void;
-  onEquipToAlly: (allyId: string, it: ItemInstance) => void;
   onUpgrade: (slot: EquipSlot, useProtector: boolean, stoneKind?: 'piedra_mejora' | 'piedra_mejora_2' | 'piedra_mejora_3') => void;
   onBuy: (tplId: string) => void;
-  onClaimQuest: () => void;
+  onClaimQuest: (questId?: string) => void;
   onSelectQuest: (questId: string) => void;
   onClaimDaily: () => void;
   onNewDaily: () => void;
@@ -113,12 +181,20 @@ interface Props {
   onToggleShip: () => void;
   onBuyPet: (id: PetId) => void;
   onSelectPet: (id: PetId | null) => void;
-  onRecruitAlly: (role: AllyRole) => void;
   onUnlockHaki: () => void;
   onAwakenFruit: () => void;
   onTravel: (zoneId: ZoneId) => void;
   onSpawnSeaKing: () => void;
   onSpawnWildFruit?: () => void;
+  onSetDiscipleMode: (mode: DiscipleMode) => void;
+  onUpgradeDiscipleStat: (stat: keyof DiscipleStats) => void;
+  onFeedDisciple: (it: ItemInstance) => void;
+  onEquipToDisciple: (it: ItemInstance) => void;
+  onUnequipFromDisciple: (slot: DiscipleEquipSlot) => void;
+  onActivateDuoFusion: () => void;
+  onToggleDiscipleAutoStat: () => void;
+  onFeedFruitToDisciple: (it: ItemInstance) => void;
+  discipleHud?: HudState['disciple'];
   onExportJson: () => void;
   onImportJson: (txt: string) => void;
   onBackMenu: () => void;
@@ -153,7 +229,13 @@ export const RpgModals: React.FC<Props> = (props) => {
 
   useEffect(() => {
     setHoveredItem(null);
-  }, [tab]);
+    if (tab === 'misiones') {
+      const activeQ = player.activeQuestId ? QUESTS.find((q) => q.id === player.activeQuestId) : null;
+      if (activeQ && COMBAT_ZONES.some((z) => z.id === activeQ.zoneId)) {
+        setQuestZoneId(activeQ.zoneId);
+      }
+    }
+  }, [tab, player.activeQuestId]);
 
   const totals = getTotalStats(player);
   const d = computeDerived(player);
@@ -176,7 +258,8 @@ export const RpgModals: React.FC<Props> = (props) => {
     { id: 'misiones', label: 'Misiones', icon: <ScrollText className="w-3.5 h-3.5" /> },
     { id: 'tienda', label: 'Tienda', icon: <ShoppingBag className="w-3.5 h-3.5" /> },
     { id: 'astillero', label: 'Barco', icon: <Anchor className="w-3.5 h-3.5" /> },
-    { id: 'mascotas', label: 'Mascotas/IA', icon: <PawPrint className="w-3.5 h-3.5" /> },
+    { id: 'mascotas', label: 'Mascotas', icon: <PawPrint className="w-3.5 h-3.5" /> },
+    { id: 'grumete', label: 'Grumete', icon: <Sparkles className="w-3.5 h-3.5" /> },
     { id: 'mapa', label: 'Mapa (M)', icon: <Map className="w-3.5 h-3.5" /> },
     { id: 'guardado', label: 'Guardado', icon: <Download className="w-3.5 h-3.5" /> },
   ];
@@ -356,29 +439,63 @@ export const RpgModals: React.FC<Props> = (props) => {
                               </button>
                             );
                           })()}
-                          {it.slot === 'arma' && player.allies.length > 0 && (() => {
-                            const compatibleAlly = player.allies.find((a) => {
-                              const expected = a.role === 'espadachin' ? 'espadachin' : 'tirador';
-                              return !it.classReq || it.classReq === expected;
-                            });
-                            if (!compatibleAlly) return null;
+                          {it.kind === 'equipo' && player.disciple && discipleEquipSlotFromItemSlot(it.slot) && (() => {
+                            const req = getDiscipleGearReqOk(player.disciple, it);
                             return (
                               <button
                                 type="button"
-                                onClick={() => props.onEquipToAlly(compatibleAlly.id, it)}
-                                className="py-0.5 rounded bg-[#15803d] text-white text-[11.5px] cursor-pointer truncate px-1"
+                                disabled={!req.ok}
+                                title={req.reason || `Equipar en ${player.disciple.name}`}
+                                onClick={() => props.onEquipToDisciple(it)}
+                                className={`py-0.5 rounded text-[10.5px] font-bold truncate px-1 ${
+                                  req.ok
+                                    ? 'bg-[#0369a1] text-white cursor-pointer hover:brightness-110'
+                                    : 'bg-white/5 text-[#64748b] cursor-not-allowed'
+                                }`}
                               >
-                                Dar a {compatibleAlly.name.split(' ')[0]}
+                                Dar a Grumete
                               </button>
                             );
                           })()}
+                          {it.kind === 'fruta' && player.disciple && (
+                            <button
+                              type="button"
+                              title={`Dar ${it.name} a ${player.disciple.name}`}
+                              onClick={() => props.onFeedFruitToDisciple(it)}
+                              className="py-0.5 rounded text-[10.5px] font-bold truncate px-1 bg-[#6d28d9] text-white cursor-pointer hover:brightness-110"
+                            >
+                              Dar a {player.disciple.name}
+                            </button>
+                          )}
                           {(it.kind === 'pocion_hp' ||
                             it.kind === 'pocion_mp' ||
                             it.kind === 'fruta' ||
                             it.kind === 'plano_maxim' ||
-                            it.kind === 'piedra_despertar') && (
+                            it.kind === 'piedra_despertar' ||
+                            it.kind === 'contrato_grumete' ||
+                            it.kind === 'contrato_legendario_d' ||
+                            it.kind === 'contrato_legendario_haki' ||
+                            it.kind === 'invocador_secreto' ||
+                            it.kind === 'brazalete_vinculo' ||
+                            it.kind === 'comida_grumete') && (
                             <button type="button" onClick={() => props.onUse(it)} className="py-0.5 rounded bg-[#0e7490] text-white text-[11.5px] font-bold cursor-pointer">
-                              {it.kind === 'fruta' ? 'Comer' : it.kind === 'plano_maxim' ? 'Construir' : it.kind === 'piedra_despertar' ? 'Despertar' : 'Usar'}
+                              {it.kind === 'fruta'
+                                ? 'Comer'
+                                : it.kind === 'plano_maxim'
+                                  ? 'Construir'
+                                  : it.kind === 'piedra_despertar'
+                                    ? 'Despertar'
+                                    : it.kind === 'contrato_grumete' ||
+                                        it.kind === 'contrato_legendario_d' ||
+                                        it.kind === 'contrato_legendario_haki'
+                                      ? 'Reclutar'
+                                      : it.kind === 'invocador_secreto'
+                                        ? 'Invocar Jefe'
+                                        : it.kind === 'brazalete_vinculo'
+                                          ? 'Fusionar'
+                                          : it.kind === 'comida_grumete'
+                                            ? 'Alimentar'
+                                            : 'Usar'}
                             </button>
                           )}
                           <button type="button" onClick={() => props.onSell(it)} className="py-0.5 rounded bg-white/10 text-[11.5px] text-[#cbd5e1] cursor-pointer">
@@ -813,19 +930,26 @@ export const RpgModals: React.FC<Props> = (props) => {
                     const st = player.questStates[q.id];
                     const active = player.activeQuestId === q.id;
                     const claimed = Boolean(st?.claimed);
+                    const ready = Boolean(st?.done && !claimed);
                     return (
                       <div
                         key={q.id}
                         className={`rounded-lg border p-3 flex flex-wrap justify-between items-center gap-3 ${
-                          active ? 'bg-[#152b42] border-[#fbbf24]' : claimed ? 'bg-[#081512] border-[#4ade80]/30' : 'bg-[#0a1420] border-white/10'
+                          ready
+                            ? 'bg-[#1f2a14] border-[#4ade80]'
+                            : active
+                              ? 'bg-[#152b42] border-[#fbbf24]'
+                              : claimed
+                                ? 'bg-[#081512] border-[#4ade80]/30'
+                                : 'bg-[#0a1420] border-white/10'
                         }`}
                       >
                         <div className="flex-1 min-w-[200px] space-y-0.5">
-                          <div className="font-bold text-[#f5efe1] flex items-center gap-1.5">
+                          <div className="font-bold text-[#f5efe1] flex items-center gap-1.5 flex-wrap">
                             <span className="text-xs font-mono-num px-1.5 py-0.5 rounded bg-black/40 text-[#93c5fd]">Cap. {idx + 1}</span>
                             <span>{q.title}</span>
-                            <span className={`text-xs font-normal ${claimed ? 'text-[#4ade80]' : active ? 'text-[#fde047]' : 'text-[#94a3b8]'}`}>
-                              · {claimed ? 'Completada' : active ? `${st?.progress || 0}/${q.required}` : 'Disponible'}
+                            <span className={`text-xs font-normal ${claimed ? 'text-[#4ade80]' : ready ? 'text-[#4ade80] font-semibold' : active ? 'text-[#fde047]' : 'text-[#94a3b8]'}`}>
+                              · {claimed ? 'Completada' : ready ? 'Lista para entregar' : active ? `${st?.progress || 0}/${q.required}` : st?.progress ? `${st.progress}/${q.required}` : 'Disponible'}
                             </span>
                           </div>
                           {q.lore && <div className="text-xs italic text-[#94a3b8]">{q.lore}</div>}
@@ -835,12 +959,12 @@ export const RpgModals: React.FC<Props> = (props) => {
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          {active && st?.done && !claimed && (
-                            <button type="button" onClick={props.onClaimQuest} className="px-3 py-1.5 rounded bg-[#fbbf24] text-[#091522] font-bold cursor-pointer">
+                          {ready && (
+                            <button type="button" onClick={() => props.onClaimQuest(q.id)} className="px-3 py-1.5 rounded bg-[#fbbf24] text-[#091522] font-bold cursor-pointer">
                               Entregar
                             </button>
                           )}
-                          {!active && !claimed && (
+                          {!active && !claimed && !ready && (
                             <button type="button" onClick={() => props.onSelectQuest(q.id)} className="px-3 py-1.5 rounded bg-[#0e7490] text-white font-bold text-xs cursor-pointer">
                               Activar
                             </button>
@@ -959,33 +1083,60 @@ export const RpgModals: React.FC<Props> = (props) => {
                   {FRUIT_ORDER.map((fid) => {
                     const df = DEVIL_FRUITS[fid];
                     const active = player.devilFruit === fid;
+                    const statTags = formatFruitBonusStats(fid);
                     return (
                       <div
                         key={fid}
                         className="rounded-lg border bg-[#0a1420] p-3 flex items-start gap-3"
                         style={{ borderColor: active ? '#fbbf24' : RARITY_COLORS[df.rarity] }}
                       >
-                        <FruitIconCanvas fruitId={fid} size={46} className="shrink-0" />
-                        <div className="flex-1 min-w-0 space-y-1">
+                        <FruitIconCanvas fruitId={fid} size={50} className="shrink-0" />
+                        <div className="flex-1 min-w-0 space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-bold text-xs" style={{ color: RARITY_COLORS[df.rarity] }}>
                               {df.name}
                             </span>
-                            <span className="text-xs text-[#cbd5e1] shrink-0">
+                            <span className="text-[11px] text-[#cbd5e1] shrink-0">
                               {df.type} · {RARITY_NAMES[df.rarity]}
                             </span>
                           </div>
-                          <div className="text-xs text-[#4ade80]">Pasiva: {df.passive}</div>
-                          <div className="text-xs text-[#cbd5e1]">
+                          {statTags.length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {statTags.map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="px-1.5 py-0.5 rounded bg-[#052e16]/85 border border-[#4ade80]/35 text-[10.5px] font-bold font-mono-num text-[#86efac]"
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {df.debuff && (
+                            <div className="text-[11.5px] flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className="px-1.5 py-0.5 rounded text-[10px] font-black border"
+                                style={{
+                                  borderColor: `${df.debuff.color}88`,
+                                  color: df.debuff.color,
+                                  backgroundColor: 'rgba(6, 15, 28, 0.9)',
+                                }}
+                              >
+                                DEBUFF: {df.debuff.name}
+                              </span>
+                              <span className="text-[#cbd5e1]">{df.debuff.desc}</span>
+                            </div>
+                          )}
+                          <div className="text-[11.5px] text-[#7dd3fc]">Pasiva: {df.passive}</div>
+                          <div className="text-[11.5px] text-[#cbd5e1]">
                             <span className="text-[#fbbf24] font-bold">K:</span> {df.skills[0].name} ·{' '}
                             <span className="text-[#fbbf24] font-bold">L:</span> {df.skills[1].name}
                           </div>
-                          <div className="text-xs text-[#94a3b8]">{df.desc}</div>
-                          <div className="pt-1 flex items-center justify-between">
+                          <div className="pt-0.5 flex items-center justify-between">
                             {active ? (
                               <span className="text-xs font-bold text-[#fbbf24]">Fruta Activa</span>
                             ) : (
-                              <span className="text-xs text-[#c4b5fd] font-semibold">
+                              <span className="text-[11px] text-[#c4b5fd] font-semibold">
                                 Solo drop de Jefe o árbol místico
                               </span>
                             )}
@@ -1037,9 +1188,9 @@ export const RpgModals: React.FC<Props> = (props) => {
             </div>
           )}
 
-          {/* MASCOTAS Y TRIPULACIÓN IA */}
+          {/* MASCOTAS (Los aliados NPC se eliminaron; la Tripulación es el Clan/Guild Online) */}
           {tab === 'mascotas' && (
-            <div className="space-y-5">
+            <div className="space-y-4">
               <div>
                 <div className="font-display font-bold text-[#fbbf24] mb-2">Mascotas (Auto-recogen Berries)</div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -1071,209 +1222,760 @@ export const RpgModals: React.FC<Props> = (props) => {
                   })}
                 </div>
               </div>
-
-              <div>
-                <div className="font-display font-bold text-[#fbbf24] mb-2">Tripulación (Aliados IA · {player.allies.length}/2)</div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {(['espadachin', 'tirador_medico'] as AllyRole[]).map((role) => {
-                    const tpl = ALLY_TEMPLATES[role];
-                    const hired = player.allies.find((a) => a.role === role);
-                    return (
-                      <div key={role} className="rounded-lg border border-white/10 bg-[#0a1420] p-3 flex justify-between items-center gap-3">
-                        <div>
-                          <div className="font-bold text-[#f5efe1]">{tpl.name}</div>
-                          <div className="text-[13px] text-[#94a3b8]">{tpl.desc}</div>
-                          {hired?.equippedWeapon && <div className="text-xs text-[#38bdf8]">Arma: {hired.equippedWeapon.name}</div>}
-                        </div>
-                        {hired ? (
-                          <span className="text-[#4ade80] font-bold">Activo</span>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={player.berries < tpl.costBerries || player.allies.length >= 2}
-                            onClick={() => props.onRecruitAlly(role)}
-                            className="px-3 py-1.5 rounded bg-[#15803d] text-white font-bold disabled:opacity-35 cursor-pointer"
-                          >
-                            Reclutar ฿{tpl.costBerries}
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+              <div className="rounded-lg border border-[#38bdf8]/30 bg-[#081523] p-3 text-xs text-[#cbd5e1] flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  ¿Buscas compañeros de <strong className="text-[#38bdf8]">Tripulación (Clan/Guild Online)</strong>? Abre el panel <strong className="text-[#fde047]">Online</strong> en la esquina superior derecha.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onChangeTab('grumete')}
+                  className="px-3 py-1 rounded bg-[#0284c7] text-white font-bold cursor-pointer hover:brightness-110"
+                >
+                  Ir a mi Grumete Aprendiz
+                </button>
               </div>
             </div>
           )}
 
+          {/* DISCÍPULO / GRUMETE APRENDIZ (ĐỆ TỬ NRO + LEGENDARIOS) */}
+          {tab === 'grumete' && (() => {
+            const disc = player.disciple;
+            if (!disc) {
+              return (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-[#38bdf8]/45 bg-[#08182a] p-5 space-y-3">
+                    <div className="font-display text-lg font-bold text-[#fbbf24] flex items-center gap-2">
+                      <Sparkles className="w-5 h-5 text-[#38bdf8]" />
+                      Grumete Aprendiz (Sistema Discípulo)
+                    </div>
+                    <p className="text-[13px] text-[#cbd5e1] leading-relaxed">
+                      Aún no has reclutado a tu Grumete Aprendiz. Luchará a tu lado, compartirá el 25% de tu Potencial, usará sus propias 4 habilidades según su Poder y podrá fusionarse contigo en <strong className="text-[#fde047]">Formación Dúo Pirata</strong>.
+                    </p>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+                      <div className="rounded-lg border border-[#38bdf8]/45 bg-[#0a1420] p-3 space-y-1">
+                        <div className="text-xs font-black text-[#bae6fd]">GRUMETE NORMAL</div>
+                        <p className="text-xs text-[#94a3b8]">
+                          Cómpralo en la <strong className="text-white">Tienda</strong> (<span className="text-[#fde047]">Contrato de Grumete</span>) o consíguelo como drop (20%) al vencer Jefes de Isla.
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[#fbbf24]/60 bg-[#261a08] p-3 space-y-1">
+                        <div className="text-xs font-black text-[#fef08a]">LEGENDARIO · LINAJE D.</div>
+                        <p className="text-xs text-[#fde68a]/85">
+                          +25% EXP, +15% stats base, regenera HP/Estamina en combate y 45% en Fusión Dúo. Cae del Jefe Secreto <strong className="text-white">Sombra del Rey Antiguo</strong>.
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[#22c55e]/60 bg-[#052614] p-3 space-y-1">
+                        <div className="text-xs font-black text-[#86efac]">LEGENDARIO · HAKI DEL REY</div>
+                        <p className="text-xs text-[#bbf7d0]/85">
+                          +25% EXP, +20% Crítico/ATQ y <em>Furia Conquistadora</em> (&lt;35% HP). Cae del Jefe Secreto o de Akainu (8%). Usa la <strong className="text-white">Brújula de Leyendas</strong> para invocarlo.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => onChangeTab('tienda')}
+                        className="px-4 py-2 rounded-lg bg-[#d4a24c] text-[#091522] font-bold text-xs cursor-pointer hover:brightness-110"
+                      >
+                        Ir a Tienda (Contrato y Comida)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onChangeTab('inventario')}
+                        className="px-4 py-2 rounded-lg border border-white/20 bg-white/5 text-white font-bold text-xs cursor-pointer hover:bg-white/10"
+                      >
+                        Revisar Mochila
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            const tier = disc.tier || 'NORMAL';
+            const tierMeta = DISCIPLE_TIER_META[tier];
+            const clsInfo = DISCIPLE_CLASSES[disc.classType];
+            const dHud = props.discipleHud;
+            const dd = computeDiscipleDerived(disc, dHud?.hakiActive, dHud?.furiaActive);
+            const skills = DISCIPLE_SKILLS[disc.classType];
+            const foods = player.inventory.filter((i) => i.kind === 'comida_grumete');
+            const bracelets = player.inventory.filter((i) => i.kind === 'brazalete_vinculo').reduce((s, i) => s + i.qty, 0);
+            const now = Date.now();
+            const duoActiveSec = Math.max(0, Math.ceil(((disc.duoActiveUntil || 0) - now) / 1000));
+            const duoCdSec = Math.max(0, Math.ceil(((disc.duoCooldownUntil || 0) - now) / 1000));
+            const gearCandidates = player.inventory.filter(
+              (it) => it.kind === 'equipo' && discipleEquipSlotFromItemSlot(it.slot) !== null,
+            );
+            const statRows: { k: keyof DiscipleStats; label: string; hint: string; val: number }[] = [
+              { k: 'maxHp', label: 'HP Máx', hint: `+${clsInfo.growth.hp} por mejora`, val: disc.stats.maxHp },
+              { k: 'maxStamina', label: 'Estamina Máx', hint: `+${clsInfo.growth.stamina} por mejora`, val: disc.stats.maxStamina },
+              { k: 'atk', label: 'Ataque Base', hint: `+${clsInfo.growth.atk} por mejora`, val: disc.stats.atk },
+              { k: 'def', label: 'Defensa Base', hint: `+${clsInfo.growth.def} por mejora`, val: disc.stats.def },
+              { k: 'crit', label: 'Prob. Crítico', hint: `+${clsInfo.growth.crit}% por mejora (máx 80%)`, val: disc.stats.crit },
+            ];
+            const modeOpts: { mode: DiscipleMode; label: string }[] = [
+              { mode: 'FOLLOW', label: 'Seguir' },
+              { mode: 'PROTECT', label: 'Proteger' },
+              { mode: 'ATTACK', label: 'Atacar' },
+              { mode: 'HIDE', label: 'En Barco' },
+            ];
+
+            const fruitsInBag = player.inventory.filter((i) => i.kind === 'fruta' && i.fruitId);
+            const discFruitDef = disc.devilFruit ? DEVIL_FRUITS[disc.devilFruit] : null;
+            const respawnSec = disc.respawnUntil && disc.respawnUntil > now ? Math.ceil((disc.respawnUntil - now) / 1000) : 0;
+            const autoStatOn = disc.autoStat !== false;
+
+            return (
+              <div className="space-y-4">
+                {respawnSec > 0 && (
+                  <div className="rounded-xl border-2 border-[#ef4444]/80 bg-[#450a0a]/65 px-4 py-2.5 flex items-center justify-between gap-2 text-sm">
+                    <span className="font-bold text-[#fecaca]">
+                      {disc.name} cayó en combate y se está recuperando...
+                    </span>
+                    <span className="font-mono-num font-black text-[#fca5a5] px-2.5 py-0.5 rounded bg-black/40 border border-[#ef4444]/50">
+                      Reaparece en {respawnSec}s
+                    </span>
+                  </div>
+                )}
+
+                {/* Header card with live animated canvas */}
+                <div
+                  className="rounded-xl border-2 bg-[#081523] p-4 grid grid-cols-1 md:grid-cols-12 gap-4 items-center"
+                  style={{ borderColor: tierMeta.borderColor }}
+                >
+                  <div className="md:col-span-3 rounded-lg bg-[#040c16] border border-white/10 py-1.5 text-center">
+                    <DisciplePreviewCanvas
+                      disciple={disc}
+                      hakiActive={dHud?.hakiActive}
+                      furiaActive={dHud?.furiaActive}
+                      phoenixActive={dHud?.phoenixActive}
+                    />
+                    <span
+                      className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-black border"
+                      style={{ backgroundColor: tierMeta.badgeBg, color: tierMeta.badgeText, borderColor: `${tierMeta.borderColor}88` }}
+                    >
+                      {tierMeta.shortBadge}
+                    </span>
+                  </div>
+
+                  <div className="md:col-span-9 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="font-display text-lg font-bold text-white leading-tight">
+                          {disc.name}{' '}
+                          <span className="text-xs font-sans font-semibold text-[#94a3b8]">
+                            · {clsInfo.name} ({clsInfo.styleRef})
+                          </span>
+                        </h3>
+                        <div className="text-xs font-semibold" style={{ color: tierMeta.badgeText }}>
+                          {tierMeta.title} — {tierMeta.passiveTitle}
+                        </div>
+                      </div>
+                      <div className="flex gap-2 font-mono-num text-xs">
+                        <div className="rounded-lg border border-[#fbbf24]/50 bg-[#2a1d06] px-2.5 py-1.5 text-center">
+                          <div className="text-[10px] text-[#fde68a]">Poder</div>
+                          <div className="font-black text-[#fde047]">{Math.round(disc.power).toLocaleString('es-ES')}</div>
+                        </div>
+                        <div className="rounded-lg border border-[#38bdf8]/50 bg-[#0b2239] px-2.5 py-1.5 text-center">
+                          <div className="text-[10px] text-[#bae6fd]">Potencial</div>
+                          <div className="font-black text-[#38bdf8]">{Math.round(disc.potential).toLocaleString('es-ES')}</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-[#cbd5e1]">{tierMeta.passiveDesc}</p>
+
+                    {/* HP / Stamina Bars */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="h-5 rounded bg-black/75 border border-white/10 overflow-hidden relative">
+                        <div className="h-full bg-[#16a34a]" style={{ width: `${Math.min(100, (disc.hp / Math.max(1, dd.maxHp)) * 100)}%` }} />
+                        <span className="absolute inset-0 flex items-center justify-center font-mono-num text-[11px] font-bold text-white hud-text-shadow">
+                          HP {Math.round(disc.hp)} / {dd.maxHp}
+                        </span>
+                      </div>
+                      <div className="h-5 rounded bg-black/75 border border-white/10 overflow-hidden relative">
+                        <div
+                          className="h-full"
+                          style={{
+                            width: `${Math.min(100, (disc.stamina / Math.max(1, dd.maxStamina)) * 100)}%`,
+                            backgroundColor: disc.stamina <= 0 ? '#ef4444' : '#f59e0b',
+                          }}
+                        />
+                        <span className="absolute inset-0 flex items-center justify-center font-mono-num text-[11px] font-bold text-white hud-text-shadow">
+                          {disc.stamina <= 0 ? '¡HAMBRE! Alimenta ahora' : `Estamina ${Math.round(disc.stamina)} / ${dd.maxStamina}`}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Modes + Duo Fusion */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap gap-1.5">
+                        {modeOpts.map((m) => {
+                          const active = disc.mode === m.mode;
+                          const cd = dHud?.modeCd || 0;
+                          return (
+                            <button
+                              key={m.mode}
+                              type="button"
+                              disabled={!active && cd > 0}
+                              onClick={() => props.onSetDiscipleMode(m.mode)}
+                              className={`px-3 py-1.5 rounded text-xs font-bold border cursor-pointer disabled:opacity-45 ${
+                                active
+                                  ? 'bg-[#d4a24c] text-[#091522] border-[#fde047]'
+                                  : 'bg-[#0c1d2e] text-[#cbd5e1] border-white/15 hover:border-[#38bdf8]'
+                              }`}
+                            >
+                              {!active && cd > 0 ? `${m.label} (${cd.toFixed(0)}s)` : m.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={duoActiveSec > 0 || duoCdSec > 0 || bracelets <= 0}
+                        onClick={props.onActivateDuoFusion}
+                        className="px-3.5 py-1.5 rounded-lg font-bold text-xs border cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed bg-[#1e3a5f] text-[#fef08a] hover:brightness-115"
+                        style={{ borderColor: tierMeta.borderColor }}
+                        title="Requiere 1x Brazalete de Vínculo (5 min duración, 10 min CD)"
+                      >
+                        {duoActiveSec > 0
+                          ? `Dúo Activo (${Math.floor(duoActiveSec / 60)}:${String(duoActiveSec % 60).padStart(2, '0')})`
+                          : duoCdSec > 0
+                            ? `Dúo CD (${Math.floor(duoCdSec / 60)}:${String(duoCdSec % 60).padStart(2, '0')})`
+                            : `Formación Dúo +${Math.round(tierMeta.duoShare * 100)}% (${bracelets})`}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Stats + Food + Derived */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="rounded-xl border border-white/15 bg-[#0a1420] p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-display font-bold text-[#fbbf24]">Atributos (Auto-Decisión)</div>
+                      <button
+                        type="button"
+                        onClick={props.onToggleDiscipleAutoStat}
+                        className={`px-2.5 py-1 rounded text-[11px] font-black border cursor-pointer ${
+                          autoStatOn
+                            ? 'bg-[#052e16] text-[#86efac] border-[#22c55e]/70'
+                            : 'bg-white/5 text-[#cbd5e1] border-white/20'
+                        }`}
+                      >
+                        {autoStatOn ? 'AUTO: ON' : 'AUTO: OFF'}
+                      </button>
+                    </div>
+                    {autoStatOn && (
+                      <div className="text-[11px] text-[#86efac]/90 bg-[#052e16]/35 border border-[#22c55e]/30 rounded px-2 py-1">
+                        {disc.lastAutoStatNote
+                          ? `Última subida automática: ${disc.lastAutoStatNote}`
+                          : `${disc.name} subirá automáticamente su stat favorita según su clase (${clsInfo.shortName}).`}
+                      </div>
+                    )}
+                    {statRows.map((row) => {
+                      const cost = getDiscipleUpgradeCost(disc, row.k);
+                      const can = disc.potential >= cost && (row.k !== 'crit' || row.val < 80);
+                      return (
+                        <div key={row.k} className="flex items-center justify-between gap-2 border-b border-white/5 pb-1.5">
+                          <div>
+                            <div className="font-semibold text-white text-xs">{row.label}</div>
+                            <div className="text-[11px] text-[#94a3b8]">{row.hint}</div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-mono-num font-bold text-xs text-[#fde047]">{row.val}</span>
+                            <button
+                              type="button"
+                              disabled={!can}
+                              onClick={() => props.onUpgradeDiscipleStat(row.k)}
+                              className="px-2 py-1 rounded bg-[#d4a24c] text-[#091522] font-mono-num font-bold text-[11px] disabled:opacity-35 cursor-pointer"
+                            >
+                              + ({formatPowerCompact(cost)})
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    <div className="grid grid-cols-3 gap-1.5 pt-1 text-[11px] font-mono-num text-[#cbd5e1]">
+                      <span>ATQ Total: <strong className="text-[#fb923c]">{dd.atk}</strong></span>
+                      <span>DEF Total: <strong className="text-[#60a5fa]">{dd.def}</strong></span>
+                      <span>Crít: <strong className="text-[#fde047]">{dd.crit}%</strong></span>
+                    </div>
+                  </div>
+
+                  {/* Devil Fruit + Food & 4 Skills */}
+                  <div className="space-y-3">
+                    <div
+                      className="rounded-xl border p-3.5 space-y-2 bg-[#0a1420]"
+                      style={{ borderColor: discFruitDef ? `${discFruitDef.auraColor}88` : 'rgba(255,255,255,0.15)' }}
+                    >
+                      <div className="font-display font-bold text-[#fbbf24]">Fruta del Diablo del Grumete</div>
+                      {discFruitDef ? (
+                        <div className="flex items-start gap-3 rounded-lg bg-[#060f19] border border-white/10 p-2.5">
+                          <FruitIconCanvas fruitId={discFruitDef.id} size={42} className="shrink-0" />
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-bold text-sm" style={{ color: discFruitDef.auraColor }}>
+                                {discFruitDef.name}
+                              </span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-[#cbd5e1] font-semibold">
+                                {discFruitDef.type}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#7dd3fc] font-semibold">
+                              {formatFruitBonusStats(discFruitDef.id).join(' · ') || discFruitDef.passive}
+                            </div>
+                            {discFruitDef.debuff && (
+                              <div className="text-[10.5px] font-bold" style={{ color: discFruitDef.debuff.color }}>
+                                Debuff al atacar: {discFruitDef.debuff.name} ({discFruitDef.debuff.shortLabel})
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-[#94a3b8]">
+                          {disc.name} aún no ha comido una Fruta del Diablo. Dale una de tu mochila para potenciar sus stats, aura y ataques con debuff.
+                        </div>
+                      )}
+                      {fruitsInBag.length > 0 ? (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {fruitsInBag.map((f) => {
+                            const df = DEVIL_FRUITS[f.fruitId!];
+                            return (
+                              <button
+                                key={f.uid}
+                                type="button"
+                                onClick={() => props.onFeedFruitToDisciple(f)}
+                                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer hover:brightness-115 bg-[#060f19]"
+                                style={{ borderColor: df.auraColor, color: df.auraColor }}
+                              >
+                                <FruitIconCanvas fruitId={df.id} size={22} />
+                                <span>Dar {df.name.split(' ')[0]}{f.qty > 1 ? ` x${f.qty}` : ''}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        !discFruitDef && (
+                          <div className="text-[11px] text-[#64748b]">No tienes Frutas del Diablo en la mochila.</div>
+                        )
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-white/15 bg-[#0a1420] p-3.5 space-y-2">
+                      <div className="font-display font-bold text-[#fbbf24]">Alimentación (Estamina)</div>
+                      {foods.length === 0 ? (
+                        <div className="text-xs text-[#94a3b8]">
+                          No tienes comida en la mochila. Compra <strong className="text-white">Onigiri, Carne Gigante o Banquete</strong> en la Tienda.
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {foods.map((f) => (
+                            <button
+                              key={f.uid}
+                              type="button"
+                              onClick={() => props.onFeedDisciple(f)}
+                              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-[#f59e0b]/60 bg-[#2a1d06] text-xs font-bold text-[#fde68a] cursor-pointer hover:brightness-115"
+                            >
+                              <ItemIconCanvas item={f} size={22} />
+                              <span>{f.name} (+{f.staminaAmt || 35}) · x{f.qty}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-white/15 bg-[#0a1420] p-3.5 space-y-2">
+                      <div className="font-display font-bold text-[#fbbf24]">4 Habilidades (Por Poder)</div>
+                      <div className="space-y-1.5">
+                        {skills.map((sk) => {
+                          const unlocked = disc.power >= sk.powerReq;
+                          const missing = Math.max(0, sk.powerReq - disc.power);
+                          return (
+                            <div
+                              key={sk.id}
+                              className={`rounded-lg border px-2.5 py-2 flex items-center justify-between gap-2 ${
+                                unlocked ? 'border-[#4ade80]/50 bg-[#052e16]/35' : 'border-white/10 bg-[#071019] opacity-75'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold" style={{ color: unlocked ? sk.color : '#94a3b8' }}>
+                                  H{sk.slot} · {sk.name}
+                                </div>
+                                <div className="text-[11px] text-[#cbd5e1] truncate">{sk.desc}</div>
+                              </div>
+                              <span
+                                className={`text-[10.5px] font-mono-num font-bold shrink-0 px-1.5 py-0.5 rounded ${
+                                  unlocked ? 'bg-[#166534] text-[#bbf7d0]' : 'bg-white/10 text-[#fca5a5]'
+                                }`}
+                              >
+                                {unlocked ? 'ACTIVA' : `Faltan ${formatPowerCompact(missing)}`}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 5 Equipment Slots + Compatible Inventory */}
+                <div className="rounded-xl border border-white/15 bg-[#0a1420] p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-display font-bold text-[#fbbf24]">Equipamiento del Grumete (5 Ranuras)</span>
+                    <span className="text-xs text-[#94a3b8]">Pasa el cursor sobre cualquier pieza para ver sus stats</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    {DISCIPLE_EQUIP_SLOTS.map(({ key, label }) => {
+                      const it = disc.equipment?.[key];
+                      return (
+                        <div
+                          key={key}
+                          onMouseEnter={it ? (e) => showTip(e, it, true) : undefined}
+                          onMouseMove={it ? moveTip : undefined}
+                          onMouseLeave={it ? hideTip : undefined}
+                          className={`rounded-lg border p-2 bg-[#060f19] flex flex-col justify-between gap-1.5 min-h-[96px] ${
+                            it ? 'cursor-help' : ''
+                          }`}
+                          style={{ borderColor: it ? RARITY_COLORS[it.rarity] : 'rgba(255,255,255,0.12)' }}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-8 h-8 rounded border border-white/10 bg-[#040a12] flex items-center justify-center shrink-0">
+                              {it ? <ItemIconCanvas item={it} size={26} /> : <span className="text-[9px] text-[#475569] uppercase">{key.slice(0, 3)}</span>}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[10px] text-[#94a3b8]">{label}</div>
+                              <div className="text-[11px] font-bold truncate" style={{ color: it ? RARITY_COLORS[it.rarity] : '#475569' }}>
+                                {it ? `${it.name}${it.upgradeLevel ? ` +${it.upgradeLevel}` : ''}` : 'Vacío'}
+                              </div>
+                            </div>
+                          </div>
+                          {it ? (
+                            <button
+                              type="button"
+                              onClick={() => props.onUnequipFromDisciple(key)}
+                              className="w-full py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10.5px] font-bold text-[#e2e8f0] cursor-pointer"
+                            >
+                              Quitar
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-[#475569] text-center">Sin equipar</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {gearCandidates.length > 0 && (
+                    <div className="pt-2 border-t border-white/10 space-y-1.5">
+                      <div className="text-xs font-bold text-[#7dd3fc]">Equipo compatible en tu Mochila ({gearCandidates.length}):</div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2">
+                        {gearCandidates.map((it) => {
+                          const req = getDiscipleGearReqOk(disc, it);
+                          return (
+                            <div
+                              key={it.uid}
+                              onMouseEnter={(e) => showTip(e, it, false)}
+                              onMouseMove={moveTip}
+                              onMouseLeave={hideTip}
+                              className="rounded border bg-[#060f19] p-1.5 flex flex-col justify-between gap-1 cursor-help"
+                              style={{ borderColor: RARITY_COLORS[it.rarity] }}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <ItemIconCanvas item={it} size={24} />
+                                <div className="min-w-0">
+                                  <div className="text-[10.5px] font-bold truncate" style={{ color: RARITY_COLORS[it.rarity] }}>
+                                    {it.name}
+                                  </div>
+                                  <div className="text-[9.5px] font-mono-num text-[#7dd3fc] truncate">
+                                    {getShortEquipSummary(it)}
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={!req.ok}
+                                title={req.reason}
+                                onClick={() => props.onEquipToDisciple(it)}
+                                className="w-full py-0.5 rounded bg-[#0284c7] text-white text-[10.5px] font-bold disabled:opacity-35 disabled:bg-white/10 cursor-pointer"
+                              >
+                                {req.ok ? 'Equipar' : 'Bloqueado'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* MAPA MUNDI POR ZONAS (M) */}
           {tab === 'mapa' && (
             <div className="space-y-4">
-              <div className="text-[13px] text-[#7dd3fc] flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  El mundo está dividido en <span className="text-[#86efac] font-bold">Zonas Seguras (solo NPCs)</span> y <span className="text-[#fca5a5] font-bold">Zonas de Combate (solo enemigos)</span> conectadas por portales.
-                </span>
-                <span className="font-mono-num text-[#fde047] font-bold">Tu Nv.{player.level} · Poder {playerPower.toLocaleString('es-ES')}</span>
-              </div>
-
-              <div className="overflow-x-auto pb-1">
-                <div className="flex items-center gap-1.5 min-w-[980px] rounded-lg border border-white/15 bg-[#07263a] p-2.5">
-                  {ZONES.map((z, idx) => {
-                    const locked = player.level < z.minLevel;
-                    const isHere = player.zoneId === z.id;
-                    return (
-                      <React.Fragment key={z.id}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            props.onTravel(z.id);
-                            if (!locked) onClose();
-                          }}
-                          className={`min-w-[106px] px-2.5 py-2 rounded border text-center cursor-pointer transition hover:brightness-110 ${
-                            isHere
-                              ? 'border-[#fde047] ring-2 ring-[#fde047]/60'
-                              : locked
-                                ? 'border-[#ef4444]/60 opacity-70'
-                                : z.id === 'mar_abierto'
-                                  ? 'border-[#38bdf8]/65'
-                                  : z.isSafeZone
-                                    ? 'border-[#4ade80]/50'
-                                    : 'border-[#fb923c]/50'
-                          }`}
-                          style={{
-                            backgroundColor:
-                              z.id === 'mar_abierto' ? '#0c2a42' : z.isSafeZone ? '#0c2f24' : '#2a161b',
-                          }}
-                        >
-                          <div className="text-[11.5px] font-bold text-white truncate max-w-[116px]">{z.name.split(' · ')[0]}</div>
-                          <div
-                            className={`text-[11px] font-bold ${
-                              z.id === 'mar_abierto'
-                                ? 'text-[#7dd3fc]'
-                                : z.isSafeZone
-                                  ? 'text-[#86efac]'
-                                  : 'text-[#fca5a5]'
-                            }`}
-                          >
-                            {z.id === 'mar_abierto' ? 'MAR / BARCO' : z.isSafeZone ? 'SEGURA' : z.levelRange}
-                          </div>
-                          {locked && <div className="text-[11px] text-[#f87171] font-mono-num">Nv.{z.minLevel}</div>}
-                        </button>
-                        {idx < ZONES.length - 1 && (
-                          <span className="text-[#38bdf8] text-sm font-black shrink-0">⇄</span>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
+              {/* Nautical header & legend */}
+              <div className="rounded-lg border border-[#b45309]/45 bg-[#071c2d] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+                <div className="text-[#bae6fd] flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>
+                    Progresión por <span className="text-[#fde68a] font-bold">Misiones de Historia</span> — tu nivel nunca bloquea ninguna isla.
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11.5px] text-[#86efac]">
+                    <span className="h-2 w-2 rounded-full bg-[#4ade80]" /> Completada
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11.5px] text-[#7dd3fc]">
+                    <span className="h-2 w-2 rounded-full bg-[#38bdf8]" /> Ruta Marina
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11.5px] text-[#fca5a5]">
+                    <span className="h-2 w-2 rounded-full bg-[#ef4444]" /> Bloqueada
+                  </span>
                 </div>
+                <span className="font-mono-num text-[#fde047] font-bold text-[12.5px]">
+                  Nv.{player.level} · Poder {playerPower.toLocaleString('es-ES')}
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {ZONES.map((z) => {
-                  const locked = player.level < z.minLevel;
-                  const isHere = player.zoneId === z.id;
-                  const okPower = z.isSafeZone || z.minPower === 0 || playerPower >= z.minPower;
+              {/* Illustrated interactive Grand Line Nautical Chart */}
+              <WorldMapChart
+                player={player}
+                seaKingActive={props.seaKingActive}
+                seaKingZoneId={props.seaKingZoneId}
+                wildFruitActive={props.wildFruitActive}
+                wildFruitZoneName={props.wildFruitZoneName}
+                onTravel={props.onTravel}
+                onClose={onClose}
+              />
+
+              {/* Grouped 7-Island Quest Progression Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                {ISLAND_PROGRESSION.map((isl, idx) => {
+                  const safeZ = ZONE_MAP[isl.safeZoneId];
+                  const combatZ = ZONE_MAP[isl.combatZoneId];
+                  const seaZ = isl.nextSeaZoneId ? ZONE_MAP[isl.nextSeaZoneId] : undefined;
+                  const unlock = getZoneUnlockStatus(player, isl.safeZoneId);
+                  const prog = getIslandQuestProgress(player, isl.combatZoneId);
+                  const seaUnlock = seaZ ? getZoneUnlockStatus(player, seaZ.id) : null;
+                  const isHere =
+                    player.zoneId === isl.safeZoneId ||
+                    player.zoneId === isl.combatZoneId ||
+                    (seaZ && (player.zoneId === seaZ.id || (seaZ.id === 'mar_1' && player.zoneId === 'mar_abierto')));
+                  const bossName = combatZ?.bossId ? ENEMIES[combatZ.bossId]?.name : undefined;
+                  const recPower = combatZ?.minPower || 0;
+                  const okPower = recPower === 0 || playerPower >= recPower;
+                  const pct = prog.total > 0 ? Math.min(100, Math.round((prog.claimed / prog.total) * 100)) : 100;
+
                   return (
-                    <button
-                      type="button"
-                      key={z.id}
-                      onClick={() => {
-                        props.onTravel(z.id);
-                        if (!locked) onClose();
-                      }}
-                      className={`text-left rounded-lg border bg-[#0a1420] p-3 cursor-pointer flex flex-col gap-1.5 transition ${
+                    <div
+                      key={isl.id}
+                      className={`rounded-xl border p-3 flex flex-col gap-2.5 transition ${
                         isHere
-                          ? 'border-[#fde047] bg-[#162334]'
-                          : locked
-                            ? 'border-[#ef4444]/55 hover:border-[#f87171]'
-                            : z.id === 'mar_abierto'
-                              ? 'border-[#38bdf8]/55 bg-[#091f33] hover:border-[#7dd3fc]'
-                              : z.isSafeZone
-                                ? 'border-[#4ade80]/35 hover:border-[#4ade80]'
-                                : 'border-[#fb923c]/40 hover:border-[#fbbf24]'
+                          ? 'border-[#fde047] bg-[#132234] shadow-[0_0_18px_rgba(253,224,71,0.16)]'
+                          : !unlock.unlocked
+                            ? 'border-[#ef4444]/40 bg-[#0b131e]/85 opacity-90'
+                            : prog.allClaimed
+                              ? 'border-[#4ade80]/45 bg-[#091c1a]'
+                              : 'border-[#fbbf24]/40 bg-[#0a1624]'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className={`font-display font-bold flex items-center gap-1.5 ${z.id === 'mar_abierto' ? 'text-[#7dd3fc]' : 'text-[#fbbf24]'}`}>
-                            {z.name}
-                            {isHere && <span className="text-[11.5px] text-[#fde047] font-sans">(Aquí)</span>}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono-num text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/10 text-[#fde68a]">
+                              {idx + 1}/7
+                            </span>
+                            <span className={`font-display font-bold text-[15px] ${unlock.unlocked ? 'text-[#fde68a]' : 'text-[#cbd5e1]'}`}>
+                              {isl.label}
+                            </span>
+                            {isHere && (
+                              <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#fde047]/20 text-[#fde047]">
+                                Aquí
+                              </span>
+                            )}
                           </div>
-                          <div className="text-xs text-[#94a3b8]">
-                            {z.id === 'mar_abierto'
-                              ? 'Ruta de Barcos · Rey Marino y Piratas'
-                              : z.isSafeZone
-                                ? `Zona Segura · ${z.npcs.length} NPCs`
-                                : `${z.levelRange} · ${QUESTS.filter((q) => q.zoneId === z.id).length} misiones`}
+                          <div className="text-[11.5px] text-[#94a3b8] mt-0.5 truncate">
+                            {bossName ? (
+                              <>Jefe: <span className="text-[#fca5a5] font-semibold">{bossName}</span></>
+                            ) : (
+                              combatZ?.levelRange
+                            )}
+                            {recPower > 0 && (
+                              <> · Poder rec. <span className={`font-mono-num font-bold ${okPower ? 'text-[#86efac]' : 'text-[#fb923c]'}`}>{recPower.toLocaleString('es-ES')}</span></>
+                            )}
                           </div>
                         </div>
                         <span
-                          className={`px-1.5 py-0.5 rounded font-mono-num text-[11.5px] font-bold shrink-0 ${
-                            locked
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-bold shrink-0 ${
+                            !unlock.unlocked
                               ? 'bg-[#450a0a] text-[#fca5a5]'
-                              : z.id === 'mar_abierto'
-                                ? 'bg-[#0c4a6e] text-[#bae6fd]'
-                                : z.isSafeZone
-                                  ? 'bg-[#052e16] text-[#86efac]'
-                                  : okPower
-                                    ? 'bg-[#052e16] text-[#86efac]'
-                                    : 'bg-[#7c2d12] text-[#fed7aa]'
+                              : prog.allClaimed
+                                ? 'bg-[#052e16] text-[#86efac]'
+                                : 'bg-[#451a03] text-[#fde68a]'
                           }`}
                         >
-                          {locked ? `Requiere Nv.${z.minLevel}` : z.id === 'mar_abierto' ? 'Mar Abierto' : z.isSafeZone ? 'Segura' : okPower ? 'Combate' : 'Poder bajo'}
+                          {!unlock.unlocked ? '🔒 Bloqueada' : prog.allClaimed ? 'Completada' : 'En curso'}
                         </span>
                       </div>
-                      {!z.isSafeZone && z.id !== 'mar_abierto' && (
-                        <div className="text-xs font-mono-num text-[#cbd5e1]">
-                          Poder rec.: <span className={okPower ? 'text-[#4ade80] font-bold' : 'text-[#fb923c] font-bold'}>{z.minPower.toLocaleString('es-ES')}</span>
+
+                      {/* Quest Progress Bar */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[#cbd5e1]">
+                            {unlock.unlocked
+                              ? prog.allClaimed
+                                ? 'Todas las misiones reclamadas'
+                                : prog.readyToClaim > 0
+                                  ? `${prog.readyToClaim} misión(es) lista(s) para entregar`
+                                  : `Misiones de ${isl.label}`
+                              : unlock.message}
+                          </span>
+                          <span className="font-mono-num font-bold text-[#fde047] shrink-0 ml-2">
+                            {prog.claimed}/{prog.total}
+                          </span>
                         </div>
-                      )}
-                      <p className="text-xs text-[#94a3b8] line-clamp-2 leading-snug">{z.lore}</p>
-                    </button>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                          <div
+                            className={`h-full transition-all ${
+                              !unlock.unlocked
+                                ? 'bg-[#ef4444]/60'
+                                : prog.allClaimed
+                                  ? 'bg-[#4ade80]'
+                                  : 'bg-[#fbbf24]'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Quick travel buttons for Safe / Combat / Sea */}
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {safeZ && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onTravel(safeZ.id);
+                              if (unlock.unlocked) onClose();
+                            }}
+                            className={`flex-1 min-w-[92px] px-2 py-1.5 rounded text-[11.5px] font-bold border transition cursor-pointer ${
+                              player.zoneId === safeZ.id
+                                ? 'bg-[#14532d] border-[#fde047] text-[#fef08a]'
+                                : unlock.unlocked
+                                  ? 'bg-[#0c2f24] hover:bg-[#14532d] border-[#4ade80]/45 text-[#86efac]'
+                                  : 'bg-[#111827] border-[#475569]/50 text-[#94a3b8]'
+                            }`}
+                          >
+                            {unlock.unlocked ? '⚓ Puerto Segura' : '🔒 Puerto'}
+                          </button>
+                        )}
+                        {combatZ && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onTravel(combatZ.id);
+                              if (unlock.unlocked) onClose();
+                            }}
+                            className={`flex-1 min-w-[92px] px-2 py-1.5 rounded text-[11.5px] font-bold border transition cursor-pointer ${
+                              player.zoneId === combatZ.id
+                                ? 'bg-[#7f1d1d] border-[#fde047] text-[#fef08a]'
+                                : unlock.unlocked
+                                  ? 'bg-[#2a161b] hover:bg-[#451a1f] border-[#fb923c]/50 text-[#fdba74]'
+                                  : 'bg-[#111827] border-[#475569]/50 text-[#94a3b8]'
+                            }`}
+                          >
+                            {unlock.unlocked ? '⚔ Combate' : '🔒 Combate'}
+                          </button>
+                        )}
+                        {seaZ && seaUnlock && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onTravel(seaZ.id);
+                              if (seaUnlock.unlocked) onClose();
+                            }}
+                            title={seaUnlock.unlocked ? seaZ.name : seaUnlock.message}
+                            className={`flex-1 min-w-[92px] px-2 py-1.5 rounded text-[11.5px] font-bold border transition cursor-pointer ${
+                              player.zoneId === seaZ.id || (seaZ.id === 'mar_1' && player.zoneId === 'mar_abierto')
+                                ? 'bg-[#075985] border-[#fde047] text-[#fef08a]'
+                                : seaUnlock.unlocked
+                                  ? 'bg-[#0c2a42] hover:bg-[#075985] border-[#38bdf8]/55 text-[#bae6fd]'
+                                  : 'bg-[#111827] border-[#475569]/50 text-[#94a3b8]'
+                            }`}
+                          >
+                            {seaUnlock.unlocked ? '🌊 Ruta Marina' : '🔒 Mar'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   );
                 })}
               </div>
 
-              <div className="rounded-lg border border-[#ef4444]/40 bg-[#2a1215] p-3 flex flex-wrap justify-between items-center gap-3">
-                <div>
-                  <div className="font-bold text-[#fca5a5]">Evento Mundial: Rey Marino</div>
-                  <div className="text-[13px] text-[#cbd5e1]">
-                    {props.seaKingActive ? '¡Activo ahora en Mar Abierto (Ruta de Barcos)!' : `Próxima aparición en Mar Abierto en ${Math.floor(props.seaKingTimerSec / 60)}m ${props.seaKingTimerSec % 60}s`}
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => { props.onTravel('mar_abierto'); onClose(); }}
-                    className="px-3 py-1.5 rounded bg-[#0284c7] hover:bg-[#0369a1] text-white font-bold cursor-pointer"
-                  >
-                    Zarpar a Mar Abierto
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { props.onSpawnSeaKing(); onClose(); }}
-                    className="px-3 py-1.5 rounded bg-[#b91c1c] hover:bg-[#991b1b] text-white font-bold cursor-pointer"
-                  >
-                    Invocar Rey Marino Ahora
-                  </button>
-                </div>
-              </div>
+              {/* Styled Event Strips */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {(() => {
+                  const skTarget = props.seaKingZoneId || 'mar_1';
+                  const skUnlock = getZoneUnlockStatus(player, skTarget);
+                  return (
+                    <div className="rounded-xl border border-[#ef4444]/45 bg-gradient-to-r from-[#2c1014] via-[#1f131b] to-[#0b1929] p-3.5 flex flex-wrap justify-between items-center gap-3 shadow-lg">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-display font-bold text-[#fca5a5] text-[14px] flex items-center gap-1.5">
+                          <span className={`inline-block h-2 w-2 rounded-full ${props.seaKingActive ? 'bg-[#ef4444] animate-pulse' : 'bg-[#64748b]'}`} />
+                          Evento Mundial: Rey Marino
+                        </div>
+                        <div className="text-[12.5px] text-[#cbd5e1] mt-0.5">
+                          {props.seaKingActive
+                            ? `¡Activo en ${props.seaKingZoneName || 'Ruta Marina'}!${!skUnlock.unlocked ? ` (${skUnlock.message})` : ''}`
+                            : `Próxima aparición en ${Math.floor(props.seaKingTimerSec / 60)}m ${props.seaKingTimerSec % 60}s`}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            props.onTravel(skTarget);
+                            if (skUnlock.unlocked) onClose();
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-[12px] font-bold transition cursor-pointer ${
+                            skUnlock.unlocked
+                              ? 'bg-[#0284c7] hover:bg-[#0369a1] text-white'
+                              : 'bg-[#334155] hover:bg-[#475569] text-[#cbd5e1]'
+                          }`}
+                          title={skUnlock.unlocked ? 'Zarpar hacia el Rey Marino' : skUnlock.message}
+                        >
+                          {skUnlock.unlocked ? 'Zarpar al Rey Marino' : '🔒 Ruta Bloqueada'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { props.onSpawnSeaKing(); onClose(); }}
+                          className="px-3 py-1.5 rounded-lg bg-[#b91c1c] hover:bg-[#991b1b] text-white text-[12px] font-bold cursor-pointer"
+                        >
+                          Invocar Ahora
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
-              <div className="rounded-lg border border-[#a78bfa]/45 bg-[#1b1230] p-3 flex flex-wrap justify-between items-center gap-3">
-                <div>
-                  <div className="font-bold text-[#ddd6fe]">Evento Salvaje: Árbol de Fruta del Diablo</div>
-                  <div className="text-[13px] text-[#cbd5e1]">
-                    {props.wildFruitActive
-                      ? `¡Una fruta brotó en ${props.wildFruitZoneName || 'alguna isla'}! Encuéntrala bajo el árbol brillante.`
-                      : `Próximo brote en ${Math.floor((props.wildFruitTimerSec ?? 600) / 60)}m ${(props.wildFruitTimerSec ?? 600) % 60}s`}
+                <div className="rounded-xl border border-[#a78bfa]/45 bg-gradient-to-r from-[#1f1336] via-[#17122b] to-[#0a1a2b] p-3.5 flex flex-wrap justify-between items-center gap-3 shadow-lg">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-display font-bold text-[#ddd6fe] text-[14px] flex items-center gap-1.5">
+                      <span className={`inline-block h-2 w-2 rounded-full ${props.wildFruitActive ? 'bg-[#c084fc] animate-pulse' : 'bg-[#64748b]'}`} />
+                      Árbol de Fruta del Diablo
+                    </div>
+                    <div className="text-[12.5px] text-[#cbd5e1] mt-0.5">
+                      {props.wildFruitActive
+                        ? `¡Una fruta brotó en ${props.wildFruitZoneName || 'alguna isla'}! Búscala bajo el árbol brillante.`
+                        : `Próximo brote en ${Math.floor((props.wildFruitTimerSec ?? 600) / 60)}m ${(props.wildFruitTimerSec ?? 600) % 60}s`}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => { props.onSpawnWildFruit?.(); onClose(); }}
+                    className="px-3 py-1.5 rounded-lg bg-[#7c3aed] hover:bg-[#6d28d9] text-white text-[12px] font-bold cursor-pointer shrink-0"
+                  >
+                    Hacer Brotar Fruta
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => { props.onSpawnWildFruit?.(); onClose(); }}
-                  className="px-3 py-1.5 rounded bg-[#7c3aed] hover:bg-[#6d28d9] text-white font-bold cursor-pointer"
-                >
-                  Hacer Brotar Fruta Ahora
-                </button>
               </div>
             </div>
           )}
@@ -1342,11 +2044,29 @@ export const RpgModals: React.FC<Props> = (props) => {
                 {/* Vista previa de la fruta actual */}
                 {awk && df && (
                   <div className="rounded-xl border border-[#fbbf24]/50 bg-[#121c2a] p-3.5 flex items-start gap-3">
-                    <FruitIconCanvas fruitId={df.id} size={48} className="shrink-0" />
-                    <div className="space-y-1 text-[13px]">
-                      <div className="font-display font-bold text-[#fde047] flex items-center gap-1.5">
+                    <FruitIconCanvas fruitId={df.id} size={52} className="shrink-0" />
+                    <div className="space-y-1.5 text-[13px] min-w-0 flex-1">
+                      <div className="font-display font-bold text-[#fde047] flex items-center gap-1.5 flex-wrap">
                         {df.name} [{awk.tag}]
                         {isCurrentFruitAwakened && <span className="text-xs font-sans font-black text-[#4ade80]">[DESPERTADA]</span>}
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {formatFruitBonusStats(df.id).map((tag) => (
+                          <span
+                            key={tag}
+                            className="px-1.5 py-0.5 rounded bg-[#052e16]/85 border border-[#4ade80]/35 text-[11px] font-bold font-mono-num text-[#86efac]"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                        {df.debuff && (
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[11px] font-bold border bg-[#060f1c]"
+                            style={{ borderColor: `${df.debuff.color}88`, color: df.debuff.color }}
+                          >
+                            Debuff: {df.debuff.name}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[#cbd5e1]"><span className="text-[#38bdf8] font-bold">K / L:</span> {awk.skillUpgradeDesc}</div>
                       <div className="text-[#cbd5e1]"><span className="text-[#fde047] font-bold">Definitiva [Z]:</span> {awk.zName} — {awk.zDesc}</div>

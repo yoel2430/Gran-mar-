@@ -138,9 +138,14 @@ export class OnlineClient {
 
   private dispatch(msg: Record<string, unknown>) {
     switch (String(msg.type || '')) {
-      case 'world:init':
+      case 'world:init': {
+        const players = ((msg.players as RemotePlayerState[]) || []).map((rp) => ({
+          ...rp,
+          disciple: rp.isFused || rp.disciple?.mode === 'HIDE' ? null : (rp.disciple ?? null),
+          isFused: Boolean(rp.isFused),
+        }));
         this.cb.onWorldInit({
-          players: (msg.players as RemotePlayerState[]) || [],
+          players,
           crews: (msg.crews as CrewSummary[]) || [],
           myCrew: (msg.myCrew as CrewFull | null) || null,
           events: (msg.events as WorldEventState[]) || [],
@@ -148,8 +153,16 @@ export class OnlineClient {
           myParty: (msg.myParty as PartyState | null) || null,
         });
         break;
+      }
       case 'player:updated':
-        if (msg.player) this.cb.onPlayerUpdated(msg.player as RemotePlayerState);
+        if (msg.player) {
+          const rp = msg.player as RemotePlayerState;
+          this.cb.onPlayerUpdated({
+            ...rp,
+            disciple: rp.isFused || rp.disciple?.mode === 'HIDE' ? null : (rp.disciple ?? null),
+            isFused: Boolean(rp.isFused),
+          });
+        }
         break;
       case 'player:left':
         if (msg.id) this.cb.onPlayerLeft(String(msg.id));

@@ -70,6 +70,23 @@ interface ConnectedClient {
     hairColor: string;
     devilFruit: string | null;
     equipment: Record<string, unknown>;
+    disciple: {
+      name: string;
+      discipleClass: 'BRAWLER' | 'SWORDSMAN' | 'NAVIGATOR';
+      tier: 'NORMAL' | 'LEGENDARY_MYTHIC' | 'LEGENDARY_BERSERKER';
+      mode: 'FOLLOW' | 'PROTECT' | 'ATTACK' | 'HIDE';
+      x: number;
+      y: number;
+      facing: 'left' | 'right';
+      animState: 'idle' | 'walk' | 'attack';
+      hpRatio: number;
+      isFused: boolean;
+      devilFruit?: string | null;
+      phoenixActive?: boolean;
+      equipment?: Record<string, { slot: string; color?: string; shape?: string; rarity: string; upgradeLevel?: number }>;
+    } | null;
+    isFused: boolean;
+    fusedTier?: 'NORMAL' | 'LEGENDARY_MYTHIC' | 'LEGENDARY_BERSERKER';
     crewId: string | null;
     crewName: string | null;
     partyId: string | null;
@@ -78,6 +95,69 @@ interface ConnectedClient {
     inDuelWith: string | null;
     lastSeen: number;
   };
+}
+
+function sanitizeDiscipleEquipment(
+  raw: unknown,
+): Record<string, { slot: string; color?: string; shape?: string; rarity: string; upgradeLevel?: number }> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Record<string, unknown>;
+  const allowedSlots = ['arma', 'sombrero', 'abrigo', 'botas', 'accesorio'];
+  const out: Record<string, { slot: string; color?: string; shape?: string; rarity: string; upgradeLevel?: number }> = {};
+  let hasAny = false;
+  for (const key of allowedSlots) {
+    const entry = src[key];
+    if (!entry || typeof entry !== 'object') continue;
+    const e = entry as Record<string, unknown>;
+    out[key] = {
+      slot: safeText(e.slot, 16) || key,
+      color: e.color ? safeText(e.color, 16) : undefined,
+      shape: e.shape ? safeText(e.shape, 24) : undefined,
+      rarity: safeText(e.rarity, 16) || 'comun',
+      upgradeLevel: typeof e.upgradeLevel === 'number' ? safeNum(e.upgradeLevel, 0, 0, 20) : undefined,
+    };
+    hasAny = true;
+  }
+  return hasAny ? out : undefined;
+}
+
+function sanitizeDisciplePayload(raw: unknown): ConnectedClient['player']['disciple'] {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const cls = String(r.discipleClass || 'BRAWLER');
+  const discipleClass: 'BRAWLER' | 'SWORDSMAN' | 'NAVIGATOR' =
+    cls === 'SWORDSMAN' || cls === 'NAVIGATOR' ? cls : 'BRAWLER';
+  const rawTier = String(r.tier || 'NORMAL');
+  const tier: 'NORMAL' | 'LEGENDARY_MYTHIC' | 'LEGENDARY_BERSERKER' =
+    rawTier === 'LEGENDARY_MYTHIC' || rawTier === 'LEGENDARY_BERSERKER' ? rawTier : 'NORMAL';
+  const rawMode = String(r.mode || 'FOLLOW');
+  const mode: 'FOLLOW' | 'PROTECT' | 'ATTACK' | 'HIDE' =
+    rawMode === 'PROTECT' || rawMode === 'ATTACK' || rawMode === 'HIDE' ? rawMode : 'FOLLOW';
+  const isFused = Boolean(r.isFused);
+  if (mode === 'HIDE' || isFused) return null;
+  const rawAnim = String(r.animState || 'idle');
+  const animState: 'idle' | 'walk' | 'attack' =
+    rawAnim === 'walk' || rawAnim === 'attack' ? rawAnim : 'idle';
+  return {
+    name: safeText(r.name, 20) || 'Grumete',
+    discipleClass,
+    tier,
+    mode,
+    x: safeNum(r.x, 180, -200, 8000),
+    y: safeNum(r.y, 440, -200, 2000),
+    facing: r.facing === 'left' ? 'left' : 'right',
+    animState,
+    hpRatio: Math.max(0, Math.min(1, Number.isFinite(Number(r.hpRatio)) ? Number(r.hpRatio) : 1)),
+    isFused: false,
+    devilFruit: r.devilFruit ? safeText(r.devilFruit, 24) : null,
+    phoenixActive: Boolean(r.phoenixActive),
+    equipment: sanitizeDiscipleEquipment(r.equipment),
+  };
+}
+
+function sanitizeTier(raw: unknown): 'NORMAL' | 'LEGENDARY_MYTHIC' | 'LEGENDARY_BERSERKER' {
+  const s = String(raw || 'NORMAL');
+  return s === 'LEGENDARY_MYTHIC' || s === 'LEGENDARY_BERSERKER' ? s : 'NORMAL';
 }
 
 interface ChatMessage {
@@ -480,6 +560,9 @@ async function start() {
             hairColor: safeText(p.hairColor, 16) || '#0f172a',
             devilFruit: p.devilFruit ? safeText(p.devilFruit, 24) : null,
             equipment: (p.equipment && typeof p.equipment === 'object' ? p.equipment : {}) as Record<string, unknown>,
+            disciple: Boolean(p.isFused) ? null : sanitizeDisciplePayload(p.disciple),
+            isFused: Boolean(p.isFused),
+            fusedTier: p.isFused ? sanitizeTier(p.fusedTier) : undefined,
             crewId: crew ? crew.id : null,
             crewName: crew ? crew.name : null,
             partyId: null,
@@ -535,6 +618,15 @@ async function start() {
         if (s.devilFruit !== undefined) p.devilFruit = s.devilFruit ? safeText(s.devilFruit, 24) : null;
         if (s.equipment && typeof s.equipment === 'object') {
           p.equipment = s.equipment as Record<string, unknown>;
+        }
+        if (s.isFused !== undefined) {
+          p.isFused = Boolean(s.isFused);
+          p.fusedTier = p.isFused ? sanitizeTier(s.fusedTier) : undefined;
+        }
+        if (s.disciple !== undefined) {
+          p.disciple = p.isFused ? null : sanitizeDisciplePayload(s.disciple);
+        } else if (p.isFused) {
+          p.disciple = null;
         }
         p.lastSeen = Date.now();
         broadcast({ type: 'player:updated', player: p }, playerId);

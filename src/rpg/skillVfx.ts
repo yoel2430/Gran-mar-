@@ -1105,27 +1105,61 @@ export function drawSkillVfx(ctx: CanvasRenderingContext2D, vfx: ActiveSkillVfx,
 
     case 'tori_phoenix': {
       ctx.translate(x, y - 34);
-      const wingSpan = 90 + p * (120 + extra * 10);
-      const layers = mLvl >= 5 ? 2 : 1;
+      const wingSpan = 105 + p * (145 + extra * 12);
+      const layers = mLvl >= 4 ? 3 : 2;
+      // Central mythic blue-gold burst halo
+      const halo = ctx.createRadialGradient(0, 0, 8, 0, 0, 75 + p * 85);
+      halo.addColorStop(0, 'rgba(254, 240, 138, 0.72)');
+      halo.addColorStop(0.45, 'rgba(34, 211, 238, 0.42)');
+      halo.addColorStop(1, 'rgba(6, 182, 212, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, 75 + p * 85, 0, Math.PI * 2);
+      ctx.fill();
+
       for (let lay = 0; lay < layers; lay++) {
-        const sc = lay === 0 ? 1 : 0.72;
+        const sc = lay === 0 ? 1.05 : lay === 1 ? 0.8 : 0.58;
         for (const dir of [-1, 1]) {
           ctx.save();
           ctx.scale(dir * sc, sc);
-          ctx.translate(0, lay * -22);
-          const wg = ctx.createLinearGradient(0, 0, wingSpan, -70);
-          wg.addColorStop(0, lay === 0 ? secondaryColor : '#ffffff');
-          wg.addColorStop(0.45, lay === 0 ? color : accentColor);
+          ctx.translate(0, lay * -18);
+          const wg = ctx.createLinearGradient(0, 0, wingSpan, -75);
+          wg.addColorStop(0, lay === 0 ? '#0284c7' : lay === 1 ? '#fde047' : '#ffffff');
+          wg.addColorStop(0.48, lay === 0 ? color : '#38bdf8');
           wg.addColorStop(1, 'rgba(34,211,238,0)');
           ctx.fillStyle = wg;
           ctx.beginPath();
           ctx.moveTo(0, 12);
-          ctx.quadraticCurveTo(wingSpan * 0.45, -80 - Math.sin(time * 16) * 20, wingSpan, -35);
-          ctx.quadraticCurveTo(wingSpan * 0.65, 25, 0, 26);
+          ctx.quadraticCurveTo(wingSpan * 0.45, -88 - Math.sin(time * 18) * 22, wingSpan, -38);
+          ctx.quadraticCurveTo(wingSpan * 0.72, -8, wingSpan * 0.84, 8);
+          ctx.quadraticCurveTo(wingSpan * 0.52, 26, 0, 26);
           ctx.closePath();
           ctx.fill();
+
+          // Golden flaming crest edge along wing sweep
+          ctx.strokeStyle = lay === 0 ? '#fde047' : '#e0f2fe';
+          ctx.lineWidth = Math.max(1.8, 3.8 * (1 - p * 0.55));
+          ctx.beginPath();
+          ctx.moveTo(0, 10);
+          ctx.quadraticCurveTo(wingSpan * 0.45, -84 - Math.sin(time * 18) * 22, wingSpan * 0.94, -36);
+          ctx.stroke();
           ctx.restore();
         }
+      }
+
+      // Scattered glowing cyan/gold phoenix feathers radiating outward
+      const fCount = 10 + extra;
+      for (let i = 0; i < fCount; i++) {
+        const a = (i / fCount) * Math.PI * 2 + p * 0.6;
+        const dist = 30 + p * (95 + (i % 3) * 32);
+        ctx.save();
+        ctx.translate(Math.cos(a) * dist, Math.sin(a) * dist * 0.62);
+        ctx.rotate(a);
+        ctx.fillStyle = i % 2 === 0 ? '#fde047' : '#bae6fd';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 7, 2.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
       break;
     }

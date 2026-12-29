@@ -11,6 +11,7 @@ import {
   Settings,
   Shield,
   ShoppingBag,
+  Sparkles,
   Swords,
   Users,
   Volume2,
@@ -23,12 +24,14 @@ import { SettingsModal } from './components/rpg/SettingsModal';
 import { TouchControls } from './components/rpg/TouchControls';
 import { retroAudio } from './rpg/audio';
 import {
-  ALLY_TEMPLATES,
   AWAKENINGS,
   AWAKENING_REQ_BERRIES,
   AWAKENING_REQ_LEVEL,
   CLASSES,
   DEVIL_FRUITS,
+  DISCIPLE_CLASSES,
+  DISCIPLE_EQUIP_SLOTS,
+  DISCIPLE_TIER_META,
   INV_MAX,
   ITEM_TEMPLATES,
   MAX_PLAYER_LEVEL,
@@ -41,10 +44,16 @@ import {
   ZONES,
   ZONE_MAP,
   computeDerived,
+  computeDiscipleDerived,
   computePower,
+  createDisciple,
+  discipleEquipSlotFromItemSlot,
   expForLevel,
+  formatPowerCompact,
   generateDailyQuest,
   getBountyRank,
+  getDiscipleGearReqOk,
+  getDiscipleUpgradeCost,
   getSafeZoneFor,
   getSkillProgress,
   makeItem,
@@ -62,12 +71,15 @@ import {
   saveSettings,
 } from './rpg/settings';
 import {
-  AllyRole,
   BaseStats,
   ChatChannel,
   ChatMessage,
   CrewFull,
   CrewSummary,
+  DiscipleEquipSlot,
+  DiscipleMode,
+  DiscipleStats,
+  DiscipleTier,
   DropHistoryEntry,
   EquipSlot,
   HudState,
@@ -102,11 +114,22 @@ function loadSaved(): PlayerData | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PlayerData;
     if (!parsed?.name || !parsed?.classId || !parsed?.stats) return null;
+    if (!parsed.questStates || typeof parsed.questStates !== 'object') {
+      parsed.questStates = {};
+    }
     if (parsed.activeQuestId && LEGACY_QUEST_MAP[parsed.activeQuestId]) {
       parsed.activeQuestId = LEGACY_QUEST_MAP[parsed.activeQuestId];
     }
-    if (parsed.activeQuestId && !QUESTS.some((q) => q.id === parsed.activeQuestId)) {
-      parsed.activeQuestId = QUESTS[0].id;
+    const invalidOrClaimed =
+      !parsed.activeQuestId ||
+      !QUESTS.some((q) => q.id === parsed.activeQuestId) ||
+      Boolean(parsed.questStates[parsed.activeQuestId]?.claimed);
+    if (invalidOrClaimed) {
+      const firstUnclaimed = QUESTS.find((q) => !parsed.questStates[q.id]?.claimed);
+      parsed.activeQuestId = firstUnclaimed ? firstUnclaimed.id : null;
+      if (firstUnclaimed && !parsed.questStates[firstUnclaimed.id]) {
+        parsed.questStates[firstUnclaimed.id] = { id: firstUnclaimed.id, progress: 0, done: false, claimed: false };
+      }
     }
     const savedZone = ZONE_MAP[parsed.zoneId] || ZONES[0];
     parsed.zoneId = savedZone.id;
@@ -116,6 +139,18 @@ function loadSaved(): PlayerData | null {
     if (typeof parsed.x !== 'number' || parsed.x < savedZone.startX + 48 || parsed.x > savedZone.endX - 48) {
       parsed.x = Math.round((savedZone.startX + savedZone.endX) / 2);
       parsed.y = savedZone.groundY;
+    }
+    if (parsed.disciple && typeof parsed.disciple === 'object') {
+      parsed.disciple = {
+        ...parsed.disciple,
+        tier: parsed.disciple.tier || 'NORMAL',
+        equipment: parsed.disciple.equipment || {},
+        autoStat: parsed.disciple.autoStat !== undefined ? parsed.disciple.autoStat : true,
+        devilFruit: parsed.disciple.devilFruit || null,
+        respawnUntil: typeof parsed.disciple.respawnUntil === 'number' ? parsed.disciple.respawnUntil : 0,
+      };
+    } else {
+      parsed.disciple = null;
     }
     return parsed;
   } catch {
@@ -132,7 +167,13 @@ function addItemToInventory(inv: ItemInstance[], newItem: ItemInstance): ItemIns
     newItem.kind === 'piedra_mejora_3' ||
     newItem.kind === 'polvo_protector' ||
     newItem.kind === 'plano_maxim' ||
-    newItem.kind === 'piedra_despertar';
+    newItem.kind === 'piedra_despertar' ||
+    newItem.kind === 'comida_grumete' ||
+    newItem.kind === 'contrato_grumete' ||
+    newItem.kind === 'contrato_legendario_d' ||
+    newItem.kind === 'contrato_legendario_haki' ||
+    newItem.kind === 'invocador_secreto' ||
+    newItem.kind === 'brazalete_vinculo';
   if (stackable) {
     const idx = inv.findIndex((i) => i.templateId === newItem.templateId);
     if (idx >= 0) {
@@ -227,6 +268,11 @@ export default function App() {
     | { kind: 'party' | 'duel' | 'trade'; fromId: string; fromName: string; fromLevel?: number }
     | null
   >(null);
+  const [pendingLegendContract, setPendingLegendContract] = useState<{
+    item: ItemInstance;
+    tier: DiscipleTier;
+  } | null>(null);
+  const [pendingDiscipleFruit, setPendingDiscipleFruit] = useState<ItemInstance | null>(null);
   const [playerClientId] = useState(() => {
     try {
       const existing = localStorage.getItem('gran_linea_client_id');
@@ -335,11 +381,7 @@ export default function App() {
           next.inventory = addItemToInventory(next.inventory, makeItem(r.itemTemplateId, 1));
         }
 
-        // Chest tracking + Quest progress
-        if (r.chestId && !next.chestsOpened.includes(r.chestId)) {
-          next.chestsOpened = [...next.chestsOpened, r.chestId];
-        }
-
+        // Chest quest progress (chests respawn on cooldown in engine instead of locking permanently)
         if (next.activeQuestId) {
           const qDef = QUESTS.find((q) => q.id === next.activeQuestId);
           const qState = next.questStates[next.activeQuestId] || {
@@ -348,11 +390,14 @@ export default function App() {
             done: false,
             claimed: false,
           };
-          if (qDef && !qState.done) {
+          if (qDef && !qState.done && !qState.claimed) {
             const matchKill =
               (qDef.type === 'matar' || qDef.type === 'jefe') &&
               r.enemyKilledId === qDef.targetId;
-            const matchChest = qDef.type === 'cofres' && Boolean(r.chestId);
+            const matchChest =
+              qDef.type === 'cofres' &&
+              Boolean(r.chestId) &&
+              (!qDef.targetId || r.chestId!.startsWith(`${qDef.targetId}_chest_`));
             if (matchKill || matchChest) {
               const p = Math.min(qDef.required, qState.progress + 1);
               next.questStates = {
@@ -466,6 +511,103 @@ export default function App() {
     [],
   );
 
+  const handleDiscipleGain = useCallback((powerGain: number, potentialGain: number) => {
+    setPlayer((prev) => {
+      if (!prev || !prev.disciple) return prev;
+      return {
+        ...prev,
+        disciple: {
+          ...prev.disciple,
+          power: prev.disciple.power + Math.round(powerGain),
+          potential: prev.disciple.potential + Math.round(potentialGain),
+        },
+      };
+    });
+  }, []);
+
+  const handleDiscipleHpStamina = useCallback((hp: number, stamina: number, forceMode?: DiscipleMode) => {
+    setPlayer((prev) => {
+      if (!prev || !prev.disciple) return prev;
+      return {
+        ...prev,
+        disciple: {
+          ...prev.disciple,
+          hp,
+          stamina,
+          mode: forceMode || prev.disciple.mode,
+        },
+      };
+    });
+  }, []);
+
+  const handleDiscipleModeChange = useCallback((mode: DiscipleMode) => {
+    setPlayer((prev) => {
+      if (!prev || !prev.disciple) return prev;
+      return {
+        ...prev,
+        disciple: {
+          ...prev.disciple,
+          mode,
+        },
+      };
+    });
+  }, []);
+
+  const handleDiscipleAutoStat = useCallback(
+    (stat: keyof DiscipleStats, cost: number, gain: number, label: string) => {
+      setPlayer((prev) => {
+        if (!prev || !prev.disciple) return prev;
+        const d = prev.disciple;
+        if (d.potential < cost) return prev;
+        const nextStats: DiscipleStats = {
+          ...d.stats,
+          [stat]: stat === 'crit' ? Math.min(80, d.stats.crit + gain) : d.stats[stat] + gain,
+        };
+        const suffix = stat === 'crit' ? '%' : '';
+        const updated = {
+          ...d,
+          potential: Math.max(0, d.potential - cost),
+          stats: nextStats,
+          lastAutoStatNote: `+${gain}${suffix} ${label}`,
+        };
+        const dd = computeDiscipleDerived(updated, false, false);
+        if (stat === 'maxHp') updated.hp = Math.min(dd.maxHp, d.hp + gain);
+        if (stat === 'maxStamina') updated.stamina = Math.min(dd.maxStamina, d.stamina + gain);
+        return { ...prev, disciple: updated };
+      });
+    },
+    [],
+  );
+
+  const handleDiscipleDied = useCallback((respawnUntil: number) => {
+    setPlayer((prev) => {
+      if (!prev || !prev.disciple) return prev;
+      return {
+        ...prev,
+        disciple: {
+          ...prev.disciple,
+          hp: 0,
+          respawnUntil,
+        },
+      };
+    });
+  }, []);
+
+  const handleDiscipleRespawned = useCallback((maxHp: number, maxStamina: number) => {
+    setPlayer((prev) => {
+      if (!prev || !prev.disciple) return prev;
+      return {
+        ...prev,
+        disciple: {
+          ...prev.disciple,
+          hp: maxHp,
+          stamina: Math.max(prev.disciple.stamina, Math.round(maxStamina * 0.5)),
+          respawnUntil: 0,
+        },
+      };
+    });
+  }, []);
+
   // Mount & dispose the 2D HTML5 Canvas engine when entering/exiting gameplay
   const isPlaying = player !== null;
   useEffect(() => {
@@ -481,6 +623,12 @@ export default function App() {
       onPlayerDied: handlePlayerDied,
       onZoneChanged: handleZoneChanged,
       onZoneTransition: setZoneFade,
+      onDiscipleGain: handleDiscipleGain,
+      onDiscipleHpStamina: handleDiscipleHpStamina,
+      onDiscipleModeChange: handleDiscipleModeChange,
+      onDiscipleAutoStat: handleDiscipleAutoStat,
+      onDiscipleDied: handleDiscipleDied,
+      onDiscipleRespawned: handleDiscipleRespawned,
       onSyncState: (s) => {
         onlineRef.current?.sendState(s);
       },
@@ -497,7 +645,7 @@ export default function App() {
       engine.dispose();
       engineRef.current = null;
     };
-  }, [isPlaying, handleGainReward, handleGainSkillMastery, handleDropHistory, handleHpMpWillFury, handleInteractNpc, handleOpenModal, handlePlayerDied, handleZoneChanged]);
+  }, [isPlaying, handleGainReward, handleGainSkillMastery, handleDropHistory, handleHpMpWillFury, handleInteractNpc, handleOpenModal, handlePlayerDied, handleZoneChanged, handleDiscipleGain, handleDiscipleHpStamina, handleDiscipleModeChange, handleDiscipleAutoStat, handleDiscipleDied, handleDiscipleRespawned]);
 
   // Connect real WebSocket multiplayer & server-authoritative combat-zone events
   useEffect(() => {
@@ -663,9 +811,22 @@ export default function App() {
         engineRef.current?.showBanner('JSON inválido.');
         return;
       }
-      localStorage.setItem(SAVE_KEY_2D, JSON.stringify(parsed));
-      setSavedPlayer(parsed);
-      setPlayer(parsed);
+      const sanitized: PlayerData = {
+        ...parsed,
+        disciple: parsed.disciple
+          ? {
+              ...parsed.disciple,
+              tier: parsed.disciple.tier || 'NORMAL',
+              equipment: parsed.disciple.equipment || {},
+              autoStat: parsed.disciple.autoStat !== undefined ? parsed.disciple.autoStat : true,
+              devilFruit: parsed.disciple.devilFruit || null,
+              respawnUntil: typeof parsed.disciple.respawnUntil === 'number' ? parsed.disciple.respawnUntil : 0,
+            }
+          : null,
+      };
+      localStorage.setItem(SAVE_KEY_2D, JSON.stringify(sanitized));
+      setSavedPlayer(sanitized);
+      setPlayer(sanitized);
       setModalTab(null);
     } catch {
       engineRef.current?.showBanner('No se pudo leer el JSON.');
@@ -749,7 +910,137 @@ export default function App() {
     });
   };
 
+  const feedDisciple = (it: ItemInstance) => {
+    setPlayer((prev) => {
+      if (!prev || !prev.disciple) {
+        engineRef.current?.showBanner('Primero recluta un Grumete Aprendiz.');
+        return prev;
+      }
+      const idx = prev.inventory.findIndex((x) => x.uid === it.uid);
+      if (idx < 0) return prev;
+      const dd = computeDiscipleDerived(prev.disciple, false, false);
+      const nextStam = Math.min(dd.maxStamina, prev.disciple.stamina + (it.staminaAmt || 35));
+      const inv = [...prev.inventory];
+      if (inv[idx].qty > 1) inv[idx] = { ...inv[idx], qty: inv[idx].qty - 1 };
+      else inv.splice(idx, 1);
+      retroAudio.heal();
+      engineRef.current?.showBanner(`¡${prev.disciple.name} comió ${it.name}! Estamina ${Math.round(nextStam)}/${dd.maxStamina}`, 2.4);
+      return {
+        ...prev,
+        inventory: inv,
+        disciple: { ...prev.disciple, stamina: nextStam },
+      };
+    });
+  };
+
+  const activateDuoFusion = () => {
+    setPlayer((prev) => {
+      if (!prev || !prev.disciple) {
+        engineRef.current?.showBanner('Necesitas un Grumete Aprendiz para activar Formación Dúo.');
+        return prev;
+      }
+      const now = Date.now();
+      if ((prev.disciple.duoActiveUntil || 0) > now) {
+        engineRef.current?.showBanner('¡Formación Dúo ya está activa!');
+        return prev;
+      }
+      if ((prev.disciple.duoCooldownUntil || 0) > now) {
+        const rem = Math.ceil(((prev.disciple.duoCooldownUntil || 0) - now) / 1000);
+        engineRef.current?.showBanner(`Formación Dúo en enfriamiento (${Math.floor(rem / 60)}m ${rem % 60}s).`);
+        return prev;
+      }
+      const hasBracelet = prev.inventory.some((i) => i.kind === 'brazalete_vinculo');
+      if (!hasBracelet) {
+        engineRef.current?.showBanner('Necesitas un Brazalete de Vínculo (Tienda / Jefes) en tu mochila.');
+        return prev;
+      }
+      const tier = prev.disciple.tier || 'NORMAL';
+      const inv = consumeOneByKind(prev.inventory, 'brazalete_vinculo');
+      engineRef.current?.triggerDuoFusionVisual(tier);
+      return {
+        ...prev,
+        inventory: inv,
+        disciple: {
+          ...prev.disciple,
+          duoActiveUntil: now + 300_000,
+          duoCooldownUntil: now + 600_000,
+        },
+      };
+    });
+  };
+
   const useItem = (it: ItemInstance) => {
+    // Handle legendary contract replacement confirmation before consuming item
+    if (it.kind === 'contrato_legendario_d' || it.kind === 'contrato_legendario_haki') {
+      const targetTier: DiscipleTier =
+        it.kind === 'contrato_legendario_d' ? 'LEGENDARY_MYTHIC' : 'LEGENDARY_BERSERKER';
+      const curPlayer = playerRef.current;
+      if (!curPlayer) return;
+      if (curPlayer.disciple) {
+        setPendingLegendContract({ item: it, tier: targetTier });
+        return;
+      }
+      setPlayer((prev) => {
+        if (!prev) return prev;
+        const idx = prev.inventory.findIndex((x) => x.uid === it.uid);
+        if (idx < 0) return prev;
+        const inv = [...prev.inventory];
+        if (inv[idx].qty > 1) inv[idx] = { ...inv[idx], qty: inv[idx].qty - 1 };
+        else inv.splice(idx, 1);
+        const nd = createDisciple(undefined, targetTier);
+        retroAudio.levelUp();
+        engineRef.current?.notifyDiscipleRecruited(nd.name, targetTier);
+        return { ...prev, inventory: inv, disciple: nd };
+      });
+      return;
+    }
+
+    if (it.kind === 'comida_grumete') {
+      feedDisciple(it);
+      return;
+    }
+
+    if (it.kind === 'brazalete_vinculo') {
+      activateDuoFusion();
+      return;
+    }
+
+    if (it.kind === 'invocador_secreto') {
+      const summoned = engineRef.current?.summonSecretBossNow(true);
+      if (summoned) {
+        setPlayer((prev) => {
+          if (!prev) return prev;
+          const idx = prev.inventory.findIndex((x) => x.uid === it.uid);
+          if (idx < 0) return prev;
+          const inv = [...prev.inventory];
+          if (inv[idx].qty > 1) inv[idx] = { ...inv[idx], qty: inv[idx].qty - 1 };
+          else inv.splice(idx, 1);
+          return { ...prev, inventory: inv };
+        });
+      }
+      return;
+    }
+
+    if (it.kind === 'contrato_grumete') {
+      setPlayer((prev) => {
+        if (!prev) return prev;
+        if (prev.disciple) {
+          engineRef.current?.showBanner('Ya tienes un Grumete Aprendiz. Usa un Contrato Legendario para evolucionarlo/reemplazarlo.', 3.4);
+          return prev;
+        }
+        const idx = prev.inventory.findIndex((x) => x.uid === it.uid);
+        if (idx < 0) return prev;
+        const inv = [...prev.inventory];
+        if (inv[idx].qty > 1) inv[idx] = { ...inv[idx], qty: inv[idx].qty - 1 };
+        else inv.splice(idx, 1);
+        const nd = createDisciple(undefined, 'NORMAL');
+        retroAudio.levelUp();
+        engineRef.current?.notifyDiscipleRecruited(nd.name, 'NORMAL');
+        return { ...prev, inventory: inv, disciple: nd };
+      });
+      return;
+    }
+
     setPlayer((prev) => {
       if (!prev) return prev;
       const d = computeDerived(prev);
@@ -790,35 +1081,164 @@ export default function App() {
     });
   };
 
+  const confirmReplaceDisciple = () => {
+    const req = pendingLegendContract;
+    if (!req) return;
+    setPlayer((prev) => {
+      if (!prev) return prev;
+      const idx = prev.inventory.findIndex((x) => x.uid === req.item.uid);
+      if (idx < 0) return prev;
+      let inv = [...prev.inventory];
+      if (inv[idx].qty > 1) inv[idx] = { ...inv[idx], qty: inv[idx].qty - 1 };
+      else inv.splice(idx, 1);
+
+      // Return all equipped items of old Disciple automatically to Captain's inventory
+      if (prev.disciple?.equipment) {
+        DISCIPLE_EQUIP_SLOTS.forEach(({ key }) => {
+          const oldItem = prev.disciple?.equipment?.[key];
+          if (oldItem) inv = addItemToInventory(inv, oldItem);
+        });
+      }
+
+      const nd = createDisciple(undefined, req.tier);
+      retroAudio.levelUp();
+      engineRef.current?.notifyDiscipleRecruited(nd.name, req.tier);
+      return {
+        ...prev,
+        inventory: inv,
+        disciple: nd,
+      };
+    });
+    setPendingLegendContract(null);
+  };
+
+  const setDiscipleMode = (mode: DiscipleMode) => {
+    engineRef.current?.setDiscipleMode(mode);
+  };
+
+  const upgradeDiscipleStat = (stat: keyof DiscipleStats) => {
+    setPlayer((prev) => {
+      if (!prev || !prev.disciple) return prev;
+      const d = prev.disciple;
+      const cost = getDiscipleUpgradeCost(d, stat);
+      if (d.potential < cost) {
+        engineRef.current?.showBanner(`Potencial insuficiente (necesitas ${cost.toLocaleString('es-ES')}).`);
+        return prev;
+      }
+      const cls = DISCIPLE_CLASSES[d.classType];
+      const step = cls.growth[stat === 'maxHp' ? 'hp' : stat === 'maxStamina' ? 'stamina' : stat];
+      const nextStats: DiscipleStats = {
+        ...d.stats,
+        [stat]: stat === 'crit' ? Math.min(80, d.stats.crit + step) : d.stats[stat] + step,
+      };
+      const updatedDisciple = {
+        ...d,
+        potential: d.potential - cost,
+        stats: nextStats,
+      };
+      const derived = computeDiscipleDerived(updatedDisciple, false, false);
+      if (stat === 'maxHp') updatedDisciple.hp = Math.min(derived.maxHp, d.hp + step);
+      if (stat === 'maxStamina') updatedDisciple.stamina = Math.min(derived.maxStamina, d.stamina + step);
+      retroAudio.coin();
+      return { ...prev, disciple: updatedDisciple };
+    });
+  };
+
+  const equipToDisciple = (it: ItemInstance) => {
+    setPlayer((prev) => {
+      if (!prev || !prev.disciple) return prev;
+      const check = getDiscipleGearReqOk(prev.disciple, it);
+      if (!check.ok) {
+        engineRef.current?.showBanner(check.reason || 'Incompatible con el Grumete.', 3.0);
+        return prev;
+      }
+      const dSlot = discipleEquipSlotFromItemSlot(it.slot);
+      if (!dSlot) return prev;
+      let inv = prev.inventory.filter((x) => x.uid !== it.uid);
+      const oldEq = prev.disciple.equipment[dSlot];
+      if (oldEq) inv = addItemToInventory(inv, oldEq);
+      retroAudio.coin();
+      return {
+        ...prev,
+        inventory: inv,
+        disciple: {
+          ...prev.disciple,
+          equipment: { ...prev.disciple.equipment, [dSlot]: it },
+        },
+      };
+    });
+  };
+
+  const unequipFromDisciple = (slot: DiscipleEquipSlot) => {
+    setPlayer((prev) => {
+      if (!prev || !prev.disciple) return prev;
+      const cur = prev.disciple.equipment[slot];
+      if (!cur) return prev;
+      const nextInv = addItemToInventory(prev.inventory, cur);
+      if (nextInv.length === prev.inventory.length && nextInv === prev.inventory) {
+        engineRef.current?.showBanner('Mochila llena (30/30).');
+        return prev;
+      }
+      const nextEq = { ...prev.disciple.equipment };
+      delete nextEq[slot];
+      return {
+        ...prev,
+        inventory: nextInv,
+        disciple: { ...prev.disciple, equipment: nextEq },
+      };
+    });
+  };
+
+  const toggleDiscipleAutoStat = () => {
+    setPlayer((prev) => {
+      if (!prev || !prev.disciple) return prev;
+      const nextAuto = prev.disciple.autoStat === false;
+      engineRef.current?.showBanner(
+        nextAuto
+          ? `Auto-Mejora ACTIVADA: ${prev.disciple.name} decidirá qué stat subir.`
+          : 'Auto-Mejora DESACTIVADA: ahora tú eliges qué stats subir.',
+        2.6,
+      );
+      return {
+        ...prev,
+        disciple: { ...prev.disciple, autoStat: nextAuto },
+      };
+    });
+  };
+
+  const feedFruitToDisciple = (it: ItemInstance, skipConfirm = false) => {
+    if (it.kind !== 'fruta' || !it.fruitId) return;
+    const cur = playerRef.current;
+    if (!cur?.disciple) {
+      engineRef.current?.showBanner('Primero recluta un Grumete Aprendiz.');
+      return;
+    }
+    if (cur.disciple.devilFruit && !skipConfirm) {
+      setPendingDiscipleFruit(it);
+      return;
+    }
+    setPlayer((prev) => {
+      if (!prev || !prev.disciple || !it.fruitId) return prev;
+      const idx = prev.inventory.findIndex((x) => x.uid === it.uid);
+      if (idx < 0) return prev;
+      const inv = [...prev.inventory];
+      if (inv[idx].qty > 1) inv[idx] = { ...inv[idx], qty: inv[idx].qty - 1 };
+      else inv.splice(idx, 1);
+      const updated = { ...prev.disciple, devilFruit: it.fruitId };
+      const dd = computeDiscipleDerived(updated, false, false);
+      updated.hp = Math.min(dd.maxHp, Math.max(updated.hp, Math.round(dd.maxHp * 0.75)));
+      engineRef.current?.notifyDiscipleFruitFed(updated.name, it.fruitId);
+      return { ...prev, inventory: inv, disciple: updated };
+    });
+    setPendingDiscipleFruit(null);
+  };
+
   const sellItem = (it: ItemInstance) => {
     setPlayer((prev) => {
       if (!prev) return prev;
       const inv = prev.inventory.filter((x) => x.uid !== it.uid);
       retroAudio.coin();
       return { ...prev, inventory: inv, berries: prev.berries + Math.max(10, Math.round(it.price * 0.45 * it.qty)) };
-    });
-  };
-
-  const equipToAlly = (allyId: string, it: ItemInstance) => {
-    setPlayer((prev) => {
-      if (!prev || it.slot !== 'arma') return prev;
-      const ally = prev.allies.find((a) => a.id === allyId);
-      if (!ally) return prev;
-      const expectedClass = ally.role === 'espadachin' ? 'espadachin' : 'tirador';
-      if (it.classReq && it.classReq !== expectedClass) {
-        engineRef.current?.showBanner(
-          `${ally.name} solo puede equipar armas de ${CLASSES[expectedClass].name}.`,
-          3.0,
-        );
-        return prev;
-      }
-      let inv = prev.inventory.filter((x) => x.uid !== it.uid);
-      if (ally.equippedWeapon) inv = addItemToInventory(inv, ally.equippedWeapon);
-      return {
-        ...prev,
-        inventory: inv,
-        allies: prev.allies.map((a) => (a.id === allyId ? { ...a, equippedWeapon: it } : a)),
-      };
     });
   };
 
@@ -881,18 +1301,64 @@ export default function App() {
     });
   };
 
-  const claimQuest = () => {
+  const claimQuest = (questIdOverride?: string) => {
     setPlayer((prev) => {
-      if (!prev || !prev.activeQuestId) return prev;
-      const qDef = QUESTS.find((q) => q.id === prev.activeQuestId);
-      const st = prev.questStates[prev.activeQuestId];
+      if (!prev) return prev;
+      const targetId = questIdOverride || prev.activeQuestId;
+      if (!targetId) return prev;
+      const qDef = QUESTS.find((q) => q.id === targetId);
+      const st = prev.questStates[targetId];
       if (!qDef || !st?.done || st.claimed) return prev;
       let inv = prev.inventory;
       if (qDef.rewardItem) inv = addItemToInventory(inv, makeItem(qDef.rewardItem, 1));
-      const nextStates = { ...prev.questStates, [qDef.id]: { ...st, claimed: true } };
-      if (qDef.nextId) {
-        nextStates[qDef.nextId] = { id: qDef.nextId, progress: 0, done: false, claimed: false };
+      const nextStates: Record<string, typeof st> = {
+        ...prev.questStates,
+        [qDef.id]: { ...st, done: true, claimed: true },
+      };
+
+      // Check if the player completed the last unclaimed quest on this island
+      const sameIslandUnclaimed = QUESTS.find(
+        (q) => q.zoneId === qDef.zoneId && !q.isDaily && !nextStates[q.id]?.claimed,
+      );
+
+      let nextActiveId: string | null = null;
+      if (sameIslandUnclaimed) {
+        nextActiveId = sameIslandUnclaimed.id;
+      } else {
+        // Walk forward along nextId chain safely (cycle-guarded) to find the next unclaimed quest
+        const visited = new Set<string>([qDef.id]);
+        let cursor = qDef.nextId;
+        while (cursor && !visited.has(cursor)) {
+          visited.add(cursor);
+          if (!nextStates[cursor]?.claimed) {
+            nextActiveId = cursor;
+            break;
+          }
+          const cDef = QUESTS.find((q) => q.id === cursor);
+          cursor = cDef?.nextId;
+        }
+        if (!nextActiveId) {
+          const fallback = QUESTS.find((q) => !q.isDaily && !nextStates[q.id]?.claimed);
+          nextActiveId = fallback ? fallback.id : null;
+        }
       }
+
+      // Only initialize nextActiveId if it has NO existing state (never reset progress/done/claimed!)
+      if (nextActiveId && !nextStates[nextActiveId]) {
+        nextStates[nextActiveId] = { id: nextActiveId, progress: 0, done: false, claimed: false };
+      }
+
+      const islandAllDone = !sameIslandUnclaimed;
+      if (islandAllDone && nextActiveId) {
+        const nDef = QUESTS.find((q) => q.id === nextActiveId);
+        engineRef.current?.showBanner(
+          `¡Isla completada! Siguiente destino desbloqueado${nDef ? `: ${nDef.title}` : ''}.`,
+          4.0,
+        );
+      } else if (!nextActiveId) {
+        engineRef.current?.showBanner('¡Completaste todas las misiones de la historia!', 4.5);
+      }
+
       retroAudio.levelUp();
       return {
         ...prev,
@@ -902,7 +1368,7 @@ export default function App() {
         exp: prev.exp + qDef.exp,
         inventory: inv,
         questStates: nextStates,
-        activeQuestId: qDef.nextId || null,
+        activeQuestId: nextActiveId,
       };
     });
   };
@@ -972,32 +1438,6 @@ export default function App() {
         rubies: prev.rubies - pet.priceRubies,
         ownedPets: [...prev.ownedPets, id],
         activePet: id,
-      };
-    });
-  };
-
-  const recruitAlly = (role: AllyRole) => {
-    setPlayer((prev) => {
-      if (!prev || prev.allies.length >= 2) return prev;
-      if (prev.allies.some((a) => a.role === role)) return prev;
-      const tpl = ALLY_TEMPLATES[role];
-      if (prev.berries < tpl.costBerries) return prev;
-      retroAudio.levelUp();
-      return {
-        ...prev,
-        berries: prev.berries - tpl.costBerries,
-        allies: [
-          ...prev.allies,
-          {
-            id: `ally_${role}`,
-            name: tpl.name,
-            role,
-            level: prev.level,
-            equippedWeapon: null,
-            color: tpl.color,
-            accent: tpl.accent,
-          },
-        ],
       };
     });
   };
@@ -1103,7 +1543,8 @@ export default function App() {
       />
 
       {/* Top-Left Pirate HUD */}
-      <div className={`fixed top-3 left-3 z-20 flex items-start gap-2.5 pointer-events-none origin-top-left transition-transform ${uiScaleCls}`}>
+      <div className={`fixed top-3 left-3 z-20 flex flex-col gap-2 pointer-events-none origin-top-left transition-transform ${uiScaleCls}`}>
+      <div className="flex items-start gap-2.5">
         {/* Mini Wanted Poster */}
         <div className="wanted-paper w-28 rounded-lg border-2 border-[#5c3a21] px-2 py-2 text-center shadow-lg text-[#2c1a0e]">
           <div className="font-display text-[11px] font-black tracking-wider leading-none">WANTED</div>
@@ -1188,6 +1629,140 @@ export default function App() {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Mini-HUD Discípulo / Grumete Aprendiz */}
+      {hud.disciple && (() => {
+        const disc = hud.disciple;
+        const meta = DISCIPLE_TIER_META[disc.tier || 'NORMAL'];
+        const clsInfo = DISCIPLE_CLASSES[disc.classType];
+        const hpPct = Math.max(0, Math.min(100, (disc.hp / Math.max(1, disc.maxHp)) * 100));
+        const stPct = Math.max(0, Math.min(100, (disc.stamina / Math.max(1, disc.maxStamina)) * 100));
+        const modeButtons: { mode: DiscipleMode; label: string }[] = [
+          { mode: 'FOLLOW', label: 'Seguir' },
+          { mode: 'PROTECT', label: 'Proteger' },
+          { mode: 'ATTACK', label: 'Atacar' },
+          { mode: 'HIDE', label: 'Barco' },
+        ];
+        return (
+          <div
+            className="w-[340px] rounded-xl bg-[#071320]/92 border-2 p-2.5 shadow-xl pointer-events-auto space-y-1.5"
+            style={{ borderColor: meta.borderColor }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setModalTab('grumete')}
+                className="flex items-center gap-1.5 min-w-0 cursor-pointer hover:brightness-115 text-left"
+              >
+                <span
+                  className="w-6 h-6 rounded-md border flex items-center justify-center shrink-0 text-[11px] font-black"
+                  style={{ borderColor: meta.borderColor, backgroundColor: meta.badgeBg, color: meta.badgeText }}
+                >
+                  {disc.classType === 'BRAWLER' ? '⚔' : disc.classType === 'SWORDSMAN' ? '✦' : '✚'}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-bold text-white truncate leading-none">
+                    {disc.name} <span className="text-[#94a3b8] font-normal">· {clsInfo.shortName}</span>
+                  </div>
+                  <div className="text-[10px] font-mono-num text-[#fde047] mt-0.5 leading-none">
+                    Poder {formatPowerCompact(disc.power)} · Pot {formatPowerCompact(disc.potential)}
+                  </div>
+                </div>
+              </button>
+              <span
+                className="px-1.5 py-0.5 rounded text-[9.5px] font-black shrink-0 border"
+                style={{ backgroundColor: meta.badgeBg, color: meta.badgeText, borderColor: `${meta.borderColor}88` }}
+              >
+                {meta.shortBadge}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <div className="h-3.5 rounded bg-black/75 border border-white/10 overflow-hidden relative">
+                <div
+                  className="h-full"
+                  style={{
+                    width: `${(disc.respawnSec || 0) > 0 ? 100 : hpPct}%`,
+                    backgroundColor: (disc.respawnSec || 0) > 0 ? '#7f1d1d' : '#16a34a',
+                  }}
+                />
+                <span className="absolute inset-0 flex items-center justify-center font-mono-num text-[9.5px] font-bold text-white hud-text-shadow">
+                  {(disc.respawnSec || 0) > 0 ? `KO · Reaparece ${disc.respawnSec}s` : `HP ${Math.round(disc.hp)}/${disc.maxHp}`}
+                </span>
+              </div>
+              <div className="h-3.5 rounded bg-black/75 border border-white/10 overflow-hidden relative">
+                <div
+                  className="h-full"
+                  style={{ width: `${stPct}%`, backgroundColor: disc.hungry ? '#ef4444' : '#f59e0b' }}
+                />
+                <span className="absolute inset-0 flex items-center justify-center font-mono-num text-[9.5px] font-bold text-white hud-text-shadow">
+                  {disc.hungry ? '¡HAMBRE!' : `EST ${Math.round(disc.stamina)}/${disc.maxStamina}`}
+                </span>
+              </div>
+            </div>
+
+            {(disc.furiaActive || disc.duoActiveSec > 0 || disc.hakiActive || disc.devilFruit || disc.autoStat) && (
+              <div className="flex flex-wrap gap-1 text-[9.5px] font-black">
+                {disc.duoActiveSec > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#0c4a6e] text-[#67e8f9] border border-[#38bdf8]/60">
+                    DÚO {Math.floor(disc.duoActiveSec / 60)}:{String(disc.duoActiveSec % 60).padStart(2, '0')}
+                  </span>
+                )}
+                {disc.furiaActive && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#450a0a] text-[#fca5a5] border border-[#ef4444]/70">
+                    FURIA +30%
+                  </span>
+                )}
+                {disc.hakiActive && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#422006] text-[#fde047] border border-[#fbbf24]/70">
+                    HAKI +45%
+                  </span>
+                )}
+                {disc.devilFruit && (
+                  <span
+                    className="px-1.5 py-0.5 rounded border text-white"
+                    style={{
+                      borderColor: DEVIL_FRUITS[disc.devilFruit].auraColor,
+                      backgroundColor: 'rgba(15,23,42,0.85)',
+                      color: DEVIL_FRUITS[disc.devilFruit].auraColor,
+                    }}
+                  >
+                    {disc.phoenixActive ? 'FÉNIX' : DEVIL_FRUITS[disc.devilFruit].name.split(' ')[0].toUpperCase()}
+                  </span>
+                )}
+                {disc.autoStat && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#052e16]/80 text-[#86efac] border border-[#22c55e]/50">
+                    AUTO
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-4 gap-1">
+              {modeButtons.map((b) => {
+                const active = disc.mode === b.mode;
+                const onCd = disc.modeCd > 0 && !active;
+                return (
+                  <button
+                    key={b.mode}
+                    type="button"
+                    disabled={onCd}
+                    onClick={() => setDiscipleMode(b.mode)}
+                    className={`py-1 rounded text-[10px] font-bold border transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      active
+                        ? 'bg-[#d4a24c] text-[#091522] border-[#fde047]'
+                        : 'bg-[#0c1d2e] text-[#cbd5e1] border-white/15 hover:border-[#38bdf8]'
+                    }`}
+                  >
+                    {onCd ? `${disc.modeCd.toFixed(0)}s` : b.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
       </div>
 
       {/* Top-Right Controls & Quest Tracker */}
@@ -1289,10 +1864,10 @@ export default function App() {
             {hud.seaKingActive ? (
               <button
                 type="button"
-                onClick={() => engineRef.current?.teleportToZone('mar_abierto')}
+                onClick={() => engineRef.current?.teleportToZone(hud.seaKingZoneId || 'mar_1')}
                 className="w-full text-left text-[#fca5a5] hover:text-[#fde047] cursor-pointer underline decoration-[#fca5a5]/50"
               >
-                ¡Rey Marino ACTIVO en Mar Abierto! (Zarpar)
+                ¡Rey Marino ACTIVO en {hud.seaKingZoneName || 'Mar del Este'}! (Zarpar)
               </button>
             ) : (
               `Rey Marino en ${Math.floor(hud.seaKingTimerSec / 60)}m ${hud.seaKingTimerSec % 60}s`
@@ -1353,9 +1928,15 @@ export default function App() {
             ⚠ Poder recomendado: {(hud.zoneMinPower || 0).toLocaleString('es-ES')} · Tu Poder: {(hud.playerPower ?? computePower(player)).toLocaleString('es-ES')} (Puedes explorar; combate penalizado)
           </div>
         ) : null}
-        {hud.inWater && player.devilFruit && (
-          <div className="rounded-md border border-[#38bdf8] bg-[#0c4a6e]/95 px-3.5 py-1.5 text-xs font-bold text-[#e0f2fe]">
-            Debilidad al mar: ¡Sal del agua!
+        {hud.inWater && (
+          <div className={`rounded-md border px-3.5 py-1.5 text-xs font-bold shadow-lg ${
+            player.devilFruit
+              ? 'border-[#f43f5e] bg-[#4c0519]/95 text-[#ffe4e6]'
+              : 'border-[#38bdf8] bg-[#0c4a6e]/95 text-[#e0f2fe]'
+          }`}>
+            {player.devilFruit
+              ? '¡DEBILIDAD AL AGUA x4! Pierdes vida 4 veces más rápido — ¡Sube al barco [E] o al muelle!'
+              : '¡En el agua! Pierdes vida — ¡Sube al barco [E] o al muelle!'}
           </div>
         )}
       </div>
@@ -1365,7 +1946,7 @@ export default function App() {
         <TouchControls
           state={touchState}
           onChange={handleTouchChange}
-          onShip={hud.onShip}
+          onShip={Boolean(hud.pilotingShip)}
           onSkillKey={triggerKeySkill}
         />
       )}
@@ -1601,9 +2182,19 @@ export default function App() {
           type="button"
           onClick={() => engineRef.current?.toggleShip()}
           className={`w-11 h-13 rounded-lg border text-[11px] font-bold flex flex-col items-center justify-center shrink-0 cursor-pointer ${
-            hud.onShip ? 'bg-[#0e7490] border-[#67e8f9] text-white' : 'bg-[#15283d] border-white/20 text-[#7dd3fc]'
+            hud.pilotingShip
+              ? 'bg-[#0e7490] border-[#67e8f9] text-white'
+              : hud.onShip
+                ? 'bg-[#155e75] border-[#38bdf8]/70 text-[#bae6fd]'
+                : 'bg-[#15283d] border-white/20 text-[#7dd3fc]'
           }`}
-          title="Mapa / Viaje (E)"
+          title={
+            hud.pilotingShip
+              ? 'Soltar timón para pelear en cubierta (E)'
+              : hud.onShip
+                ? 'Tomar timón del barco (E)'
+                : 'Zarpar en el Muelle (E)'
+          }
         >
           <Anchor className="w-4 h-4" />E
         </button>
@@ -1645,7 +2236,13 @@ export default function App() {
           { id: 'herrero' as ModalTab, icon: <Hammer className="w-4 h-4" />, label: '+15', alert: false },
           { id: 'misiones' as ModalTab, icon: <ScrollText className="w-4 h-4" />, label: 'Mis', alert: false },
           { id: 'tienda' as ModalTab, icon: <ShoppingBag className="w-4 h-4" />, label: 'Tienda', alert: false },
-          { id: 'mascotas' as ModalTab, icon: <PawPrint className="w-4 h-4" />, label: 'IA', alert: false },
+          { id: 'mascotas' as ModalTab, icon: <PawPrint className="w-4 h-4" />, label: 'Masc', alert: false },
+          {
+            id: 'grumete' as ModalTab,
+            icon: <Sparkles className="w-4 h-4" />,
+            label: 'Grum',
+            alert: Boolean(player.disciple && (hud.disciple?.hungry || player.disciple.potential >= 400)),
+          },
           { id: 'mapa' as ModalTab, icon: <MapIcon className="w-4 h-4" />, label: 'M', alert: false },
         ].map((btn) => (
           <button
@@ -1688,6 +2285,8 @@ export default function App() {
           playerX={hud.x}
           seaKingActive={hud.seaKingActive}
           seaKingTimerSec={hud.seaKingTimerSec}
+          seaKingZoneId={hud.seaKingZoneId}
+          seaKingZoneName={hud.seaKingZoneName}
           wildFruitActive={hud.wildFruitActive}
           wildFruitZoneName={hud.wildFruitZoneName ?? undefined}
           wildFruitTimerSec={hud.wildFruitTimerSec}
@@ -1696,7 +2295,6 @@ export default function App() {
           onEquip={equipItem}
           onUse={useItem}
           onSell={sellItem}
-          onEquipToAlly={equipToAlly}
           onUpgrade={upgradeEquip}
           onBuy={buyItem}
           onClaimQuest={claimQuest}
@@ -1707,12 +2305,20 @@ export default function App() {
           onToggleShip={() => engineRef.current?.toggleShip()}
           onBuyPet={buyPet}
           onSelectPet={(id) => setPlayer((p) => (p ? { ...p, activePet: id } : p))}
-          onRecruitAlly={recruitAlly}
           onUnlockHaki={unlockHaki}
           onAwakenFruit={awakenCurrentFruit}
           onTravel={(z: ZoneId) => engineRef.current?.teleportToZone(z)}
           onSpawnSeaKing={() => engineRef.current?.spawnSeaKingNow()}
           onSpawnWildFruit={() => engineRef.current?.spawnWildFruitNow()}
+          onSetDiscipleMode={setDiscipleMode}
+          onUpgradeDiscipleStat={upgradeDiscipleStat}
+          onFeedDisciple={feedDisciple}
+          onEquipToDisciple={equipToDisciple}
+          onUnequipFromDisciple={unequipFromDisciple}
+          onActivateDuoFusion={activateDuoFusion}
+          onToggleDiscipleAutoStat={toggleDiscipleAutoStat}
+          onFeedFruitToDisciple={feedFruitToDisciple}
+          discipleHud={hud.disciple ?? null}
           onExportJson={handleExportJson}
           onImportJson={handleImportJson}
           onBackMenu={() => {
@@ -1721,6 +2327,118 @@ export default function App() {
           }}
         />
       )}
+
+      {/* Disciple Devil Fruit Replacement Confirmation Modal */}
+      {pendingDiscipleFruit && pendingDiscipleFruit.fruitId && player.disciple && (() => {
+        const curFruit = player.disciple.devilFruit ? DEVIL_FRUITS[player.disciple.devilFruit] : null;
+        const newFruit = DEVIL_FRUITS[pendingDiscipleFruit.fruitId];
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+            <div
+              className="w-full max-w-md rounded-2xl naval-card border-2 p-5 space-y-4 shadow-2xl"
+              style={{ borderColor: newFruit.auraColor }}
+            >
+              <div className="flex items-center gap-3">
+                <FruitIconCanvas fruitId={newFruit.id} size={44} />
+                <div>
+                  <div className="text-[11px] font-black uppercase tracking-wider" style={{ color: newFruit.auraColor }}>
+                    Reemplazar Fruta del Grumete
+                  </div>
+                  <h3 className="font-display text-lg font-bold text-white">
+                    ¿Dar {newFruit.name} a {player.disciple.name}?
+                  </h3>
+                </div>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-[#081320] p-3 text-xs text-[#cbd5e1] space-y-1.5">
+                {curFruit && (
+                  <p>
+                    Actualmente tiene <strong style={{ color: curFruit.auraColor }}>{curFruit.name}</strong>. Será reemplazada por{' '}
+                    <strong style={{ color: newFruit.auraColor }}>{newFruit.name}</strong>.
+                  </p>
+                )}
+                <p className="text-[#94a3b8]">La fruta del inventario se consumirá al confirmar.</p>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingDiscipleFruit(null)}
+                  className="px-4 py-2 rounded-lg border border-white/20 bg-white/5 text-xs font-bold text-white cursor-pointer hover:bg-white/10"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => feedFruitToDisciple(pendingDiscipleFruit, true)}
+                  className="px-4 py-2 rounded-lg text-xs font-black text-[#091522] cursor-pointer hover:brightness-110"
+                  style={{ backgroundColor: newFruit.auraColor }}
+                >
+                  Confirmar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Legendary Disciple Replacement Confirmation Modal */}
+      {pendingLegendContract && player.disciple && (() => {
+        const targetMeta = DISCIPLE_TIER_META[pendingLegendContract.tier];
+        const curMeta = DISCIPLE_TIER_META[player.disciple.tier || 'NORMAL'];
+        const equippedCount = Object.values(player.disciple.equipment || {}).filter(Boolean).length;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+            <div
+              className="w-full max-w-md rounded-2xl naval-card border-2 p-5 space-y-4 shadow-2xl"
+              style={{ borderColor: targetMeta.borderColor }}
+            >
+              <div className="space-y-1">
+                <div className="text-xs font-black uppercase tracking-wider" style={{ color: targetMeta.badgeText }}>
+                  Reemplazo de Grumete Legendario
+                </div>
+                <h3 className="font-display text-lg font-bold text-[#fbbf24]">
+                  ¿Reemplazar a {player.disciple.name}?
+                </h3>
+              </div>
+              <div className="rounded-lg border border-white/15 bg-[#07111d] p-3 text-xs space-y-2 text-[#cbd5e1]">
+                <div>
+                  <span className="text-[#94a3b8]">Actual:</span>{' '}
+                  <strong className="text-white">{player.disciple.name}</strong> ({curMeta.label} · Poder{' '}
+                  {formatPowerCompact(player.disciple.power)})
+                </div>
+                <div>
+                  <span className="text-[#94a3b8]">Nuevo:</span>{' '}
+                  <strong style={{ color: targetMeta.borderColor }}>{targetMeta.title}</strong>
+                </div>
+                <p className="text-[#86efac] font-semibold">
+                  {equippedCount > 0
+                    ? `Las ${equippedCount} piezas de equipo de tu grumete actual volverán automáticamente a tu mochila.`
+                    : 'El nuevo grumete comenzará con Poder 2,000, Potencial 0 y +25% de EXP en todas las fuentes.'}
+                </p>
+                <p className="text-[#fca5a5] text-[11px]">
+                  El grumete anterior será despedido y el contrato se consumirá al confirmar.
+                </p>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingLegendContract(null)}
+                  className="px-4 py-2 rounded-lg border border-white/20 bg-white/5 text-[#e2e8f0] text-xs font-bold cursor-pointer hover:bg-white/10"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmReplaceDisciple}
+                  className="px-4 py-2 rounded-lg text-[#091522] text-xs font-black cursor-pointer hover:brightness-110"
+                  style={{ backgroundColor: targetMeta.borderColor }}
+                >
+                  Confirmar Reemplazo
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Incoming MMO Invite Banner (Party / Duel / Trade) */}
       {pendingInvite && (

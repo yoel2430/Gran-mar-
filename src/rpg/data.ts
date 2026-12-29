@@ -1,5 +1,4 @@
 import {
-  AllyRole,
   AvatarStyleId,
   AwakeningDef,
   BaseStats,
@@ -8,6 +7,12 @@ import {
   ClassId,
   DerivedStats,
   DevilFruitId,
+  DiscipleClass,
+  DiscipleEquipSlot,
+  DiscipleSkillDef,
+  DiscipleState,
+  DiscipleStats,
+  DiscipleTier,
   EnemyDef,
   EquipSlot,
   FruitDef,
@@ -298,6 +303,8 @@ export const DEVIL_FRUITS: Record<DevilFruitId, FruitDef> = {
     auraColor: '#f472b6',
     stemShape: 'curl',
     awakeningName: 'Gear Second',
+    bonusStats: { hpPct: 0.1, atkPct: 0.1, speedPct: 0.12, evasionPct: 0.08 },
+    debuff: { kind: 'vulnerable', name: 'Aturdido', shortLabel: 'ATUR', color: '#f472b6', duration: 3.5, desc: '+15% daño recibido y retroceso al golpear.' },
     skills: [
       { id: 'df_gomu_k', key: 'K', name: 'Pistola de Goma', desc: 'Puñetazo estirable de largo alcance.', mpCost: 14, cooldown: 3.6, damageMult: 2.5, range: 360, color: '#f43f5e', isStretch: true, kind: 'fisico' },
       { id: 'df_gomu_l', key: 'L', name: 'Ametralladora Gomu', desc: 'Ráfaga brutal de golpes elásticos.', mpCost: 24, cooldown: 7.2, damageMult: 1.55, range: 260, color: '#ec4899', multiHit: 4, isAoe: true, kind: 'fisico' },
@@ -315,6 +322,8 @@ export const DEVIL_FRUITS: Record<DevilFruitId, FruitDef> = {
     auraColor: '#60a5fa',
     stemShape: 'leaf',
     awakeningName: 'Festival Infinito',
+    bonusStats: { atkPct: 0.08, speedPct: 0.12, evasionPct: 0.1 },
+    debuff: { kind: 'desgarre', name: 'Desgarre', shortLabel: 'SANG', color: '#60a5fa', duration: 4.0, desc: 'Sangrado continuo durante 4s.' },
     skills: [
       { id: 'df_bara_k', key: 'K', name: 'Festival Bara', desc: 'Torbellino de partes separadas en área.', mpCost: 13, cooldown: 3.8, damageMult: 2.25, range: 185, color: '#38bdf8', isAoe: true, isSeparate: true, kind: 'fisico' },
       { id: 'df_bara_l', key: 'L', name: 'Cañón Bara', desc: 'Lanza tu puño flotante con estela azul.', mpCost: 20, cooldown: 6.5, damageMult: 2.75, range: 430, color: '#60a5fa', isProjectile: true, isSeparate: true, kind: 'fisico' },
@@ -332,6 +341,8 @@ export const DEVIL_FRUITS: Record<DevilFruitId, FruitDef> = {
     auraColor: '#22d3ee',
     stemShape: 'curl',
     awakeningName: 'K-ROOM',
+    bonusStats: { critPct: 0.2, critDmgPct: 0.22, mpPct: 0.15, magAtkPct: 0.12 },
+    debuff: { kind: 'vulnerable', name: 'Cirugía Expuesta', shortLabel: 'CIRU', color: '#22d3ee', duration: 4.5, desc: '+25% daño recibido por cortes internos.' },
     skills: [
       { id: 'df_ope_k', key: 'K', name: 'ROOM', desc: 'Crea una cúpula cian que daña y frena enemigos.', mpCost: 20, cooldown: 5.5, damageMult: 2.7, range: 260, color: '#22d3ee', isAoe: true, isRoom: true, isFreeze: true, kind: 'magico' },
       { id: 'df_ope_l', key: 'L', name: 'Gamma Knife', desc: 'Estocada de energía verde devastadora.', mpCost: 30, cooldown: 8.5, damageMult: 4.1, range: 220, color: '#4ade80', dashX: 210, isAoe: true, kind: 'magico' },
@@ -349,6 +360,8 @@ export const DEVIL_FRUITS: Record<DevilFruitId, FruitDef> = {
     auraColor: '#f8fafc',
     stemShape: 'crown',
     awakeningName: 'Cataclismo',
+    bonusStats: { atkPct: 0.18, hpPct: 0.15, critDmgPct: 0.15 },
+    debuff: { kind: 'fractura', name: 'Fractura Sísmica', shortLabel: 'FRAC', color: '#e2e8f0', duration: 4.5, desc: 'Rompe 45% de la defensa enemiga.' },
     skills: [
       { id: 'df_gura_k', key: 'K', name: 'Puño Sísmico', desc: 'Grieta sísmica frontal con sacudida de cámara.', mpCost: 22, cooldown: 5.2, damageMult: 3.1, range: 250, color: '#f8fafc', isAoe: true, isQuake: true, kind: 'fisico' },
       { id: 'df_gura_l', key: 'L', name: 'Maremoto', desc: 'Invoca una gigantesca ola sísmica.', mpCost: 34, cooldown: 9.0, damageMult: 4.2, range: 520, color: '#7dd3fc', isProjectile: true, isAoe: true, isQuake: true, kind: 'magico' },
@@ -366,6 +379,8 @@ export const DEVIL_FRUITS: Record<DevilFruitId, FruitDef> = {
     auraColor: '#fb923c',
     stemShape: 'flame',
     awakeningName: 'Modo Elemental Completo',
+    bonusStats: { magAtkPct: 0.18, critPct: 0.1, speedPct: 0.08 },
+    debuff: { kind: 'quemadura', name: 'Quemadura', shortLabel: 'QUEM', color: '#fb923c', duration: 4.5, desc: 'Inflige daño ígneo continuo durante 4.5s.' },
     skills: [
       { id: 'df_mera_k', key: 'K', name: 'Puño de Fuego', desc: 'Enorme bola de fuego explosiva.', mpCost: 18, cooldown: 4.4, damageMult: 2.85, range: 470, color: '#f97316', isProjectile: true, isAoe: true, kind: 'magico' },
       { id: 'df_mera_l', key: 'L', name: 'Entei (Emperador Solar)', desc: 'Sol ígneo gigante en área.', mpCost: 30, cooldown: 8.2, damageMult: 3.9, range: 240, color: '#facc15', isAoe: true, kind: 'magico' },
@@ -383,6 +398,8 @@ export const DEVIL_FRUITS: Record<DevilFruitId, FruitDef> = {
     auraColor: '#67e8f9',
     stemShape: 'leaf',
     awakeningName: 'Era de Hielo',
+    bonusStats: { defPct: 0.16, mpPct: 0.15, magAtkPct: 0.12 },
+    debuff: { kind: 'congelado', name: 'Congelación', shortLabel: 'HIEL', color: '#67e8f9', duration: 2.2, desc: 'Congela al enemigo y ralentiza su ataque.' },
     skills: [
       { id: 'df_hie_k', key: 'K', name: 'Ice Time', desc: 'Congela enemigos cercanos por 2 segundos.', mpCost: 17, cooldown: 4.6, damageMult: 2.6, range: 240, color: '#38bdf8', isAoe: true, isFreeze: true, kind: 'magico' },
       { id: 'df_hie_l', key: 'L', name: 'Faisán Azul', desc: 'Proyectil glaciar gigante que congela.', mpCost: 28, cooldown: 8.0, damageMult: 3.6, range: 520, color: '#a5f3fc', isProjectile: true, isAoe: true, isFreeze: true, kind: 'magico' },
@@ -400,6 +417,8 @@ export const DEVIL_FRUITS: Record<DevilFruitId, FruitDef> = {
     auraColor: '#fde047',
     stemShape: 'crown',
     awakeningName: 'Amaru 200M Voltios',
+    bonusStats: { magAtkPct: 0.22, speedPct: 0.18, critPct: 0.12 },
+    debuff: { kind: 'electrocutado', name: 'Electrocutado', shortLabel: 'RAYO', color: '#fde047', duration: 1.2, desc: 'Parálisis eléctrica breve con chispas.' },
     skills: [
       { id: 'df_goro_k', key: 'K', name: 'El Thor', desc: 'Descarga eléctrica fulminante de largo alcance.', mpCost: 20, cooldown: 4.5, damageMult: 3.15, range: 500, color: '#fde047', isProjectile: true, isAoe: true, kind: 'magico' },
       { id: 'df_goro_l', key: 'L', name: 'Raigo', desc: 'Esfera eléctrica apocalíptica en área.', mpCost: 34, cooldown: 9.0, damageMult: 4.35, range: 270, color: '#38bdf8', isAoe: true, isQuake: true, kind: 'magico' },
@@ -417,6 +436,8 @@ export const DEVIL_FRUITS: Record<DevilFruitId, FruitDef> = {
     auraColor: '#dc2626',
     stemShape: 'flame',
     awakeningName: 'Infierno Volcánico',
+    bonusStats: { magAtkPct: 0.24, defPct: 0.15, critDmgPct: 0.15 },
+    debuff: { kind: 'quemadura', name: 'Incineración', shortLabel: 'LAVA', color: '#ef4444', duration: 5.0, desc: 'Fuerte quemadura de magma continuo.' },
     skills: [
       { id: 'df_magu_k', key: 'K', name: 'Perro de Magma', desc: 'Onda de magma ardiente destructiva.', mpCost: 22, cooldown: 4.8, damageMult: 3.35, range: 470, color: '#ef4444', isProjectile: true, isAoe: true, kind: 'magico' },
       { id: 'df_magu_l', key: 'L', name: 'Lluvia de Meteoros', desc: 'Meteoritos de lava caen sobre los enemigos.', mpCost: 36, cooldown: 9.2, damageMult: 4.45, range: 300, color: '#f97316', isAoe: true, isMeteors: true, isQuake: true, kind: 'magico' },
@@ -434,6 +455,8 @@ export const DEVIL_FRUITS: Record<DevilFruitId, FruitDef> = {
     auraColor: '#ef4444',
     stemShape: 'leaf',
     awakeningName: 'Bestia Despertada',
+    bonusStats: { hpPct: 0.25, defPct: 0.16, atkPct: 0.12 },
+    debuff: { kind: 'desgarre', name: 'Hemorragia', shortLabel: 'SANG', color: '#ef4444', duration: 4.0, desc: 'Desgarro salvaje con daño continuo.' },
     skills: [
       { id: 'df_ushi_k', key: 'K', name: 'Forma Híbrida', desc: 'Impacto bestial que sacude y golpea fuerte.', mpCost: 15, cooldown: 4.2, damageMult: 2.65, range: 170, color: '#f59e0b', isAoe: true, kind: 'fisico' },
       { id: 'df_ushi_l', key: 'L', name: 'Garra Feroz', desc: 'Salto salvaje atravesando enemigos.', mpCost: 24, cooldown: 7.0, damageMult: 3.25, range: 210, color: '#ef4444', dashX: 240, isAoe: true, kind: 'fisico' },
@@ -444,16 +467,18 @@ export const DEVIL_FRUITS: Record<DevilFruitId, FruitDef> = {
     name: 'Tori Tori: Fénix',
     type: 'Zoan Mítica',
     rarity: 'legendario',
-    passive: 'Vuelo libre en el aire y regeneración con llamas azules.',
-    desc: 'Alas de fuego azul cian dibujadas en la espalda.',
+    passive: 'Transformación en Fénix al usar K/L, vuelo libre y regeneración azul.',
+    desc: 'Transfórmate en un Fénix azul-dorado alado en pleno vuelo como Marco.',
     color: '#06b6d4',
     swirlColor: '#fde047',
     auraColor: '#22d3ee',
     stemShape: 'crown',
     awakeningName: 'Renacimiento Fénix',
+    bonusStats: { hpPct: 0.18, magAtkPct: 0.14, speedPct: 0.15, evasionPct: 0.12, hpRegenFlat: 8 },
+    debuff: { kind: 'quemadura', name: 'Llama Azul', shortLabel: 'FÉNIX', color: '#22d3ee', duration: 4.5, desc: 'Quema enemigos con fuego cian y cura al usuario.' },
     skills: [
-      { id: 'df_tori_k', key: 'K', name: 'Llamas Azules', desc: 'Cura 32% HP y quema en área con fuego cian.', mpCost: 22, cooldown: 6.5, damageMult: 2.6, range: 210, color: '#22d3ee', isHeal: true, isAoe: true, kind: 'magico' },
-      { id: 'df_tori_l', key: 'L', name: 'Vuelo del Fénix', desc: 'Embestida aérea de llamas míticas.', mpCost: 30, cooldown: 8.2, damageMult: 3.9, range: 260, color: '#38bdf8', dashX: 280, isAoe: true, kind: 'magico' },
+      { id: 'df_tori_k', key: 'K', name: 'Llamas Azules', desc: 'Cura 32% HP, extiende Forma Fénix y quema en área.', mpCost: 22, cooldown: 6.5, damageMult: 2.6, range: 210, color: '#22d3ee', isHeal: true, isAoe: true, kind: 'magico' },
+      { id: 'df_tori_l', key: 'L', name: 'Vuelo del Fénix', desc: 'Transforma tu cuerpo en Fénix durante 10s con vuelo y aura ígnea.', mpCost: 30, cooldown: 8.2, damageMult: 3.9, range: 260, color: '#38bdf8', dashX: 280, isAoe: true, kind: 'magico' },
     ],
   },
   suna: {
@@ -468,12 +493,31 @@ export const DEVIL_FRUITS: Record<DevilFruitId, FruitDef> = {
     auraColor: '#f59e0b',
     stemShape: 'curl',
     awakeningName: 'Sequía Total',
+    bonusStats: { magAtkPct: 0.16, evasionPct: 0.14, mpPct: 0.1 },
+    debuff: { kind: 'ceguera', name: 'Tormenta de Arena', shortLabel: 'AREN', color: '#f59e0b', duration: 4.5, desc: 'Reduce 30% el daño enemigo y frena su paso.' },
     skills: [
       { id: 'df_suna_k', key: 'K', name: 'Desert Spada', desc: 'Onda cortante de arena a ras de suelo.', mpCost: 19, cooldown: 4.2, damageMult: 3.0, range: 520, color: '#f59e0b', isProjectile: true, isAoe: true, kind: 'magico' },
       { id: 'df_suna_l', key: 'L', name: 'Sables', desc: 'Tornado masivo de arena que arrasa en área.', mpCost: 30, cooldown: 7.8, damageMult: 3.85, range: 250, color: '#fde68a', isAoe: true, isQuake: true, kind: 'magico' },
     ],
   },
 };
+
+export function formatFruitBonusStats(fruitId: DevilFruitId): string[] {
+  const b = DEVIL_FRUITS[fruitId]?.bonusStats;
+  if (!b) return [];
+  const tags: string[] = [];
+  if (b.hpPct) tags.push(`+${Math.round(b.hpPct * 100)}% HP`);
+  if (b.mpPct) tags.push(`+${Math.round(b.mpPct * 100)}% MP`);
+  if (b.atkPct) tags.push(`+${Math.round(b.atkPct * 100)}% ATK Fís.`);
+  if (b.magAtkPct) tags.push(`+${Math.round(b.magAtkPct * 100)}% ATK Mág.`);
+  if (b.defPct) tags.push(`+${Math.round(b.defPct * 100)}% DEF`);
+  if (b.critPct) tags.push(`+${Math.round(b.critPct * 100)}% Crít.`);
+  if (b.critDmgPct) tags.push(`+${Math.round(b.critDmgPct * 100)}% Daño Crít.`);
+  if (b.speedPct) tags.push(`+${Math.round(b.speedPct * 100)}% Vel.`);
+  if (b.evasionPct) tags.push(`+${Math.round(b.evasionPct * 100)}% Evasión`);
+  if (b.hpRegenFlat) tags.push(`+${b.hpRegenFlat} HP/s`);
+  return tags;
+}
 
 export const AWAKENING_REQ_LEVEL = 80;
 export const AWAKENING_REQ_BERRIES = 500000;
@@ -611,6 +655,9 @@ export function pickRandomDevilFruitTemplate(highTierBias = false): string {
 
 const SAFE_W = 1480;
 const COMBAT_W = 2800;
+export const SEA_W = 2400;
+export const SEA_MUELLE_LEFT_END = 245;
+export const SEA_MUELLE_RIGHT_START = SEA_W - 245;
 
 export const ZONES: ZoneDef[] = [
   // === 1. VILLA MOLINO (Segura ↔ Combate) ===
@@ -641,18 +688,6 @@ export const ZONES: ZoneDef[] = [
     ],
     portals: [
       {
-        id: 'p_molino_to_mar',
-        x: 110,
-        y: 500,
-        radius: 56,
-        targetZoneId: 'mar_abierto',
-        targetSpawnX: 250,
-        label: 'Mar Abierto · Barco',
-        minLevel: 1,
-        color: '#06b6d4',
-        side: 'left',
-      },
-      {
         id: 'p_molino_to_bosque',
         x: SAFE_W - 95,
         y: 500,
@@ -678,7 +713,7 @@ export const ZONES: ZoneDef[] = [
     startX: 0,
     endX: COMBAT_W,
     groundY: 500,
-    dockX: 100,
+    dockX: COMBAT_W - 145,
     skyTop: '#2ea5e3',
     skyBottom: '#a5e1fa',
     groundColor: '#3f8a39',
@@ -712,14 +747,44 @@ export const ZONES: ZoneDef[] = [
         id: 'p_bosque_to_shell',
         x: COMBAT_W - 95,
         y: 500,
-        radius: 56,
-        targetZoneId: 'ciudad_shell_puerto',
-        targetSpawnX: 250,
-        label: 'Base Shell · Pueblo',
-        minLevel: 10,
-        color: '#60a5fa',
+        radius: 58,
+        targetZoneId: 'mar_1',
+        targetSpawnX: 150,
+        label: 'Muelle · Mar del Este',
+        minLevel: 1,
+        color: '#38bdf8',
         side: 'right',
       },
+    ],
+  },
+
+  // === MAR 1: VILLA MOLINO → CIUDAD SHELL ===
+  {
+    id: 'mar_1',
+    name: 'Mar del Este · Molino → Shell',
+    levelRange: 'Alta Mar',
+    isSafeZone: false,
+    isSeaZone: true,
+    minLevel: 1,
+    minPower: 0,
+    lore: 'Travesía marítima desde el muelle de Bosque Pirata hasta Base Shell. Controla tu barco con [E] o combate desde la cubierta.',
+    theme: 'mar',
+    startX: 0,
+    endX: SEA_W,
+    groundY: SEA_Y,
+    dockX: 140,
+    skyTop: '#0284c7',
+    skyBottom: '#bae6fd',
+    groundColor: '#0369a1',
+    npcs: [],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [],
+    portals: [
+      { id: 'p_mar1_back', x: 88, y: SEA_Y - 14, radius: 54, targetZoneId: 'isla_inicio', targetSpawnX: COMBAT_W - 240, label: 'Bosque Pirata', minLevel: 1, color: '#4ade80', side: 'left' },
+      { id: 'p_mar1_next', x: SEA_W - 88, y: SEA_Y - 14, radius: 56, targetZoneId: 'ciudad_shell_puerto', targetSpawnX: 250, label: 'Base Shell · Pueblo', minLevel: 10, color: '#60a5fa', side: 'right' },
     ],
   },
 
@@ -755,11 +820,11 @@ export const ZONES: ZoneDef[] = [
         x: 95,
         y: 500,
         radius: 56,
-        targetZoneId: 'isla_inicio',
-        targetSpawnX: COMBAT_W - 250,
-        label: 'Bosque Pirata',
+        targetZoneId: 'mar_1',
+        targetSpawnX: SEA_W - 210,
+        label: 'Mar del Este · Barco',
         minLevel: 1,
-        color: '#4ade80',
+        color: '#38bdf8',
         side: 'left',
       },
       {
@@ -788,7 +853,7 @@ export const ZONES: ZoneDef[] = [
     startX: 0,
     endX: COMBAT_W,
     groundY: 500,
-    dockX: 100,
+    dockX: COMBAT_W - 145,
     skyTop: '#1d4ed8',
     skyBottom: '#7db4fb',
     groundColor: '#8191a6',
@@ -821,14 +886,44 @@ export const ZONES: ZoneDef[] = [
         id: 'p_shell_to_payasop',
         x: COMBAT_W - 95,
         y: 500,
-        radius: 56,
-        targetZoneId: 'villa_payaso_puerto',
-        targetSpawnX: 250,
-        label: 'Villa Payaso · Puerto',
-        minLevel: 20,
-        color: '#c084fc',
+        radius: 58,
+        targetZoneId: 'mar_2',
+        targetSpawnX: 150,
+        label: 'Muelle · Mar de la Marina',
+        minLevel: 10,
+        color: '#38bdf8',
         side: 'right',
       },
+    ],
+  },
+
+  // === MAR 2: CIUDAD SHELL → VILLA PAYASO ===
+  {
+    id: 'mar_2',
+    name: 'Mar de la Marina · Shell → Payaso',
+    levelRange: 'Alta Mar',
+    isSafeZone: false,
+    isSeaZone: true,
+    minLevel: 10,
+    minPower: 0,
+    lore: 'Aguas custodiadas entre Fortaleza Shell y Villa Payaso. Cuidado con los barcos piratas y el Rey Marino.',
+    theme: 'mar',
+    startX: 0,
+    endX: SEA_W,
+    groundY: SEA_Y,
+    dockX: 140,
+    skyTop: '#0369a1',
+    skyBottom: '#93c5fd',
+    groundColor: '#0369a1',
+    npcs: [],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [],
+    portals: [
+      { id: 'p_mar2_back', x: 88, y: SEA_Y - 14, radius: 54, targetZoneId: 'ciudad_shell', targetSpawnX: COMBAT_W - 240, label: 'Fortaleza Shell', minLevel: 10, color: '#60a5fa', side: 'left' },
+      { id: 'p_mar2_next', x: SEA_W - 88, y: SEA_Y - 14, radius: 56, targetZoneId: 'villa_payaso_puerto', targetSpawnX: 250, label: 'Villa Payaso · Puerto', minLevel: 20, color: '#c084fc', side: 'right' },
     ],
   },
 
@@ -864,11 +959,11 @@ export const ZONES: ZoneDef[] = [
         x: 95,
         y: 500,
         radius: 56,
-        targetZoneId: 'ciudad_shell',
-        targetSpawnX: COMBAT_W - 250,
-        label: 'Fortaleza Shell',
+        targetZoneId: 'mar_2',
+        targetSpawnX: SEA_W - 210,
+        label: 'Mar de la Marina · Barco',
         minLevel: 10,
-        color: '#60a5fa',
+        color: '#38bdf8',
         side: 'left',
       },
       {
@@ -897,7 +992,7 @@ export const ZONES: ZoneDef[] = [
     startX: 0,
     endX: COMBAT_W,
     groundY: 500,
-    dockX: 100,
+    dockX: COMBAT_W - 145,
     skyTop: '#7e22ce',
     skyBottom: '#e9d5ff',
     groundColor: '#9c4508',
@@ -930,14 +1025,44 @@ export const ZONES: ZoneDef[] = [
         id: 'p_payaso_to_baratiep',
         x: COMBAT_W - 95,
         y: 500,
-        radius: 56,
-        targetZoneId: 'baratie_puerto',
-        targetSpawnX: 250,
-        label: 'Baratie · Salón',
-        minLevel: 30,
-        color: '#fb923c',
+        radius: 58,
+        targetZoneId: 'mar_3',
+        targetSpawnX: 150,
+        label: 'Muelle · Estrecho Payaso',
+        minLevel: 20,
+        color: '#38bdf8',
         side: 'right',
       },
+    ],
+  },
+
+  // === MAR 3: VILLA PAYASO → BARATIE ===
+  {
+    id: 'mar_3',
+    name: 'Estrecho Payaso · Payaso → Baratie',
+    levelRange: 'Alta Mar',
+    isSafeZone: false,
+    isSeaZone: true,
+    minLevel: 20,
+    minPower: 0,
+    lore: 'Paso turbulento hacia el restaurante flotante Baratie. No caigas al agua si comes una Fruta del Diablo.',
+    theme: 'mar',
+    startX: 0,
+    endX: SEA_W,
+    groundY: SEA_Y,
+    dockX: 140,
+    skyTop: '#4c1d95',
+    skyBottom: '#bae6fd',
+    groundColor: '#0369a1',
+    npcs: [],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [],
+    portals: [
+      { id: 'p_mar3_back', x: 88, y: SEA_Y - 14, radius: 54, targetZoneId: 'villa_payaso', targetSpawnX: COMBAT_W - 240, label: 'Circo de Buggy', minLevel: 20, color: '#c084fc', side: 'left' },
+      { id: 'p_mar3_next', x: SEA_W - 88, y: SEA_Y - 14, radius: 56, targetZoneId: 'baratie_puerto', targetSpawnX: 250, label: 'Baratie · Salón', minLevel: 30, color: '#fb923c', side: 'right' },
     ],
   },
 
@@ -973,11 +1098,11 @@ export const ZONES: ZoneDef[] = [
         x: 95,
         y: 500,
         radius: 56,
-        targetZoneId: 'villa_payaso',
-        targetSpawnX: COMBAT_W - 250,
-        label: 'Circo de Buggy',
+        targetZoneId: 'mar_3',
+        targetSpawnX: SEA_W - 210,
+        label: 'Estrecho Payaso · Barco',
         minLevel: 20,
-        color: '#c084fc',
+        color: '#38bdf8',
         side: 'left',
       },
       {
@@ -1006,7 +1131,7 @@ export const ZONES: ZoneDef[] = [
     startX: 0,
     endX: COMBAT_W,
     groundY: 500,
-    dockX: 100,
+    dockX: COMBAT_W - 145,
     skyTop: '#c2410c',
     skyBottom: '#fcd34d',
     groundColor: '#6d4729',
@@ -1039,14 +1164,44 @@ export const ZONES: ZoneDef[] = [
         id: 'p_baratie_to_alabastap',
         x: COMBAT_W - 95,
         y: 500,
-        radius: 56,
-        targetZoneId: 'alabasta_puerto',
-        targetSpawnX: 250,
-        label: 'Alabasta · Oasis',
-        minLevel: 45,
-        color: '#fbbf24',
+        radius: 58,
+        targetZoneId: 'mar_4',
+        targetSpawnX: 150,
+        label: 'Muelle · Ruta del Desierto',
+        minLevel: 30,
+        color: '#38bdf8',
         side: 'right',
       },
+    ],
+  },
+
+  // === MAR 4: BARATIE → ALABASTA ===
+  {
+    id: 'mar_4',
+    name: 'Ruta del Desierto · Baratie → Alabasta',
+    levelRange: 'Alta Mar',
+    isSafeZone: false,
+    isSeaZone: true,
+    minLevel: 30,
+    minPower: 0,
+    lore: 'Entrada al Grand Line rumbo a las costas doradas de Alabasta. Usa tu barco y cañones contra los corsarios.',
+    theme: 'mar',
+    startX: 0,
+    endX: SEA_W,
+    groundY: SEA_Y,
+    dockX: 140,
+    skyTop: '#c2410c',
+    skyBottom: '#7dd3fc',
+    groundColor: '#0369a1',
+    npcs: [],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [],
+    portals: [
+      { id: 'p_mar4_back', x: 88, y: SEA_Y - 14, radius: 54, targetZoneId: 'baratie', targetSpawnX: COMBAT_W - 240, label: 'Cubierta Baratie', minLevel: 30, color: '#fb923c', side: 'left' },
+      { id: 'p_mar4_next', x: SEA_W - 88, y: SEA_Y - 14, radius: 56, targetZoneId: 'alabasta_puerto', targetSpawnX: 250, label: 'Alabasta · Oasis', minLevel: 45, color: '#fbbf24', side: 'right' },
     ],
   },
 
@@ -1082,11 +1237,11 @@ export const ZONES: ZoneDef[] = [
         x: 95,
         y: 500,
         radius: 56,
-        targetZoneId: 'baratie',
-        targetSpawnX: COMBAT_W - 250,
-        label: 'Cubierta Baratie',
+        targetZoneId: 'mar_4',
+        targetSpawnX: SEA_W - 210,
+        label: 'Ruta del Desierto · Barco',
         minLevel: 30,
-        color: '#fb923c',
+        color: '#38bdf8',
         side: 'left',
       },
       {
@@ -1115,7 +1270,7 @@ export const ZONES: ZoneDef[] = [
     startX: 0,
     endX: COMBAT_W,
     groundY: 500,
-    dockX: 100,
+    dockX: COMBAT_W - 145,
     skyTop: '#b45309',
     skyBottom: '#fde68a',
     groundColor: '#d9a44b',
@@ -1148,14 +1303,44 @@ export const ZONES: ZoneDef[] = [
         id: 'p_alabasta_to_skypieap',
         x: COMBAT_W - 95,
         y: 500,
-        radius: 56,
-        targetZoneId: 'skypiea_puerto',
-        targetSpawnX: 250,
-        label: 'Skypiea · Puerto Nube',
-        minLevel: 65,
-        color: '#7dd3fc',
+        radius: 58,
+        targetZoneId: 'mar_5',
+        targetSpawnX: 150,
+        label: 'Muelle · Corriente Ascendente',
+        minLevel: 45,
+        color: '#38bdf8',
         side: 'right',
       },
+    ],
+  },
+
+  // === MAR 5: ALABASTA → SKYPIEA ===
+  {
+    id: 'mar_5',
+    name: 'Corriente Ascendente · Alabasta → Skypiea',
+    levelRange: 'Alta Mar',
+    isSafeZone: false,
+    isSeaZone: true,
+    minLevel: 45,
+    minPower: 0,
+    lore: 'Mar salvaje previo a la corriente Knock Up Stream hacia Skypiea. Bestias marinas patrullan estas aguas.',
+    theme: 'mar',
+    startX: 0,
+    endX: SEA_W,
+    groundY: SEA_Y,
+    dockX: 140,
+    skyTop: '#0369a1',
+    skyBottom: '#fde68a',
+    groundColor: '#0369a1',
+    npcs: [],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [],
+    portals: [
+      { id: 'p_mar5_back', x: 88, y: SEA_Y - 14, radius: 54, targetZoneId: 'alabasta', targetSpawnX: COMBAT_W - 240, label: 'Desierto Alabasta', minLevel: 45, color: '#fbbf24', side: 'left' },
+      { id: 'p_mar5_next', x: SEA_W - 88, y: SEA_Y - 14, radius: 56, targetZoneId: 'skypiea_puerto', targetSpawnX: 250, label: 'Skypiea · Puerto Nube', minLevel: 65, color: '#7dd3fc', side: 'right' },
     ],
   },
 
@@ -1191,11 +1376,11 @@ export const ZONES: ZoneDef[] = [
         x: 95,
         y: 460,
         radius: 56,
-        targetZoneId: 'alabasta',
-        targetSpawnX: COMBAT_W - 250,
-        label: 'Desierto Alabasta',
+        targetZoneId: 'mar_5',
+        targetSpawnX: SEA_W - 210,
+        label: 'Corriente Ascendente · Barco',
         minLevel: 45,
-        color: '#fbbf24',
+        color: '#38bdf8',
         side: 'left',
       },
       {
@@ -1224,7 +1409,7 @@ export const ZONES: ZoneDef[] = [
     startX: 0,
     endX: COMBAT_W,
     groundY: 460,
-    dockX: 100,
+    dockX: COMBAT_W - 145,
     skyTop: '#0284c7',
     skyBottom: '#bae6fd',
     groundColor: '#e2e8f0',
@@ -1257,14 +1442,44 @@ export const ZONES: ZoneDef[] = [
         id: 'p_skypiea_to_mfp',
         x: COMBAT_W - 95,
         y: 460,
-        radius: 56,
-        targetZoneId: 'marineford_puerto',
-        targetSpawnX: 250,
-        label: 'Marineford · Muelle Aliado',
-        minLevel: 85,
-        color: '#f87171',
+        radius: 58,
+        targetZoneId: 'mar_6',
+        targetSpawnX: 150,
+        label: 'Muelle · Mar de Justicia',
+        minLevel: 65,
+        color: '#38bdf8',
         side: 'right',
       },
+    ],
+  },
+
+  // === MAR 6: SKYPIEA → MARINEFORD ===
+  {
+    id: 'mar_6',
+    name: 'Mar de Justicia · Skypiea → Marineford',
+    levelRange: 'Alta Mar',
+    isSafeZone: false,
+    isSeaZone: true,
+    minLevel: 65,
+    minPower: 0,
+    lore: 'Última travesía naval antes del cuartel de Marineford. Sólo los piratas más fuertes dominan estas olas.',
+    theme: 'mar',
+    startX: 0,
+    endX: SEA_W,
+    groundY: SEA_Y,
+    dockX: 140,
+    skyTop: '#0f172a',
+    skyBottom: '#60a5fa',
+    groundColor: '#0369a1',
+    npcs: [],
+    enemies: [],
+    enemyIds: [],
+    bossId: '',
+    chestXs: [],
+    platforms: [],
+    portals: [
+      { id: 'p_mar6_back', x: 88, y: SEA_Y - 14, radius: 54, targetZoneId: 'skypiea', targetSpawnX: COMBAT_W - 240, label: 'Ruinas de Skypiea', minLevel: 65, color: '#7dd3fc', side: 'left' },
+      { id: 'p_mar6_next', x: SEA_W - 88, y: SEA_Y - 14, radius: 56, targetZoneId: 'marineford_puerto', targetSpawnX: 250, label: 'Marineford · Muelle Aliado', minLevel: 85, color: '#f87171', side: 'right' },
     ],
   },
 
@@ -1300,11 +1515,11 @@ export const ZONES: ZoneDef[] = [
         x: 95,
         y: 500,
         radius: 56,
-        targetZoneId: 'skypiea',
-        targetSpawnX: COMBAT_W - 250,
-        label: 'Ruinas de Skypiea',
+        targetZoneId: 'mar_6',
+        targetSpawnX: SEA_W - 210,
+        label: 'Mar de Justicia · Barco',
         minLevel: 65,
-        color: '#7dd3fc',
+        color: '#38bdf8',
         side: 'left',
       },
       {
@@ -1364,39 +1579,6 @@ export const ZONES: ZoneDef[] = [
       },
     ],
   },
-  // === MAR ABIERTO (Ruta de Barcos entre Islas · Único lugar de Bestias Marinas) ===
-  {
-    id: 'mar_abierto',
-    name: 'Mar Abierto · Ruta de Barcos',
-    levelRange: 'Alta Mar',
-    isSafeZone: false,
-    minLevel: 1,
-    minPower: 0,
-    lore: 'Océano abierto que conecta todas las islas del Gran Mar. Navega en tu barco entre puertos, enfrenta galeones piratas y desafía al Rey Marino cuando decidas atacarlo.',
-    theme: 'mar',
-    startX: 0,
-    endX: 3400,
-    groundY: SEA_Y,
-    dockX: 140,
-    skyTop: '#0284c7',
-    skyBottom: '#bae6fd',
-    groundColor: '#0369a1',
-    npcs: [],
-    enemies: [],
-    enemyIds: [],
-    bossId: '',
-    chestXs: [],
-    platforms: [],
-    portals: [
-      { id: 'p_mar_molino', x: 130, y: SEA_Y, radius: 58, targetZoneId: 'puerto_molino', targetSpawnX: 260, label: 'Villa Molino', minLevel: 1, color: '#4ade80', side: 'left' },
-      { id: 'p_mar_shell', x: 680, y: SEA_Y, radius: 56, targetZoneId: 'ciudad_shell_puerto', targetSpawnX: 260, label: 'Base Shell', minLevel: 10, color: '#60a5fa', side: 'left' },
-      { id: 'p_mar_payaso', x: 1220, y: SEA_Y, radius: 56, targetZoneId: 'villa_payaso_puerto', targetSpawnX: 260, label: 'Villa Payaso', minLevel: 20, color: '#f472b6', side: 'left' },
-      { id: 'p_mar_baratie', x: 1760, y: SEA_Y, radius: 56, targetZoneId: 'baratie_puerto', targetSpawnX: 260, label: 'Baratie', minLevel: 30, color: '#fbbf24', side: 'right' },
-      { id: 'p_mar_alabasta', x: 2300, y: SEA_Y, radius: 56, targetZoneId: 'alabasta_puerto', targetSpawnX: 260, label: 'Alabasta', minLevel: 45, color: '#f59e0b', side: 'right' },
-      { id: 'p_mar_skypiea', x: 2800, y: SEA_Y, radius: 56, targetZoneId: 'skypiea_puerto', targetSpawnX: 260, label: 'Skypiea', minLevel: 65, color: '#e0f2fe', side: 'right' },
-      { id: 'p_mar_mf', x: 3270, y: SEA_Y, radius: 58, targetZoneId: 'marineford_puerto', targetSpawnX: 260, label: 'Marineford', minLevel: 85, color: '#ef4444', side: 'right' },
-    ],
-  },
 ];
 
 export const ZONE_MAP: Record<ZoneId, ZoneDef> = ZONES.reduce(
@@ -1406,23 +1588,172 @@ export const ZONE_MAP: Record<ZoneId, ZoneDef> = ZONES.reduce(
   },
   {} as Record<ZoneId, ZoneDef>,
 );
+// Legacy alias so old saves pointing to 'mar_abierto' load cleanly into 'mar_1'
+ZONE_MAP.mar_abierto = ZONE_MAP.mar_1;
 
 export const SAFE_ZONES: ZoneDef[] = ZONES.filter((z) => z.isSafeZone);
-export const COMBAT_ZONES: ZoneDef[] = ZONES.filter((z) => !z.isSafeZone && z.id !== 'mar_abierto');
+export const SEA_ZONES: ZoneDef[] = ZONES.filter((z) => Boolean(z.isSeaZone));
+export const COMBAT_ZONES: ZoneDef[] = ZONES.filter((z) => !z.isSafeZone && !z.isSeaZone);
+
+export function isSeaZoneId(zoneId: ZoneId | string): boolean {
+  return zoneId === 'mar_abierto' || Boolean(ZONE_MAP[zoneId as ZoneId]?.isSeaZone);
+}
+
+/**
+ * Ordered list of the 7 main story islands. Unlocking island N (and the sea route
+ * leading to it) requires completing all story quests of island N-1 — never level.
+ */
+export const ISLAND_PROGRESSION: {
+  id: string;
+  label: string;
+  safeZoneId: ZoneId;
+  combatZoneId: ZoneId;
+  nextSeaZoneId?: ZoneId;
+  reqPrevCombatZoneId?: ZoneId;
+}[] = [
+  { id: 'molino', label: 'Villa Molino', safeZoneId: 'puerto_molino', combatZoneId: 'isla_inicio', nextSeaZoneId: 'mar_1' },
+  { id: 'shell', label: 'Ciudad Shell', safeZoneId: 'ciudad_shell_puerto', combatZoneId: 'ciudad_shell', nextSeaZoneId: 'mar_2', reqPrevCombatZoneId: 'isla_inicio' },
+  { id: 'payaso', label: 'Villa Payaso', safeZoneId: 'villa_payaso_puerto', combatZoneId: 'villa_payaso', nextSeaZoneId: 'mar_3', reqPrevCombatZoneId: 'ciudad_shell' },
+  { id: 'baratie', label: 'Baratie', safeZoneId: 'baratie_puerto', combatZoneId: 'baratie', nextSeaZoneId: 'mar_4', reqPrevCombatZoneId: 'villa_payaso' },
+  { id: 'alabasta', label: 'Alabasta', safeZoneId: 'alabasta_puerto', combatZoneId: 'alabasta', nextSeaZoneId: 'mar_5', reqPrevCombatZoneId: 'baratie' },
+  { id: 'skypiea', label: 'Skypiea', safeZoneId: 'skypiea_puerto', combatZoneId: 'skypiea', nextSeaZoneId: 'mar_6', reqPrevCombatZoneId: 'alabasta' },
+  { id: 'marineford', label: 'Marineford', safeZoneId: 'marineford_puerto', combatZoneId: 'marineford', reqPrevCombatZoneId: 'skypiea' },
+];
+
+export const ZONE_PREV_ISLAND_REQ: Partial<Record<ZoneId, ZoneId>> = {
+  mar_1: 'isla_inicio',
+  mar_abierto: 'isla_inicio',
+  ciudad_shell_puerto: 'isla_inicio',
+  ciudad_shell: 'isla_inicio',
+  mar_2: 'ciudad_shell',
+  villa_payaso_puerto: 'ciudad_shell',
+  villa_payaso: 'ciudad_shell',
+  mar_3: 'villa_payaso',
+  baratie_puerto: 'villa_payaso',
+  baratie: 'villa_payaso',
+  mar_4: 'baratie',
+  alabasta_puerto: 'baratie',
+  alabasta: 'baratie',
+  mar_5: 'alabasta',
+  skypiea_puerto: 'alabasta',
+  skypiea: 'alabasta',
+  mar_6: 'skypiea',
+  marineford_puerto: 'skypiea',
+  marineford: 'skypiea',
+};
+
+export function getIslandQuestProgress(
+  player: PlayerData,
+  combatZoneId: ZoneId,
+): {
+  total: number;
+  done: number;
+  claimed: number;
+  readyToClaim: number;
+  allClaimed: boolean;
+  firstPendingTitle: string | null;
+} {
+  const zQuests = QUESTS.filter((q) => q.zoneId === combatZoneId && !q.isDaily);
+  let done = 0;
+  let claimed = 0;
+  let readyToClaim = 0;
+  let firstPendingTitle: string | null = null;
+  for (const q of zQuests) {
+    const st = player.questStates?.[q.id];
+    if (st?.claimed) {
+      claimed += 1;
+      done += 1;
+    } else if (st?.done) {
+      done += 1;
+      readyToClaim += 1;
+      if (!firstPendingTitle) firstPendingTitle = q.title;
+    } else if (!firstPendingTitle) {
+      firstPendingTitle = q.title;
+    }
+  }
+  return {
+    total: zQuests.length,
+    done,
+    claimed,
+    readyToClaim,
+    allClaimed: zQuests.length === 0 || claimed >= zQuests.length,
+    firstPendingTitle,
+  };
+}
+
+export function getZoneUnlockStatus(
+  player: PlayerData,
+  zoneId: ZoneId,
+): {
+  unlocked: boolean;
+  reqIslandId: ZoneId | null;
+  reqIslandName: string;
+  claimed: number;
+  total: number;
+  readyToClaim: number;
+  message: string;
+} {
+  const resolved: ZoneId = zoneId === 'mar_abierto' ? 'mar_1' : zoneId;
+  const reqId = ZONE_PREV_ISLAND_REQ[resolved] || null;
+  if (!reqId) {
+    return {
+      unlocked: true,
+      reqIslandId: null,
+      reqIslandName: '',
+      claimed: 0,
+      total: 0,
+      readyToClaim: 0,
+      message: 'Isla abierta',
+    };
+  }
+  const prog = getIslandQuestProgress(player, reqId);
+  const meta = ISLAND_PROGRESSION.find((i) => i.combatZoneId === reqId);
+  const reqName = meta ? meta.label : ZONE_MAP[reqId]?.name || reqId;
+  if (prog.allClaimed) {
+    return {
+      unlocked: true,
+      reqIslandId: reqId,
+      reqIslandName: reqName,
+      claimed: prog.claimed,
+      total: prog.total,
+      readyToClaim: 0,
+      message: 'Desbloqueada',
+    };
+  }
+  const msg =
+    prog.readyToClaim > 0 && prog.done >= prog.total
+      ? `¡Entrega la misión lista en ${reqName}! (${prog.claimed}/${prog.total})`
+      : `Completa las misiones de ${reqName} (${prog.claimed}/${prog.total})`;
+  return {
+    unlocked: false,
+    reqIslandId: reqId,
+    reqIslandName: reqName,
+    claimed: prog.claimed,
+    total: prog.total,
+    readyToClaim: prog.readyToClaim,
+    message: msg,
+  };
+}
 
 const SAFE_PAIR: Record<ZoneId, ZoneId> = {
   puerto_molino: 'puerto_molino',
   isla_inicio: 'puerto_molino',
+  mar_1: 'puerto_molino',
   ciudad_shell_puerto: 'ciudad_shell_puerto',
   ciudad_shell: 'ciudad_shell_puerto',
+  mar_2: 'ciudad_shell_puerto',
   villa_payaso_puerto: 'villa_payaso_puerto',
   villa_payaso: 'villa_payaso_puerto',
+  mar_3: 'villa_payaso_puerto',
   baratie_puerto: 'baratie_puerto',
   baratie: 'baratie_puerto',
+  mar_4: 'baratie_puerto',
   alabasta_puerto: 'alabasta_puerto',
   alabasta: 'alabasta_puerto',
+  mar_5: 'alabasta_puerto',
   skypiea_puerto: 'skypiea_puerto',
   skypiea: 'skypiea_puerto',
+  mar_6: 'skypiea_puerto',
   marineford_puerto: 'marineford_puerto',
   marineford: 'marineford_puerto',
   mar_abierto: 'puerto_molino',
@@ -1431,19 +1762,25 @@ const SAFE_PAIR: Record<ZoneId, ZoneId> = {
 const COMBAT_PAIR: Record<ZoneId, ZoneId> = {
   puerto_molino: 'isla_inicio',
   isla_inicio: 'isla_inicio',
+  mar_1: 'mar_1',
   ciudad_shell_puerto: 'ciudad_shell',
   ciudad_shell: 'ciudad_shell',
+  mar_2: 'mar_2',
   villa_payaso_puerto: 'villa_payaso',
   villa_payaso: 'villa_payaso',
+  mar_3: 'mar_3',
   baratie_puerto: 'baratie',
   baratie: 'baratie',
+  mar_4: 'mar_4',
   alabasta_puerto: 'alabasta',
   alabasta: 'alabasta',
+  mar_5: 'mar_5',
   skypiea_puerto: 'skypiea',
   skypiea: 'skypiea',
+  mar_6: 'mar_6',
   marineford_puerto: 'marineford',
   marineford: 'marineford',
-  mar_abierto: 'mar_abierto',
+  mar_abierto: 'mar_1',
 };
 
 export function getSafeZoneFor(zoneId: ZoneId): ZoneId {
@@ -1513,6 +1850,8 @@ export const ENEMIES: Record<string, EnemyDef> = {
   vicealmirante: { id: 'vicealmirante', name: 'Vicealmirante', zoneId: 'marineford', level: 90, isBoss: false, maxHp: 9500, atk: 400, def: 70, exp: 68000, berries: 680, bounty: 95000, rubyChance: 0.32, speed: 134, width: 40, height: 60, color: '#f8fafc', accent: '#1e3a8a', hairColor: '#374151', hat: 'marina', weapon: 'espada' },
   pacifista: { id: 'pacifista', name: 'Pacifista PX', zoneId: 'marineford', level: 95, isBoss: false, isRanged: true, maxHp: 11800, atk: 460, def: 80, exp: 76000, berries: 820, bounty: 140000, rubyChance: 0.36, speed: 100, width: 50, height: 70, color: '#111827', accent: '#fde047', hairColor: '#0f172a', hat: 'pacifista', weapon: 'laser' },
   boss_akainu: { id: 'boss_akainu', name: 'Almirante Akainu', zoneId: 'marineford', level: 100, isBoss: true, isLogia: true, maxHp: 66000, atk: 590, def: 92, exp: 900000, berries: 75000, bounty: 100000000, rubyChance: 1, speed: 124, width: 56, height: 78, color: '#dc2626', accent: '#f8fafc', hairColor: '#0f172a', hat: 'akainu', weapon: 'puno_magma' },
+  // Jefe Secreto Legendario (invocable o evento periódico)
+  boss_leyenda_secreta: { id: 'boss_leyenda_secreta', name: 'Sombra del Rey Antiguo', zoneId: 'marineford', level: 92, isBoss: true, isLogia: true, hasObservation: true, maxHp: 58000, atk: 470, def: 82, exp: 650000, berries: 55000, bounty: 75000000, rubyChance: 1, speed: 152, width: 58, height: 80, color: '#14532d', accent: '#fde047', hairColor: '#0f172a', hat: 'corona', weapon: 'espada' },
 };
 
 export const BOSS_DROP_TABLES: Record<string, BossDropTable> = {
@@ -1552,6 +1891,19 @@ export const BOSS_DROP_TABLES: Record<string, BossDropTable> = {
       { templateId: 'fruta_magu', qty: 1, chance: 0.03, label: 'Fruta Magu Magu (Magma)' },
       { templateId: 'fruta_tori', qty: 1, chance: 0.02, label: 'Fruta Tori Tori: Fénix' },
       { templateId: 'piedra_despertar', qty: 1, chance: 0.1, label: 'Piedra de Despertar' },
+      { templateId: 'contrato_legendario_haki', qty: 1, chance: 0.08, label: 'Contrato Legendario: Haki del Rey' },
+    ],
+  },
+  boss_leyenda_secreta: {
+    berries: 55000,
+    rubies: 6,
+    exp: 650000,
+    bounty: 75000000,
+    entries: [
+      { templateId: 'contrato_legendario_d', altTemplateId: 'contrato_legendario_haki', qty: 1, chance: 0.72, label: 'Contrato Legendario (Linaje D. / Haki del Rey)' },
+      { templateId: 'piedra_mejora_3', qty: 4, chance: 1, label: '4x Piedra de Mejora Nv.3' },
+      { templateId: 'brazalete_vinculo', qty: 1, chance: 0.25, label: 'Brazalete de Vínculo (Fusión Dúo)' },
+      { templateId: 'comida_banquete', qty: 3, chance: 0.85, label: '3x Banquete del Baratie' },
     ],
   },
 };
@@ -1565,6 +1917,15 @@ export const ITEM_TEMPLATES: Record<string, Omit<ItemInstance, 'uid' | 'qty'>> =
   polvo_protector: { templateId: 'polvo_protector', name: 'Polvo Protector', kind: 'polvo_protector', rarity: 'epico', levelReq: 1, price: 1400, desc: 'Evita bajar de nivel si falla una mejora (+6..+15).', color: '#c084fc' },
   plano_maxim: { templateId: 'plano_maxim', name: 'Plano: Arca Maxim', kind: 'plano_maxim', rarity: 'legendario', levelReq: 1, price: 25000, desc: 'Úsalo para desbloquear el barco Arca Maxim (Tier 4).', color: '#fde047' },
   piedra_despertar: { templateId: 'piedra_despertar', name: 'Piedra de Despertar', kind: 'piedra_despertar', rarity: 'legendario', levelReq: 1, price: 30000, desc: 'Llena tu Furia al 100% y activa el Despertar.', color: '#f472b6' },
+  // Discípulo / Grumete Aprendiz & Legendarios
+  contrato_grumete: { templateId: 'contrato_grumete', name: 'Contrato de Grumete', kind: 'contrato_grumete', rarity: 'epico', levelReq: 1, price: 3500, desc: 'Recluta un Grumete Aprendiz aleatorio (Luchador, Espadachín o Navegante).', color: '#38bdf8' },
+  contrato_legendario_d: { templateId: 'contrato_legendario_d', name: 'Contrato Legendario: Linaje D.', kind: 'contrato_legendario_d', rarity: 'legendario', levelReq: 1, price: 45000, desc: 'Recluta un Grumete Místico "Linaje D." (+25% EXP, +15% stats base, regen HP/Estamina).', color: '#fde047' },
+  contrato_legendario_haki: { templateId: 'contrato_legendario_haki', name: 'Contrato Legendario: Haki del Rey', kind: 'contrato_legendario_haki', rarity: 'legendario', levelReq: 1, price: 45000, desc: 'Recluta un Grumete Berserker "Haki del Rey" (+25% EXP, +20% Crít/ATQ, Furia Conquistadora).', color: '#22c55e' },
+  invocador_secreto: { templateId: 'invocador_secreto', name: 'Brújula de Leyendas', kind: 'invocador_secreto', rarity: 'legendario', levelReq: 1, price: 6500, desc: 'Invoca al Jefe Secreto "Sombra del Rey Antiguo" en tu zona de combate actual.', color: '#10b981' },
+  brazalete_vinculo: { templateId: 'brazalete_vinculo', name: 'Brazalete de Vínculo', kind: 'brazalete_vinculo', rarity: 'legendario', levelReq: 1, price: 9500, desc: 'Permite activar la Formación Dúo Pirata (+30% / +45% stats de tu Grumete por 5 min).', color: '#f59e0b' },
+  comida_onigiri: { templateId: 'comida_onigiri', name: 'Onigiri Pirata', kind: 'comida_grumete', rarity: 'comun', levelReq: 1, staminaAmt: 30, price: 90, desc: 'Alimenta a tu Grumete (+30 Estamina).', color: '#e2e8f0' },
+  comida_carne: { templateId: 'comida_carne', name: 'Carne en Hueso', kind: 'comida_grumete', rarity: 'poco_comun', levelReq: 1, staminaAmt: 60, price: 180, desc: 'Alimenta a tu Grumete (+60 Estamina).', color: '#fb923c' },
+  comida_banquete: { templateId: 'comida_banquete', name: 'Banquete del Baratie', kind: 'comida_grumete', rarity: 'raro', levelReq: 1, staminaAmt: 100, price: 320, desc: 'Llena por completo la Estamina de tu Grumete (+100 Estamina).', color: '#fbbf24' },
   fruta_gomu: { templateId: 'fruta_gomu', name: 'Gomu Gomu (Goma)', kind: 'fruta', rarity: 'raro', fruitId: 'gomu', levelReq: 1, price: 1400, desc: 'Paramecia · Inmune a balas. Brazos elásticos (K/L).', color: '#9333ea' },
   fruta_bara: { templateId: 'fruta_bara', name: 'Bara Bara (Separación)', kind: 'fruta', rarity: 'comun', fruitId: 'bara', levelReq: 1, price: 750, desc: 'Paramecia · Inmune a cortes. Festival y Cañón (K/L).', color: '#2563eb' },
   fruta_ope: { templateId: 'fruta_ope', name: 'Ope Ope (Operación)', kind: 'fruta', rarity: 'legendario', fruitId: 'ope', levelReq: 1, price: 3600, desc: 'Paramecia · +20% crítico. ROOM y Gamma Knife (K/L).', color: '#e11d48' },
@@ -1696,6 +2057,12 @@ export const SHOP_IDS = [
   'pocion_mp',
   'piedra_mejora',
   'polvo_protector',
+  'contrato_grumete',
+  'brazalete_vinculo',
+  'invocador_secreto',
+  'comida_onigiri',
+  'comida_carne',
+  'comida_banquete',
   'arma_curva',
   'arma_azur',
   'guante_hierro',
@@ -1718,10 +2085,384 @@ export const PETS: Record<PetId, PetDef> = {
   mini_rey: { id: 'mini_rey', name: 'Mini-Rey Marino', desc: 'Leyenda bebé con bono doble.', color: '#0284c7', accent: '#f8fafc', bonusLabel: '+20% XP · +10% Crít.', xpBonus: 0.2, critBonus: 0.1, priceBerries: 0, priceRubies: 25 },
 };
 
-export const ALLY_TEMPLATES: Record<AllyRole, { name: string; costBerries: number; color: string; accent: string; desc: string }> = {
-  espadachin: { name: 'Roronoa Aliado', costBerries: 950, color: '#15803d', accent: '#cbd5e1', desc: 'Espadachín IA que ataca enemigos cercanos.' },
-  tirador_medico: { name: 'Usopp Médico', costBerries: 1100, color: '#ca8a04', accent: '#4ade80', desc: 'Tirador IA que dispara y te cura HP.' },
+// ============================================================
+// DISCÍPULO / GRUMETE APRENDIZ (Normal & Legendarios NRO)
+// ============================================================
+export const DISCIPLE_POWER_THRESHOLDS = [2000, 150000, 1500000, 20000000] as const;
+export const DISCIPLE_EQUIP_SLOTS: { key: DiscipleEquipSlot; label: string; itemSlot: EquipSlot }[] = [
+  { key: 'arma', label: 'Arma', itemSlot: 'arma' },
+  { key: 'sombrero', label: 'Sombrero', itemSlot: 'sombrero' },
+  { key: 'abrigo', label: 'Abrigo', itemSlot: 'abrigo' },
+  { key: 'botas', label: 'Botas', itemSlot: 'botas' },
+  { key: 'accesorio', label: 'Accesorio', itemSlot: 'amuleto' },
+];
+
+export function discipleEquipSlotFromItemSlot(slot?: EquipSlot): DiscipleEquipSlot | null {
+  if (!slot) return null;
+  if (slot === 'amuleto') return 'accesorio';
+  if (slot === 'arma' || slot === 'sombrero' || slot === 'abrigo' || slot === 'botas') return slot;
+  return null;
+}
+
+export const DISCIPLE_TIER_META: Record<
+  DiscipleTier,
+  {
+    id: DiscipleTier;
+    label: string;
+    shortBadge: string;
+    title: string;
+    expMult: number;
+    duoShare: number;
+    borderColor: string;
+    badgeBg: string;
+    badgeText: string;
+    auraPrimary: string;
+    auraSecondary: string;
+    scale: number;
+    passiveTitle: string;
+    passiveDesc: string;
+  }
+> = {
+  NORMAL: {
+    id: 'NORMAL',
+    label: 'Normal',
+    shortBadge: 'NORMAL',
+    title: 'Grumete Aprendiz',
+    expMult: 1.0,
+    duoShare: 0.3,
+    borderColor: '#38bdf8',
+    badgeBg: '#0c2d48',
+    badgeText: '#bae6fd',
+    auraPrimary: '#38bdf8',
+    auraSecondary: '#fde047',
+    scale: 0.85,
+    passiveTitle: 'Espíritu Aprendiz',
+    passiveDesc: 'Crecimiento estándar (100% EXP). Fusión Dúo transfiere 30% de sus stats.',
+  },
+  LEGENDARY_MYTHIC: {
+    id: 'LEGENDARY_MYTHIC',
+    label: 'Legendario · Linaje D.',
+    shortBadge: 'LINAJE D. +25% EXP',
+    title: 'Aprendiz de Yonko · Linaje D.',
+    expMult: 1.25,
+    duoShare: 0.45,
+    borderColor: '#fbbf24',
+    badgeBg: '#422006',
+    badgeText: '#fef08a',
+    auraPrimary: '#fde047',
+    auraSecondary: '#38bdf8',
+    scale: 0.87,
+    passiveTitle: 'Voluntad D. & Apetito Místico',
+    passiveDesc: '+25% Poder/Potencial · +15% Stats Base (HP/ATQ/DEF) · Regenera +2% HP y Estamina cada 5s en combate · Fusión Dúo 45%.',
+  },
+  LEGENDARY_BERSERKER: {
+    id: 'LEGENDARY_BERSERKER',
+    label: 'Legendario · Haki del Rey',
+    shortBadge: 'HAKI DEL REY +25% EXP',
+    title: 'Heredero del Haki del Rey',
+    expMult: 1.25,
+    duoShare: 0.45,
+    borderColor: '#22c55e',
+    badgeBg: '#052e16',
+    badgeText: '#86efac',
+    auraPrimary: '#22c55e',
+    auraSecondary: '#ef4444',
+    scale: 0.95,
+    passiveTitle: 'Furia Conquistadora',
+    passiveDesc: '+25% Poder/Potencial · +20% Crítico y ATQ Base · Al bajar del 35% HP: +30% vel. y daño por 10s (CD 45s) · Fusión Dúo 45%.',
+  },
 };
+
+export const DISCIPLE_CLASSES: Record<
+  DiscipleClass,
+  {
+    id: DiscipleClass;
+    name: string;
+    shortName: string;
+    styleRef: string;
+    color: string;
+    accent: string;
+    hairColor: string;
+    weaponShape: 'punos' | 'espada' | 'baston';
+    mappedClassId: ClassId;
+    baseStats: DiscipleStats;
+    growth: { hp: number; stamina: number; atk: number; def: number; crit: number };
+    desc: string;
+  }
+> = {
+  BRAWLER: {
+    id: 'BRAWLER',
+    name: 'Luchador Cuerpo a Cuerpo',
+    shortName: 'Luchador',
+    styleRef: 'Estilo Luffy / Sanji',
+    color: '#dc2626',
+    accent: '#fbbf24',
+    hairColor: '#111827',
+    weaponShape: 'punos',
+    mappedClassId: 'pugilista',
+    baseStats: { maxHp: 340, maxStamina: 100, atk: 32, def: 18, crit: 10 },
+    growth: { hp: 38, stamina: 10, atk: 6, def: 3, crit: 1 },
+    desc: 'Mayor escalado en HP Máximo y Daño Físico. Domina el combate cercano.',
+  },
+  SWORDSMAN: {
+    id: 'SWORDSMAN',
+    name: 'Espadachín / Tirador',
+    shortName: 'Espadachín',
+    styleRef: 'Estilo Zoro / Usopp',
+    color: '#15803d',
+    accent: '#e2e8f0',
+    hairColor: '#166534',
+    weaponShape: 'espada',
+    mappedClassId: 'espadachin',
+    baseStats: { maxHp: 260, maxStamina: 100, atk: 28, def: 14, crit: 16 },
+    growth: { hp: 26, stamina: 15, atk: 5, def: 2, crit: 2 },
+    desc: 'Mayor escalado en Estamina y Crítico. Cortes veloces y proyectiles letales.',
+  },
+  NAVIGATOR: {
+    id: 'NAVIGATOR',
+    name: 'Navegante / Soporte',
+    shortName: 'Navegante',
+    styleRef: 'Estilo Nami / Chopper',
+    color: '#0284c7',
+    accent: '#67e8f9',
+    hairColor: '#ea580c',
+    weaponShape: 'baston',
+    mappedClassId: 'navegante',
+    baseStats: { maxHp: 290, maxStamina: 100, atk: 24, def: 16, crit: 12 },
+    growth: { hp: 30, stamina: 12, atk: 4, def: 3, crit: 1 },
+    desc: 'Escalado balanceado. Su Habilidad 2 y 3 curan HP al Capitán en combate.',
+  },
+};
+
+export const DISCIPLE_SKILLS: Record<DiscipleClass, DiscipleSkillDef[]> = {
+  BRAWLER: [
+    { slot: 1, id: 'disc_b_1', name: 'Puño de Grumete', desc: 'Golpe rápido cuerpo a cuerpo.', powerReq: 2000, staminaCost: 2, cooldown: 1.15, range: 115, damageMult: 1.0, color: '#fb923c' },
+    { slot: 2, id: 'disc_b_2', name: 'Onda de Choque', desc: 'Lanza un impacto de presión a distancia.', powerReq: 150000, staminaCost: 4, cooldown: 3.4, range: 300, damageMult: 1.55, color: '#f97316', isProjectile: true },
+    { slot: 3, id: 'disc_b_3', name: 'Ráfaga Metralleta', desc: 'Lluvia de golpes en área con alto daño.', powerReq: 1500000, staminaCost: 7, cooldown: 6.2, range: 185, damageMult: 2.35, color: '#ef4444', isAoe: true },
+    { slot: 4, id: 'disc_b_4', name: 'Aura de Haki', desc: 'Transformación 15s: +45% daño y +30% vel.', powerReq: 20000000, staminaCost: 10, cooldown: 30, range: 180, damageMult: 1.0, color: '#fde047', isTransform: true },
+  ],
+  SWORDSMAN: [
+    { slot: 1, id: 'disc_s_1', name: 'Corte Aprendiz', desc: 'Tajo ágil de espada corta.', powerReq: 2000, staminaCost: 2, cooldown: 1.05, range: 135, damageMult: 1.0, color: '#38bdf8' },
+    { slot: 2, id: 'disc_s_2', name: 'Tajo de Viento', desc: 'Proyectil cortante de largo alcance.', powerReq: 150000, staminaCost: 4, cooldown: 3.0, range: 360, damageMult: 1.6, color: '#67e8f9', isProjectile: true },
+    { slot: 3, id: 'disc_s_3', name: 'Tempestad Triple', desc: 'Ráfaga circular de cortes críticos.', powerReq: 1500000, staminaCost: 7, cooldown: 5.8, range: 205, damageMult: 2.45, color: '#4ade80', isAoe: true },
+    { slot: 4, id: 'disc_s_4', name: 'Hoja Suprema Haki', desc: 'Transformación 15s: +45% daño y +30% vel.', powerReq: 20000000, staminaCost: 10, cooldown: 30, range: 200, damageMult: 1.0, color: '#fde047', isTransform: true },
+  ],
+  NAVIGATOR: [
+    { slot: 1, id: 'disc_n_1', name: 'Chispa Climática', desc: 'Golpe rápido con bastón.', powerReq: 2000, staminaCost: 2, cooldown: 1.2, range: 175, damageMult: 0.95, color: '#38bdf8' },
+    { slot: 2, id: 'disc_n_2', name: 'Brisa Curativa', desc: 'Proyectil de viento que cura 10% HP al Capitán.', powerReq: 150000, staminaCost: 5, cooldown: 6.5, range: 340, damageMult: 1.35, color: '#4ade80', isProjectile: true, isHeal: true },
+    { slot: 3, id: 'disc_n_3', name: 'Tormenta Bendita', desc: 'Rayos en área + cura 16% HP al Capitán.', powerReq: 1500000, staminaCost: 8, cooldown: 9.0, range: 230, damageMult: 2.0, color: '#67e8f9', isAoe: true, isHeal: true },
+    { slot: 4, id: 'disc_n_4', name: 'Trance del Cielo', desc: 'Transformación 15s: +45% daño y +30% vel.', powerReq: 20000000, staminaCost: 10, cooldown: 30, range: 220, damageMult: 1.0, color: '#fde047', isTransform: true },
+  ],
+};
+
+export const DISCIPLE_RESPAWN_MS = 30_000;
+
+export function formatPowerCompact(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 1 : 2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 100_000 ? 0 : 1)}K`;
+  return `${Math.round(n)}`;
+}
+
+export function createDisciple(forcedClass?: DiscipleClass, tier: DiscipleTier = 'NORMAL'): DiscipleState {
+  const classes: DiscipleClass[] = ['BRAWLER', 'SWORDSMAN', 'NAVIGATOR'];
+  const classType = forcedClass || classes[Math.floor(Math.random() * classes.length)];
+  const cls = DISCIPLE_CLASSES[classType];
+  const tierMeta = DISCIPLE_TIER_META[tier];
+  const namePool =
+    tier === 'LEGENDARY_MYTHIC'
+      ? ['Ace D.', 'Garp Jr.', 'Sabo D.', 'Kuma D.']
+      : tier === 'LEGENDARY_BERSERKER'
+        ? ['Brolyz', 'Kaido Jr.', 'Shanks II', 'Oden Rex']
+        : classType === 'BRAWLER'
+          ? ['Coby Jr.', 'Riku', 'Taro']
+          : classType === 'SWORDSMAN'
+            ? ['Kenji', 'Yuki', 'Sora']
+            : ['Lina', 'Mika', 'Noa'];
+  const chosenName = namePool[Math.floor(Math.random() * namePool.length)];
+  const initColor =
+    tier === 'LEGENDARY_MYTHIC'
+      ? '#eab308'
+      : tier === 'LEGENDARY_BERSERKER'
+        ? '#15803d'
+        : cls.color;
+  const initAccent =
+    tier === 'LEGENDARY_MYTHIC'
+      ? '#38bdf8'
+      : tier === 'LEGENDARY_BERSERKER'
+        ? '#ef4444'
+        : cls.accent;
+  const state: DiscipleState = {
+    id: `disc_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+    name: chosenName,
+    classType,
+    tier,
+    power: 2000,
+    potential: 0,
+    hp: Math.round(cls.baseStats.maxHp * (tier === 'LEGENDARY_MYTHIC' ? 1.15 : 1)),
+    stamina: 100,
+    stats: { ...cls.baseStats },
+    mode: 'FOLLOW',
+    equipment: {},
+    color: initColor,
+    accent: initAccent,
+    hairColor: tier === 'LEGENDARY_BERSERKER' ? '#14532d' : cls.hairColor,
+    devilFruit: null,
+    autoStat: true,
+    respawnUntil: 0,
+  };
+  const d = computeDiscipleDerived(state, false, false);
+  state.hp = d.maxHp;
+  state.stamina = d.maxStamina;
+  void tierMeta;
+  return state;
+}
+
+export function getDiscipleUpgradeCost(d: DiscipleState, stat: keyof DiscipleStats): number {
+  const cls = DISCIPLE_CLASSES[d.classType];
+  const base = cls.baseStats[stat];
+  const cur = d.stats[stat];
+  const step = Math.max(1, cls.growth[stat === 'maxHp' ? 'hp' : stat === 'maxStamina' ? 'stamina' : stat]);
+  const level = Math.max(0, Math.round((cur - base) / step));
+  return Math.round((200 + level * 140 + level * level * 45) * (stat === 'crit' ? 1.4 : 1));
+}
+
+export const DISCIPLE_STAT_LABELS: Record<keyof DiscipleStats, string> = {
+  maxHp: 'HP Máx',
+  maxStamina: 'Estamina Máx',
+  atk: 'Ataque',
+  def: 'Defensa',
+  crit: 'Crítico',
+};
+
+/**
+ * Autonomously chooses the next stat the Disciple wants to upgrade with its Potential,
+ * weighted by its class archetype, tier, and current upgrade balance.
+ */
+export function chooseDiscipleAutoStat(
+  d: DiscipleState,
+): { stat: keyof DiscipleStats; cost: number; gain: number; label: string } | null {
+  const cls = DISCIPLE_CLASSES[d.classType];
+  const tier: DiscipleTier = d.tier || 'NORMAL';
+  const weights: Record<keyof DiscipleStats, number> =
+    d.classType === 'BRAWLER'
+      ? { maxHp: 3.1, atk: 3.0, def: 1.9, maxStamina: 1.2, crit: tier === 'LEGENDARY_BERSERKER' ? 2.2 : 1.1 }
+      : d.classType === 'SWORDSMAN'
+        ? { atk: 3.1, crit: 2.8, maxStamina: 2.1, maxHp: 1.7, def: 1.2 }
+        : { maxHp: 2.4, maxStamina: 2.5, def: 2.1, atk: 1.8, crit: 1.3 };
+
+  const candidates: { stat: keyof DiscipleStats; cost: number; gain: number; score: number }[] = [];
+  (['maxHp', 'maxStamina', 'atk', 'def', 'crit'] as (keyof DiscipleStats)[]).forEach((stat) => {
+    if (stat === 'crit' && d.stats.crit >= 80) return;
+    const cost = getDiscipleUpgradeCost(d, stat);
+    if (d.potential < cost) return;
+    const base = cls.baseStats[stat];
+    const step = Math.max(1, cls.growth[stat === 'maxHp' ? 'hp' : stat === 'maxStamina' ? 'stamina' : stat]);
+    const level = Math.max(0, Math.round((d.stats[stat] - base) / step));
+    // Prefer lower-leveled preferred stats with a touch of personality randomness
+    const score = (weights[stat] / (1 + level * 0.24)) * (0.88 + Math.random() * 0.28);
+    candidates.push({ stat, cost, gain: step, score });
+  });
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.score - a.score);
+  const pick = candidates[0];
+  return {
+    stat: pick.stat,
+    cost: pick.cost,
+    gain: pick.gain,
+    label: DISCIPLE_STAT_LABELS[pick.stat],
+  };
+}
+
+export function getDiscipleGearReqOk(d: DiscipleState, it: ItemInstance): { ok: boolean; reason?: string } {
+  if (it.kind !== 'equipo') return { ok: false, reason: 'No es equipo.' };
+  const targetSlot = discipleEquipSlotFromItemSlot(it.slot);
+  if (!targetSlot) return { ok: false, reason: 'Ranura incompatible con Grumete.' };
+  const reqPower = Math.max(2000, (it.levelReq || 1) * 400);
+  if (d.power < reqPower) {
+    return { ok: false, reason: `Requiere ${reqPower.toLocaleString('es-ES')} de Poder (tiene ${Math.round(d.power).toLocaleString('es-ES')}).` };
+  }
+  const cls = DISCIPLE_CLASSES[d.classType];
+  if (it.slot === 'arma' && it.classReq && it.classReq !== cls.mappedClassId) {
+    return { ok: false, reason: `Arma de ${CLASSES[it.classReq].name} (Grumete: ${cls.shortName}).` };
+  }
+  return { ok: true };
+}
+
+export function computeDiscipleDerived(
+  d: DiscipleState,
+  hakiActive = false,
+  furiaActive = false,
+): { maxHp: number; maxStamina: number; atk: number; def: number; crit: number; speedMult: number } {
+  const tier: DiscipleTier = d.tier || 'NORMAL';
+  const powerScale = Math.floor(Math.log10(Math.max(1000, d.power) / 1000) * 18);
+  let hp = d.stats.maxHp + powerScale * 14;
+  let maxStamina = d.stats.maxStamina;
+  let atk = d.stats.atk + powerScale * 4.5;
+  let def = d.stats.def + powerScale * 1.8;
+  let crit = d.stats.crit;
+
+  // Legendary passive base stat bonuses
+  if (tier === 'LEGENDARY_MYTHIC') {
+    hp *= 1.15;
+    atk *= 1.15;
+    def *= 1.15;
+  } else if (tier === 'LEGENDARY_BERSERKER') {
+    atk *= 1.2;
+    crit += 20;
+  }
+
+  // Sum 5 equipment slots
+  (Object.keys(d.equipment || {}) as DiscipleEquipSlot[]).forEach((slot) => {
+    const it = d.equipment[slot];
+    if (!it) return;
+    const mult = 1 + (it.upgradeLevel || 0) * 0.14;
+    if (it.atk) atk += Math.round(it.atk * mult);
+    if (it.def) def += Math.round(it.def * mult);
+    if (it.hp) hp += Math.round(it.hp * mult);
+    if (it.mp) maxStamina += Math.round(it.mp * 0.15 * mult);
+    if (it.critPct) crit += Math.round(it.critPct * 100);
+    if (it.stats) {
+      if (it.stats.vitalidad) hp += Math.round(it.stats.vitalidad * 10 * mult);
+      if (it.stats.fuerza) atk += Math.round(it.stats.fuerza * 2.2 * mult);
+      if (it.stats.agilidad) {
+        def += Math.round(it.stats.agilidad * 0.8 * mult);
+        crit += Math.round(it.stats.agilidad * 0.35 * mult);
+      }
+      if (it.stats.espiritu) maxStamina += Math.round(it.stats.espiritu * 0.8 * mult);
+    }
+  });
+
+  // Apply Disciple Devil Fruit bonus stats (if eaten a fruit!)
+  let speedMult = 1;
+  const fBonus = d.devilFruit ? DEVIL_FRUITS[d.devilFruit]?.bonusStats : undefined;
+  if (fBonus) {
+    if (fBonus.hpPct) hp *= 1 + fBonus.hpPct;
+    if (fBonus.mpPct) maxStamina *= 1 + fBonus.mpPct * 0.55;
+    if (fBonus.atkPct || fBonus.magAtkPct) atk *= 1 + Math.max(fBonus.atkPct || 0, (fBonus.magAtkPct || 0) * 0.85);
+    if (fBonus.defPct) def *= 1 + fBonus.defPct;
+    if (fBonus.critPct) crit += Math.round(fBonus.critPct * 100);
+    if (fBonus.speedPct) speedMult *= 1 + fBonus.speedPct;
+  }
+
+  if (hakiActive) {
+    atk *= 1.45;
+    speedMult *= 1.3;
+  }
+  if (furiaActive) {
+    atk *= 1.3;
+    speedMult *= 1.3;
+  }
+
+  return {
+    maxHp: Math.max(100, Math.round(hp)),
+    maxStamina: Math.max(100, Math.round(maxStamina)),
+    atk: Math.max(8, Math.round(atk)),
+    def: Math.max(2, Math.round(def)),
+    crit: Math.min(90, Math.max(0, Math.round(crit))),
+    speedMult,
+  };
+}
 
 export const QUESTS: QuestDef[] = [
   // Isla 1: Villa Molino
@@ -1853,28 +2594,46 @@ export function computeDerived(p: PlayerData): DerivedStats {
     if (it.strDefPct) strDefPct += it.strDefPct;
     if (it.critPct) critPct += it.critPct;
   }
-  for (const ally of p.allies) {
-    if (ally.equippedWeapon?.atk) {
-      gearAtk += Math.round(ally.equippedWeapon.atk * 0.25);
-    }
+  // Duo Fusion (Formación Dúo Pirata): +30% Normal / +45% Legendario of Disciple's total stats!
+  let duoHp = 0;
+  let duoAtk = 0;
+  let duoDef = 0;
+  let duoCrit = 0;
+  const duoActive = Boolean(p.disciple?.duoActiveUntil && p.disciple.duoActiveUntil > Date.now());
+  if (duoActive && p.disciple) {
+    const share = DISCIPLE_TIER_META[p.disciple.tier || 'NORMAL'].duoShare;
+    const dd = computeDiscipleDerived(p.disciple, false, false);
+    duoHp = Math.round(dd.maxHp * share);
+    duoAtk = Math.round(dd.atk * share);
+    duoDef = Math.round(dd.def * share);
+    duoCrit = (dd.crit / 100) * share;
   }
   const petCrit = p.activePet ? PETS[p.activePet].critBonus : 0;
-  const opeCrit = p.devilFruit === 'ope' ? 0.2 : 0;
-  const ushiHpMult = p.devilFruit === 'ushi' ? 1.25 : 1;
+  const fBonus = p.devilFruit ? DEVIL_FRUITS[p.devilFruit]?.bonusStats : undefined;
+  const fruitHpMult = 1 + (fBonus?.hpPct || 0);
+  const fruitMpMult = 1 + (fBonus?.mpPct || 0);
+  const fruitAtkMult = 1 + (fBonus?.atkPct || 0);
+  const fruitMagMult = 1 + (fBonus?.magAtkPct || 0);
+  const fruitDefMult = 1 + (fBonus?.defPct || 0);
+  const fruitSpdMult = 1 + (fBonus?.speedPct || 0);
+  const fruitCrit = fBonus?.critPct || 0;
+  const fruitCritDmg = fBonus?.critDmgPct || 0;
+  const fruitEvasion = fBonus?.evasionPct || 0;
+  const fruitRegen = fBonus?.hpRegenFlat || 0;
   const bountyMult = 1 + rank.bonusPct;
   return {
-    maxHp: Math.round((80 + p.level * 18 + s.vitalidad * 14 + gearHp) * ushiHpMult),
-    maxMp: Math.round(50 + p.level * 10 + s.espiritu * 13 + gearMp),
-    physAtk: Math.round((8 + p.level * 2.5 + s.fuerza * 2.6 + gearAtk) * bountyMult * (1 + atkPct)),
-    magAtk: Math.round((8 + p.level * 2.5 + s.espiritu * 2.6 + gearAtk * 0.55) * bountyMult * (1 + magAtkPct)),
-    defense: Math.round((2 + p.level * 1.1 + s.agilidad * 0.9 + gearDef) * (1 + strDefPct)),
-    attackSpeed: Number(((1 + s.agilidad * 0.002) * (1 + speedPct)).toFixed(3)),
-    evasion: Math.min(0.42, 0.02 + s.agilidad * 0.0025),
-    critChance: Math.min(0.85, 0.08 + s.agilidad * 0.0035 + petCrit + opeCrit + critPct),
-    critDmgMult: Number((1.7 + s.fuerza * 0.005).toFixed(3)),
-    hpRegen: Number((0.5 + s.vitalidad * 0.12).toFixed(1)),
+    maxHp: Math.round((80 + p.level * 18 + s.vitalidad * 14 + gearHp + duoHp) * fruitHpMult),
+    maxMp: Math.round((50 + p.level * 10 + s.espiritu * 13 + gearMp) * fruitMpMult),
+    physAtk: Math.round((8 + p.level * 2.5 + s.fuerza * 2.6 + gearAtk + duoAtk) * bountyMult * (1 + atkPct) * fruitAtkMult),
+    magAtk: Math.round((8 + p.level * 2.5 + s.espiritu * 2.6 + gearAtk * 0.55 + duoAtk * 0.65) * bountyMult * (1 + magAtkPct) * fruitMagMult),
+    defense: Math.round((2 + p.level * 1.1 + s.agilidad * 0.9 + gearDef + duoDef) * (1 + strDefPct) * fruitDefMult),
+    attackSpeed: Number(((1 + s.agilidad * 0.002) * (1 + speedPct) * fruitSpdMult).toFixed(3)),
+    evasion: Math.min(0.5, 0.02 + s.agilidad * 0.0025 + fruitEvasion),
+    critChance: Math.min(0.95, 0.08 + s.agilidad * 0.0035 + petCrit + fruitCrit + critPct + duoCrit),
+    critDmgMult: Number((1.7 + s.fuerza * 0.005 + fruitCritDmg).toFixed(3)),
+    hpRegen: Number((0.5 + s.vitalidad * 0.12 + fruitRegen).toFixed(1)),
     skillDmgMult: Number((1 + s.espiritu * 0.03).toFixed(3)),
-    moveSpeed: Math.min(480, Math.round((235 + s.agilidad * 2.2) * (1 + speedPct))),
+    moveSpeed: Math.min(520, Math.round((235 + s.agilidad * 2.2) * (1 + speedPct) * fruitSpdMult)),
   };
 }
 
@@ -1948,7 +2707,7 @@ export function createNewPlayer(
     shipHp: SHIP_TIERS[1].maxHp,
     ownedPets: [],
     activePet: null,
-    allies: [],
+    disciple: null,
     zoneId: 'puerto_molino',
     lastSafeZoneId: 'puerto_molino',
     x: 340,

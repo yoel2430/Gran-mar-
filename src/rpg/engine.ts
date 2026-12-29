@@ -5,20 +5,31 @@ import {
   CLASSES,
   COMBAT_ZONES,
   DEVIL_FRUITS,
+  DISCIPLE_CLASSES,
+  DISCIPLE_RESPAWN_MS,
+  DISCIPLE_SKILLS,
+  DISCIPLE_TIER_META,
   ENEMIES,
   FRUIT_ORDER,
   ITEM_TEMPLATES,
   NPCS,
   RARITY_COLORS,
+  SEA_MUELLE_LEFT_END,
+  SEA_MUELLE_RIGHT_START,
   SEA_Y,
+  SEA_ZONES,
   SHIP_TIERS,
   ZONES,
   ZONE_MAP,
+  chooseDiscipleAutoStat,
   computeDerived,
+  computeDiscipleDerived,
   computePower,
   getSafeZoneFor,
   getSkillMultipliers,
   getSkillProgress,
+  getZoneUnlockStatus,
+  isSeaZoneId,
   makeItem,
   pickRandomDevilFruitTemplate,
   rollBalancedBossGearDrop,
@@ -37,7 +48,7 @@ import {
   drawShipSprite,
   drawWildFruitTree,
 } from './sprites';
-import type { BossSkillKind } from './pixelSprites';
+import { drawDiscipleSprite, drawFusionAura, type BossSkillKind } from './pixelSprites';
 import {
   ActiveSkillVfx,
   SkillVfxKind,
@@ -48,12 +59,17 @@ import {
 } from './skillVfx';
 import {
   DevilFruitId,
+  DiscipleEquipSlot,
+  DiscipleMode,
+  DiscipleStats,
+  DiscipleTier,
   DropHistoryEntry,
   EquipSlot,
   HudState,
   ItemInstance,
   NpcDef,
   PlayerData,
+  RemoteDiscipleState,
   PortalDef,
   RemoteEquipVisual,
   RemotePlayerState,
@@ -88,6 +104,16 @@ interface EnemyInst {
   burnTimer?: number;
   burnTick?: number;
   burnDmg?: number;
+  burnColor?: string;
+  burnLabel?: string;
+  bleedTimer?: number;
+  bleedTick?: number;
+  bleedDmg?: number;
+  vulnTimer?: number;
+  vulnMult?: number;
+  blindTimer?: number;
+  shockTimer?: number;
+  armorBreakTimer?: number;
   defZeroTimer?: number;
   idleTime?: number;
   hitRecoil?: number;
@@ -274,7 +300,16 @@ export interface EngineCallbacks {
     hairColor: string;
     devilFruit: DevilFruitId | null;
     equipment: Partial<Record<EquipSlot, RemoteEquipVisual>>;
+    disciple?: RemoteDiscipleState | null;
+    isFused?: boolean;
+    fusedTier?: DiscipleTier;
   }) => void;
+  onDiscipleGain?: (powerGain: number, potentialGain: number) => void;
+  onDiscipleHpStamina?: (hp: number, stamina: number, forceMode?: DiscipleMode) => void;
+  onDiscipleModeChange?: (mode: DiscipleMode) => void;
+  onDiscipleAutoStat?: (stat: keyof DiscipleStats, cost: number, gain: number, label: string) => void;
+  onDiscipleDied?: (respawnUntil: number) => void;
+  onDiscipleRespawned?: (maxHp: number, maxStamina: number) => void;
   onHitWorldEvent?: (eventId: string, damage: number) => void;
   onClaimWorldEvent?: (eventId: string) => void;
 }
@@ -305,6 +340,10 @@ export class GranLineaEngine {
   private shakeTimer = 0;
   private shakeIntensity = 0;
   private toriRegenTick = 0;
+  private phoenixFormTimer = 0;
+  private phoenixTrailTick = 0;
+  private phoenixAuraTick = 0;
+  private fruitAuraTick = 0;
   private roomEffect: { x: number; y: number; r: number; life: number; maxLife: number } | null = null;
   private meteors: { x: number; y: number; vy: number; r: number; dmg: number; crit: boolean; color: string; skillId?: string }[] = [];
 
@@ -387,8 +426,34 @@ export class GranLineaEngine {
   private texts: FloatText[] = [];
   private drops: DropItem[] = [];
   private afterimages: Afterimage[] = [];
-  private allyPos: { x: number; y: number; atkCd: number; healCd: number; phase: number }[] = [];
   private petPos = { x: 140, y: 460 };
+  // Disciple / Grumete runtime state
+  private discX = 140;
+  private discY = 460;
+  private discFacing: 1 | -1 = 1;
+  private discMoving = false;
+  private discSwingTimer = 0;
+  private discSwingMax = 0.34;
+  private discHurtTimer = 0;
+  private discPhoenixTimer = 0;
+  private discAutoStatCd = 1.2;
+  private discFruitParticleCd = 0;
+  private discAiTimer = 0;
+  private discTargetId: string | null = null;
+  private discLastAttackerId: string | null = null;
+  private discModeCd = 0;
+  private discRegenTimer = 0;
+  private discHakiTimer = 0;
+  private discFuriaTimer = 0;
+  private discFuriaCd = 0;
+  private discSkillCds = [0, 0, 0, 0];
+  private discHungryWarnCd = 0;
+  private discPendingPower = 0;
+  private discPendingPot = 0;
+  private discRewardFlush = 0;
+  private discSyncCd = 0;
+  private secretBossTimer = 720; // 12 min periodic Secret Boss spawn
+  private remoteDisciplePos = new Map<string, { x: number; y: number; atkVfxCd: number; swingPhase: number }>();
   private currentZone: ZoneDef = ZONES[0];
   private portalCooldown = 0;
   private portalWarnCooldown = 0;
@@ -409,6 +474,9 @@ export class GranLineaEngine {
     aggro: false,
     hitFlash: 0,
     atkCount: 0,
+    dir: 1,
+    attackAnim: 'idle' as 'idle' | 'roar' | 'bite' | 'wave',
+    animTimer: 0,
   };
   // Wild Devil Fruit Tree event (spawns every 600s = 10 min)
   private wildFruit = { active: false, fruitId: 'gomu' as DevilFruitId, zoneId: 'isla_inicio' as ZoneId, x: 1100, y: 500, timerSec: 600 };
@@ -419,9 +487,24 @@ export class GranLineaEngine {
   private localEmoteUntil = 0;
   private syncTimer = 0;
   private eventClaimCooldowns = new Map<string, number>();
+  private readonly chestRespawnSec = 18;
+  private chestRespawnTimers = new Map<string, number>();
   private eventHitFlash = new Map<string, number>();
   private eventRuntime = new Map<string, WorldEventRuntime>();
   private settings: GameSettings = DEFAULT_SETTINGS;
+
+  // Physical Ship & Water Mechanics (Sea Zones mar_1..mar_6)
+  private shipX = 320;
+  private shipVx = 0;
+  private shipDir: 1 | -1 = 1;
+  private pilotingShip = false;
+  private onShipDeck = false;
+  private inWater = false;
+  private waterDmgTimer = 0.55;
+
+  private getShipDeckHalfW(): number {
+    return 52 + this.player.shipTier * 11;
+  }
 
   constructor(canvas: HTMLCanvasElement, initialPlayer: PlayerData, cb: EngineCallbacks) {
     this.canvas = canvas;
@@ -437,10 +520,132 @@ export class GranLineaEngine {
 
   public setPlayer(p: PlayerData) {
     this.player = p;
-    while (this.allyPos.length < p.allies.length) {
-      this.allyPos.push({ x: this.px - 50, y: this.py, atkCd: 0.6, healCd: 4, phase: 0 });
+  }
+
+  public setDiscipleMode(mode: DiscipleMode): boolean {
+    if (!this.player.disciple) return false;
+    if (this.discModeCd > 0) {
+      this.showBanner(`Espera ${this.discModeCd.toFixed(1)}s para cambiar la orden del Grumete.`, 1.6);
+      return false;
     }
-    this.allyPos.length = p.allies.length;
+    this.discModeCd = 3.0;
+    this.discTargetId = null;
+    this.cb.onDiscipleModeChange?.(mode);
+    const label =
+      mode === 'FOLLOW'
+        ? 'Seguir'
+        : mode === 'PROTECT'
+          ? 'Proteger'
+          : mode === 'ATTACK'
+            ? 'Atacar'
+            : 'En el Barco';
+    this.addText(`Orden: ${label}`, this.discX, this.discY - 68, '#bae6fd', false);
+    return true;
+  }
+
+  public summonSecretBossNow(fromItem = false): boolean {
+    if (this.currentZone.isSafeZone || this.currentZone.isSeaZone) {
+      this.showBanner('La Brújula de Leyendas solo funciona en una isla de combate.', 3.2);
+      return false;
+    }
+    const existing = this.enemies.find((e) => e.alive && e.defId === 'boss_leyenda_secreta');
+    if (existing) {
+      this.showBanner('¡La Sombra del Rey Antiguo ya está en esta isla!', 3.0);
+      return false;
+    }
+    const bTpl = ENEMIES.boss_leyenda_secreta;
+    const z = this.currentZone;
+    const bx = Math.max(z.startX + 180, Math.min(z.endX - 180, this.px + (this.px > z.endX - 500 ? -280 : 280)));
+    this.enemies.push({
+      id: `secret_boss_${Date.now()}`,
+      defId: bTpl.id,
+      homeX: bx,
+      x: bx,
+      y: z.groundY,
+      vx: 0,
+      facing: bx > this.px ? -1 : 1,
+      hp: bTpl.maxHp,
+      maxHp: bTpl.maxHp,
+      alive: true,
+      respawn: 0,
+      atkCd: 1.4,
+      walkPhase: 0,
+      frozen: 0,
+      hitFlash: 0,
+      specialCd: 2.6,
+      obsCd: 0,
+      poisonTimer: 0,
+      poisonTick: 0,
+      poisonDmg: 0,
+    });
+    this.rareBanner = {
+      title: '¡JEFE SECRETO HA APARECIDO!',
+      subtitle: `${bTpl.name} en ${z.name} · Drop: Contrato Legendario`,
+      color: '#fde047',
+    };
+    this.rareBannerTimer = 6.5;
+    this.triggerShake(0.45, 9);
+    retroAudio.boom();
+    this.spawnRichBurst(bx, z.groundY - 40, '#22c55e', '#fde047', 34, 280);
+    if (fromItem) this.showBanner(`¡Usaste la Brújula de Leyendas! ${bTpl.name} apareció.`, 4.5);
+    return true;
+  }
+
+  public notifyDiscipleRecruited(name: string, tier: DiscipleTier) {
+    const meta = DISCIPLE_TIER_META[tier];
+    retroAudio.levelUp();
+    this.triggerShake(0.35, 7);
+    this.discX = this.px - this.facing * 52;
+    this.discY = this.py;
+    this.discTargetId = null;
+    this.spawnRichBurst(this.discX, this.discY - 28, meta.auraPrimary, meta.auraSecondary, 30, 220);
+    if (tier !== 'NORMAL') {
+      this.rareBanner = {
+        title: `¡GRUMETE LEGENDARIO RECLUTADO!`,
+        subtitle: `${name} · ${meta.title} (+25% EXP)`,
+        color: meta.auraPrimary,
+      };
+      this.rareBannerTimer = 6.5;
+    } else {
+      this.showBanner(`¡${name} se unió como tu Grumete Aprendiz!`, 4.0);
+    }
+  }
+
+  public notifyDiscipleFruitFed(name: string, fruitId: DevilFruitId) {
+    const df = DEVIL_FRUITS[fruitId];
+    retroAudio.haki();
+    this.triggerShake(0.28, 6);
+    if (fruitId === 'tori') this.discPhoenixTimer = 8;
+    this.spawnRichBurst(this.discX, this.discY - 28, df.auraColor, df.swirlColor, 28, 220);
+    this.addText(`¡${df.name}!`, this.discX, this.discY - 78, df.auraColor, true);
+    this.showBanner(`¡${name} comió la ${df.name}! Ganó sus stats, aura y debuff (${df.debuff?.name || 'Especial'}).`, 4.4);
+  }
+
+  public triggerDuoFusionVisual(tier: DiscipleTier) {
+    const meta = DISCIPLE_TIER_META[tier];
+    retroAudio.haki();
+    this.triggerShake(0.38, 8);
+    this.spawnRichBurst(this.px, this.py - 32, meta.auraPrimary, meta.auraSecondary, 36, 260);
+    this.activeVfx.push({
+      id: this.vfxIdSeq++,
+      kind: 'z_ultimate',
+      x: this.px,
+      y: this.py - 30,
+      facing: this.facing,
+      color: meta.auraPrimary,
+      secondaryColor: meta.auraSecondary,
+      radius: 130,
+      life: 0.9,
+      maxLife: 0.9,
+      isAwk: tier !== 'NORMAL',
+      label: tier === 'NORMAL' ? '¡FORMACIÓN DÚO +30%!' : '¡FUSIÓN LEGENDARIA +45%!',
+    });
+    this.showBanner(
+      tier === 'NORMAL'
+        ? '¡Formación Dúo activada! +30% de stats de tu Grumete durante 5 min.'
+        : `¡Fusión Legendaria (${meta.label}) activada! +45% de stats durante 5 min.`,
+      4.5,
+    );
   }
 
   public setModalOpen(open: boolean) {
@@ -472,9 +677,13 @@ export class GranLineaEngine {
   }
 
   public travelToEvent(zoneId: ZoneId, spawnX: number) {
-    if (ZONE_MAP[zoneId]) {
-      this.triggerZoneTransition(zoneId, Math.max(220, spawnX - 180), true);
+    if (!ZONE_MAP[zoneId]) return;
+    const unlock = getZoneUnlockStatus(this.player, zoneId);
+    if (!unlock.unlocked) {
+      this.showBanner(`🔒 ${unlock.message}`, 3.4);
+      return;
     }
+    this.triggerZoneTransition(zoneId, Math.max(220, spawnX - 180), true);
   }
 
   public showBanner(msg: string, sec = 3.2) {
@@ -495,7 +704,8 @@ export class GranLineaEngine {
    * or enemies/boss (if combat zone) belonging to the destination zone.
    */
   public loadZone(zoneId: ZoneId, spawnPoint?: { x: number; y?: number }, silent = false) {
-    const z = ZONE_MAP[zoneId] || ZONES[0];
+    const resolvedId: ZoneId = zoneId === 'mar_abierto' ? 'mar_1' : zoneId;
+    const z = ZONE_MAP[resolvedId] || ZONES[0];
 
     // 1. Destroy & wipe every previous-scene entity array to avoid ghost collisions or FPS drops
     this.enemies = [];
@@ -518,7 +728,6 @@ export class GranLineaEngine {
     if (this.seaKing.zoneId !== z.id) {
       this.seaKing.aggro = false;
     }
-    this.onShip = z.id === 'mar_abierto';
     this.knockUpActive = false;
     this.sandstormActive = false;
 
@@ -535,29 +744,52 @@ export class GranLineaEngine {
     this.vy = 0;
     this.grounded = this.py >= z.groundY - 2;
     this.jumpsLeft = 2;
-    this.petPos = { x: this.px - 42, y: this.py - 20 };
-    this.allyPos = this.player.allies.map((_, i) => ({
-      x: this.px - 50 - i * 36,
-      y: this.py,
-      atkCd: 0.6,
-      healCd: 4,
-      phase: 0,
-    }));
+    this.inWater = false;
+    this.waterDmgTimer = 0.55;
 
-    // 3. Strict separation: Safe Zone = NPCs only | Combat Zone = Enemies only
+    if (z.isSeaZone) {
+      const fromRight = this.px > z.endX / 2;
+      const deckHW = this.getShipDeckHalfW();
+      this.shipDir = fromRight ? -1 : 1;
+      this.shipX = fromRight ? SEA_MUELLE_RIGHT_START - deckHW - 12 : SEA_MUELLE_LEFT_END + deckHW + 12;
+      this.shipVx = 0;
+      this.pilotingShip = true;
+      this.onShip = true;
+      this.onShipDeck = true;
+      this.px = this.shipX - this.shipDir * 12;
+      this.py = SEA_Y - 14;
+      this.grounded = true;
+    } else {
+      this.pilotingShip = false;
+      this.onShip = false;
+      this.onShipDeck = false;
+      this.shipVx = 0;
+    }
+
+    this.petPos = { x: this.px - 42, y: this.py - 20 };
+    // Reposition Disciple next to Captain & clear orphan targetId on zone change
+    this.discX = this.px - this.facing * 52;
+    this.discY = this.py;
+    this.discTargetId = null;
+    this.discLastAttackerId = null;
+    this.discMoving = false;
+    this.remoteDisciplePos.clear();
+
+    // 3. Strict separation: Safe Zone = NPCs only | Sea Zone = Ships/Sea King | Combat Zone = Enemies only
     if (z.isSafeZone) {
       this.npcs = NPCS.filter((n) => n.zoneId === z.id);
       this.enemies = [];
       this.player.lastSafeZoneId = z.id;
       this.armaduraActive = false;
       this.observacionCharges = 0;
-    } else if (z.id === 'mar_abierto') {
+    } else if (z.isSeaZone) {
       this.npcs = [];
       this.enemies = [];
+      const seaIdx = Math.max(1, Number(z.id.replace('mar_', '')) || 1);
+      const baseHp = 260 + seaIdx * 160;
       this.boats = [
-        { id: 'boat_1', x: 960, hp: 360, maxHp: 360, dir: 1, minX: 620, maxX: 1320, atkCd: 2.2, respawn: 0 },
-        { id: 'boat_2', x: 1880, hp: 460, maxHp: 460, dir: -1, minX: 1480, maxX: 2260, atkCd: 2.5, respawn: 0 },
-        { id: 'boat_3', x: 2680, hp: 560, maxHp: 560, dir: 1, minX: 2380, maxX: 3060, atkCd: 2.0, respawn: 0 },
+        { id: `${z.id}_b1`, x: 780, hp: baseHp, maxHp: baseHp, dir: 1, minX: 480, maxX: 1120, atkCd: 2.3, respawn: 0 },
+        { id: `${z.id}_b2`, x: 1580, hp: Math.round(baseHp * 1.25), maxHp: Math.round(baseHp * 1.25), dir: -1, minX: 1220, maxX: 1920, atkCd: 2.5, respawn: 0 },
       ];
     } else {
       this.npcs = [];
@@ -635,6 +867,11 @@ export class GranLineaEngine {
   }
 
   public teleportToZone(zoneId: ZoneId) {
+    const unlock = getZoneUnlockStatus(this.player, zoneId);
+    if (!unlock.unlocked) {
+      this.showBanner(`🔒 ${unlock.message}`, 3.4);
+      return;
+    }
     this.triggerZoneTransition(zoneId, undefined, true);
   }
 
@@ -651,10 +888,14 @@ export class GranLineaEngine {
   }
 
   public spawnSeaKingNow() {
-    // Sea Kings / Bestias Marinas spawn ONLY in Open Sea (mar_abierto), NEVER on land islands!
-    const center = 1650;
+    // Sea Kings spawn ONLY in progressive sea zones (mar_1..mar_6), preferring unlocked seas!
+    const unlockedSeas = SEA_ZONES.filter((sz) => getZoneUnlockStatus(this.player, sz.id).unlocked);
+    const targetSea = this.currentZone.isSeaZone
+      ? this.currentZone
+      : unlockedSeas[unlockedSeas.length - 1] || SEA_ZONES[0];
+    const center = Math.round(targetSea.endX * 0.5);
     this.seaKing.active = true;
-    this.seaKing.zoneId = 'mar_abierto';
+    this.seaKing.zoneId = targetSea.id;
     this.seaKing.hp = this.seaKing.maxHp;
     this.seaKing.homeX = center;
     this.seaKing.x = center;
@@ -663,8 +904,11 @@ export class GranLineaEngine {
     this.seaKing.atkCd = 1.6;
     this.seaKing.atkCount = 0;
     this.seaKing.hitFlash = 0;
+    this.seaKing.dir = 1;
+    this.seaKing.attackAnim = 'idle';
+    this.seaKing.animTimer = 0;
     this.showBanner(
-      '¡ALERTA MUNDIAL! Un Rey Marino colosal apareció en Mar Abierto (entre las islas). ¡Pacífico hasta que lo ataques!',
+      `¡ALERTA MUNDIAL! Un Rey Marino apareció en ${targetSea.name}. ¡Pacífico hasta que lo ataques!`,
       5.5
     );
     retroAudio.boom();
@@ -690,13 +934,54 @@ export class GranLineaEngine {
 
   public toggleShip() {
     if (this.castState) return;
-    if (this.currentZone.id === 'mar_abierto') {
-      this.cb.onOpenModal('mapa');
-      this.showBanner('Acércate a los portales de cada isla o abre el Mapa (M) para desembarcar.', 3.0);
+
+    // Inside a sea channel: toggle between driving the ship and fighting freely on top of the deck!
+    if (this.currentZone.isSeaZone) {
+      if (this.pilotingShip) {
+        this.pilotingShip = false;
+        this.onShipDeck = true;
+        this.inWater = false;
+        this.px = this.shipX - this.shipDir * 12;
+        this.py = SEA_Y - 14;
+        this.vy = 0;
+        this.grounded = true;
+        this.jumpsLeft = 2;
+        this.showBanner('Soltaste el timón: ahora puedes moverte y combatir sobre el barco. [E] Manejar', 3.0);
+        return;
+      }
+      const deckHW = this.getShipDeckHalfW();
+      if (Math.abs(this.px - this.shipX) <= deckHW + 58) {
+        this.pilotingShip = true;
+        this.onShip = true;
+        this.onShipDeck = true;
+        this.inWater = false;
+        this.px = this.shipX - this.shipDir * 12;
+        this.py = SEA_Y - 14;
+        this.vx = this.shipVx;
+        this.vy = 0;
+        this.grounded = true;
+        this.showBanner('Tomaste el timón del barco. [A/D] Navegar · [Space] Cañones · [E] Soltar timón', 3.0);
+      } else {
+        this.showBanner('¡Acércate al barco para subir y manejarlo [E]!', 2.4);
+      }
       return;
     }
-    this.triggerZoneTransition('mar_abierto', 260, true);
-    this.showBanner('Zarpando hacia Mar Abierto... ¡Cuidado con las Bestias Marinas!', 3.2);
+
+    // On land islands: you can ONLY sail from a Muelle connecting to the next/previous sea zone!
+    const seaPortal = this.currentZone.portals.find(
+      (p) => isSeaZoneId(p.targetZoneId) && Math.abs(this.px - p.x) < 175
+    );
+    if (seaPortal) {
+      if (this.player.level < seaPortal.minLevel) {
+        this.showBanner(`Nivel insuficiente para zarpar (Requiere Nv.${seaPortal.minLevel}).`, 2.6);
+        return;
+      }
+      this.triggerZoneTransition(seaPortal.targetZoneId, seaPortal.targetSpawnX, true);
+      this.showBanner(`Zarpando hacia ${seaPortal.label}... ¡No caigas al agua!`, 3.2);
+      return;
+    }
+
+    this.showBanner('Solo puedes sacar el barco en el Muelle al final de la isla.', 2.8);
   }
 
   public activateArmadura() {
@@ -893,9 +1178,12 @@ export class GranLineaEngine {
       }
     } else if (fid === 'tori') {
       const heal = Math.round(d.maxHp * 0.45);
+      this.phoenixFormTimer = Math.max(this.phoenixFormTimer, 14);
       this.cb.onHpMpWillFury({ hp: Math.min(d.maxHp, this.player.hp + heal), mp: this.player.mp, will: this.player.will, fury: this.player.fury });
       this.addText(`+${heal} Fénix`, this.px, this.py - 68, '#22d3ee', true);
-      this.hitArea(this.px, this.py - 28, 280, Math.round(d.magAtk * 4.2), true, '#22d3ee', false, false);
+      this.spawnRichBurst(this.px, this.py - 32, '#22d3ee', '#fde047', 42, 320);
+      this.showBanner('¡Renacimiento: Forma Fénix Mítica (14s)!', 3.2);
+      this.hitArea(this.px, this.py - 28, 280, Math.round(d.magAtk * 4.2), true, '#22d3ee', false, false, 'df_tori_l');
     }
   }
 
@@ -1071,11 +1359,20 @@ export class GranLineaEngine {
       const heal = Math.round(d.maxHp * healPct);
       hp = Math.min(d.maxHp, hp + heal);
       this.addText(`+${heal} HP`, this.px, this.py - 60, '#4ade80', false);
-      if (isAwk && fid === 'tori' && this.player.allies.length > 0) {
-        this.allyPos.forEach((ap) => this.addText(`+${Math.round(heal * 0.6)} Fénix`, ap.x, ap.y - 54, '#22d3ee', false));
+      if (isAwk && fid === 'tori' && this.player.disciple && this.player.disciple.mode !== 'HIDE') {
+        this.addText(`+${Math.round(heal * 0.6)} Fénix`, this.discX, this.discY - 54, '#22d3ee', false);
       }
       this.cb.onHpMpWillFury({ hp, mp: this.player.mp, will: this.player.will, fury: this.player.fury });
       retroAudio.heal();
+    }
+    if (skill.id === 'df_tori_l') {
+      this.phoenixFormTimer = Math.max(this.phoenixFormTimer, 10);
+      this.spawnRichBurst(this.px, this.py - 30, '#22d3ee', '#fde047', 34, 290);
+      this.showBanner('¡Transformación: Fénix Azul (10s · Vuelo libre)!', 2.8);
+    } else if (skill.id === 'df_tori_k') {
+      const nextDur = this.phoenixFormTimer > 0 ? Math.min(14, this.phoenixFormTimer + 4) : 6;
+      this.phoenixFormTimer = nextDur;
+      this.spawnRichBurst(this.px, this.py - 28, '#38bdf8', '#fde047', 22, 230);
     }
 
     const skColor = castMeta.color;
@@ -1234,14 +1531,14 @@ export class GranLineaEngine {
   }
 
   public fireCannon() {
-    if (!this.onShip || this.atkCd > 0) return;
+    if (!this.currentZone.isSeaZone || !this.pilotingShip || this.inWater || this.atkCd > 0) return;
     this.atkCd = 0.48;
     retroAudio.boom();
     const d = computeDerived(this.player);
     this.projectiles.push({
-      x: this.px + this.facing * 58,
+      x: this.shipX + this.shipDir * 60,
       y: SEA_Y - 16,
-      vx: this.facing * 520,
+      vx: this.shipDir * 540,
       vy: -60,
       r: 11,
       color: '#1f2937',
@@ -1252,18 +1549,30 @@ export class GranLineaEngine {
       isCannon: true,
       life: 1.5,
     });
-    this.spawnBurst(this.px + this.facing * 62, SEA_Y - 16, '#fb923c', 10, 140);
+    this.spawnBurst(this.shipX + this.shipDir * 64, SEA_Y - 16, '#fb923c', 10, 140);
   }
 
   private doJump() {
-    if (this.onShip || this.modalOpen || this.castState) return;
+    if (this.pilotingShip || this.modalOpen || this.castState) return;
+    const isFruitUser = Boolean(this.player.devilFruit);
+    if (this.inWater) {
+      // Allow scrambling jump out of water back onto ship deck or Muelle (weaker for Fruit users!)
+      this.vy = isFruitUser ? -415 : -495;
+      this.grounded = false;
+      this.jumpsLeft = 1;
+      this.inWater = false;
+      retroAudio.jump();
+      this.spawnBurst(this.px, SEA_Y + 4, '#bae6fd', 10, 130);
+      return;
+    }
     const canToriFly = this.player.devilFruit === 'tori';
+    const inPhoenix = canToriFly && this.phoenixFormTimer > 0;
     if (this.jumpsLeft > 0 || canToriFly) {
-      this.vy = canToriFly && this.jumpsLeft <= 0 ? -360 : -520;
+      this.vy = inPhoenix ? -440 : canToriFly && this.jumpsLeft <= 0 ? -360 : -520;
       this.grounded = false;
       if (!canToriFly || this.jumpsLeft > 0) this.jumpsLeft = Math.max(0, this.jumpsLeft - 1);
       retroAudio.jump();
-      this.spawnBurst(this.px, this.py, canToriFly ? '#22d3ee' : '#e2e8f0', 6, 80);
+      this.spawnBurst(this.px, this.py, inPhoenix ? '#fde047' : canToriFly ? '#22d3ee' : '#e2e8f0', inPhoenix ? 10 : 6, inPhoenix ? 120 : 80);
     }
   }
 
@@ -1350,7 +1659,7 @@ export class GranLineaEngine {
 
   private onMouseDown = (e: MouseEvent) => {
     if (e.button === 0 && !this.modalOpen) {
-      if (this.onShip) this.fireCannon();
+      if (this.pilotingShip) this.fireCannon();
       else this.basicAttack();
     }
   };
@@ -1383,7 +1692,7 @@ export class GranLineaEngine {
     else if (k === kb.attack) this.basicAttack();
     else if (k === ' ') {
       e.preventDefault();
-      if (this.onShip) this.fireCannon();
+      if (this.pilotingShip) this.fireCannon();
       else this.doJump();
     } else if (k === kb.interact) {
       const npc = this.getNearNpc();
@@ -1427,14 +1736,22 @@ export class GranLineaEngine {
     this.raf = requestAnimationFrame(this.loop);
   };
 
-  private isInSea(_x: number): boolean {
-    return false;
+  private isInSea(x: number): boolean {
+    if (!this.currentZone.isSeaZone) return false;
+    if (x <= SEA_MUELLE_LEFT_END || x >= SEA_MUELLE_RIGHT_START) return false;
+    if (Math.abs(x - this.shipX) <= this.getShipDeckHalfW()) return false;
+    return true;
   }
 
   private getNearDock(): ZoneId | null {
-    return this.currentZone.isSafeZone && Math.abs(this.px - this.currentZone.dockX) < 110
-      ? this.currentZone.id
-      : null;
+    const seaPortal = this.currentZone.portals.find(
+      (p) => isSeaZoneId(p.targetZoneId) && Math.abs(this.px - p.x) < 165
+    );
+    if (seaPortal) return seaPortal.targetZoneId;
+    if (this.currentZone.isSeaZone && Math.abs(this.px - this.shipX) < this.getShipDeckHalfW() + 45) {
+      return this.currentZone.id;
+    }
+    return null;
   }
 
   private getNearNpc(): NpcDef | null {
@@ -1582,6 +1899,15 @@ export class GranLineaEngine {
       if (this.seaKing.timerSec <= 0) this.spawnSeaKingNow();
     }
 
+    // Periodic Secret Boss spawn (if player is in a combat island)
+    if (!curZone.isSafeZone && !curZone.isSeaZone) {
+      this.secretBossTimer -= dt;
+      if (this.secretBossTimer <= 0) {
+        this.secretBossTimer = 900; // every 15 min
+        this.summonSecretBossNow(false);
+      }
+    }
+
     // Wild Devil Fruit Tree 10-minute timer & proximity pickup (only in matching combat zone)
     if (!this.wildFruit.active) {
       this.wildFruit.timerSec -= dt;
@@ -1620,97 +1946,295 @@ export class GranLineaEngine {
     }
     if (move !== 0) this.facing = move > 0 ? 1 : -1;
 
-    this.onShip = this.currentZone.id === 'mar_abierto';
-    this.knockUpActive = false;
-    const inWater = false;
-    const shipSpd = 240 + this.player.shipTier * 48;
-    const spd = this.onShip
-      ? shipSpd
-      : d.moveSpeed * (this.awakenedTime > 0 || this.zActiveTimer > 0 ? 1.38 : 1);
-    if (this.castState || this.transitioning) {
-      this.vx = this.castState?.released && this.castState.dashX ? this.vx * Math.pow(0.25, dt) : 0;
-    } else {
-      this.vx = move * spd + (Math.abs(this.vx) > spd ? this.vx * 0.72 : 0);
-    }
     const z = this.currentZone;
-    this.px = Math.max(z.startX + 42, Math.min(z.endX - 42, this.px + this.vx * dt));
-    if (move !== 0) {
-      this.walkPhase += dt * 12;
-      this.dustTick -= dt;
-      if (this.grounded && this.dustTick <= 0) {
-        this.dustTick = 0.14;
-        this.particles.push({
-          x: this.px - this.facing * 8,
-          y: this.py - 2,
-          vx: -this.facing * (25 + Math.random() * 25),
-          vy: -20 - Math.random() * 20,
-          size: 4 + Math.random() * 3,
-          color: this.zActiveFruit === 'gomu' ? '#ffffff' : this.iceAgeTimer > 0 ? '#bae6fd' : 'rgba(255,255,255,0.55)',
-          life: 0.35,
-          maxLife: 0.35,
-        });
-      }
-    }
+    const isSea = Boolean(z.isSeaZone);
+    this.knockUpActive = false;
 
-    const prevY = this.py;
-    const wasGrounded = this.grounded;
-    const holdingJump = !this.castState && !this.transitioning && (this.keys.has(' ') || this.keys.has('w') || this.keys.has('arrowup') || this.touch.jump);
-    const canFloat = this.player.devilFruit === 'tori' || this.zActiveFruit === 'gomu';
-    const gravity = this.castState && !this.castState.released ? 180 : canFloat && holdingJump ? (this.zActiveFruit === 'gomu' ? -300 : 220) : 1260;
-    this.vy += gravity * dt;
-    this.py += this.vy * dt;
-    if (canFloat && this.py < 80) {
-      this.py = 80;
-      if (this.vy < 0) this.vy = 0;
-    }
-    this.grounded = false;
+    if (isSea) {
+      const deckHW = this.getShipDeckHalfW();
+      const maxShipSpd = 230 + this.player.shipTier * 48;
+      const accel = 460 + this.player.shipTier * 60;
 
-    for (const pl of z.platforms) {
-      if (this.px >= pl.x - 10 && this.px <= pl.x + pl.w + 10) {
-        if (prevY <= pl.y + 8 && this.py >= pl.y && this.vy >= 0) {
-          this.py = pl.y;
-          if (this.zActiveFruit === 'gomu' && this.vy > 220) {
-            this.vy = -440;
-            this.spawnBurst(this.px, this.py, '#ffffff', 8, 120);
-          } else {
-            if (!wasGrounded && this.vy > 200) {
-              this.squashX = 1.24;
-              this.squashY = 0.78;
-            }
-            this.vy = 0;
-            this.grounded = true;
-            this.jumpsLeft = 2;
+      // 1. Physical ship momentum, acceleration, water drag & Muelle bumpers!
+      if (this.pilotingShip && !this.modalOpen && !this.castState && !this.transitioning) {
+        if (move !== 0) {
+          this.shipDir = move > 0 ? 1 : -1;
+          this.shipVx += move * accel * dt;
+          if (Math.abs(this.shipVx) > maxShipSpd) {
+            this.shipVx = Math.sign(this.shipVx) * maxShipSpd;
           }
+        } else {
+          this.shipVx *= Math.pow(0.28, dt);
+          if (Math.abs(this.shipVx) < 4) this.shipVx = 0;
+        }
+      } else {
+        // Ship coasts smoothly on its own inertia when you release the helm!
+        this.shipVx *= Math.pow(0.38, dt);
+        if (Math.abs(this.shipVx) < 3) this.shipVx = 0;
+      }
+
+      const prevShipX = this.shipX;
+      this.shipX += this.shipVx * dt;
+      const minShipX = SEA_MUELLE_LEFT_END + deckHW - 12;
+      const maxShipX = SEA_MUELLE_RIGHT_START - deckHW + 12;
+      if (this.shipX < minShipX) {
+        this.shipX = minShipX;
+        this.shipVx = 0;
+      } else if (this.shipX > maxShipX) {
+        this.shipX = maxShipX;
+        this.shipVx = 0;
+      }
+      const shipDeltaX = this.shipX - prevShipX;
+
+      // Rich foam wake & bow spray particles when ship glides through waves
+      if (Math.abs(this.shipVx) > 28) {
+        if (Math.random() < 0.45) {
+          this.particles.push({
+            x: this.shipX - Math.sign(this.shipVx) * (deckHW - 6),
+            y: SEA_Y + 6 + Math.random() * 6,
+            vx: -this.shipVx * 0.25 + (Math.random() - 0.5) * 28,
+            vy: -16 - Math.random() * 20,
+            size: 4 + Math.random() * 4.5,
+            color: 'rgba(224,242,254,0.85)',
+            life: 0.48,
+            maxLife: 0.48,
+            shape: 'circle',
+          });
+        }
+        // Bow splash mist kicking up at prow
+        if (Math.abs(this.shipVx) > 110 && Math.random() < 0.42) {
+          this.particles.push({
+            x: this.shipX + Math.sign(this.shipVx) * (deckHW + 10),
+            y: SEA_Y + 2,
+            vx: -this.shipVx * 0.14 + (Math.random() - 0.5) * 32,
+            vy: -42 - Math.random() * 44,
+            size: 3 + Math.random() * 3.5,
+            color: 'rgba(240,249,255,0.9)',
+            life: 0.36,
+            maxLife: 0.36,
+            shape: 'circle',
+            gravity: 220,
+          });
         }
       }
-    }
-    if (this.py >= z.groundY) {
-      this.py = z.groundY;
-      if (this.zActiveFruit === 'gomu' && this.vy > 240) {
-        this.vy = -480;
-        this.spawnBurst(this.px, this.py, '#ffffff', 10, 140);
-        this.squashX = 1.3;
-        this.squashY = 0.72;
-      } else {
-        if (!wasGrounded && this.vy > 200) {
-          this.squashX = 1.24;
-          this.squashY = 0.78;
-        }
+
+      // 2. Player physics: piloting helm | walking freely on moving ship deck | standing on Muelle | fallen in water!
+      if (this.pilotingShip) {
+        this.onShip = true;
+        this.onShipDeck = true;
+        this.inWater = false;
+        this.facing = this.shipDir;
+        this.px = this.shipX - this.shipDir * 12;
+        this.py = SEA_Y - 14;
+        this.vx = this.shipVx;
         this.vy = 0;
         this.grounded = true;
         this.jumpsLeft = 2;
+        this.waterDmgTimer = 0.55;
+      } else {
+        const isFruitUser = Boolean(this.player.devilFruit);
+        const swimFactor = this.inWater ? (isFruitUser ? 0.38 : 0.64) : 1;
+        const spd =
+          d.moveSpeed *
+          swimFactor *
+          (this.awakenedTime > 0 || this.zActiveTimer > 0 ? 1.38 : 1);
+        if (this.castState || this.transitioning) {
+          this.vx = this.castState?.released && this.castState.dashX ? this.vx * Math.pow(0.25, dt) : 0;
+        } else {
+          this.vx = move * spd + (Math.abs(this.vx) > spd ? this.vx * 0.72 : 0);
+        }
+
+        // Carry player smoothly with the ship deck when standing on it!
+        if (this.onShipDeck && this.grounded) {
+          this.px += shipDeltaX;
+        }
+        this.px = Math.max(z.startX + 42, Math.min(z.endX - 42, this.px + this.vx * dt));
+        if (move !== 0 && !this.inWater) {
+          this.walkPhase += dt * 12;
+        }
+
+        const prevY = this.py;
+        const onLeftMuelle = this.px <= SEA_MUELLE_LEFT_END;
+        const onRightMuelle = this.px >= SEA_MUELLE_RIGHT_START;
+        const overDeck = Math.abs(this.px - this.shipX) <= deckHW;
+        const deckSurfaceY = SEA_Y - 14;
+
+        const holdingJump = !this.castState && !this.transitioning && (this.keys.has(' ') || this.keys.has('w') || this.keys.has('arrowup') || this.touch.jump);
+        const canFloat = this.player.devilFruit === 'tori' || this.zActiveFruit === 'gomu';
+        const inPhoenix = this.player.devilFruit === 'tori' && this.phoenixFormTimer > 0;
+        const gravity = this.inWater ? 420 : this.castState && !this.castState.released ? 180 : inPhoenix && holdingJump ? -360 : inPhoenix ? 180 : canFloat && holdingJump ? 220 : 1260;
+        this.vy += gravity * dt;
+        this.py += this.vy * dt;
+
+        this.grounded = false;
+        this.onShipDeck = false;
+        this.onShip = false;
+
+        if ((onLeftMuelle || onRightMuelle || overDeck) && prevY <= deckSurfaceY + 12 && this.py >= deckSurfaceY && this.vy >= 0) {
+          this.py = deckSurfaceY;
+          this.vy = 0;
+          this.grounded = true;
+          this.jumpsLeft = 2;
+          this.inWater = false;
+          this.waterDmgTimer = 0.55;
+          if (overDeck && !onLeftMuelle && !onRightMuelle) {
+            this.onShipDeck = true;
+            this.onShip = true;
+          }
+        } else if (this.py >= SEA_Y + 4 && !onLeftMuelle && !onRightMuelle && !overDeck) {
+          if (this.iceAgeTimer > 0) {
+            // Aokiji Ice Age lets you stand on frozen ocean!
+            this.py = SEA_Y - 4;
+            this.vy = 0;
+            this.grounded = true;
+            this.jumpsLeft = 2;
+            this.inWater = false;
+          } else {
+            // Player FELL INTO THE WATER!
+            const wasInWater = this.inWater;
+            this.inWater = true;
+            this.py = SEA_Y + 18 + Math.sin(this.time * 4.5) * 4;
+            this.vy = 0;
+            if (!wasInWater) {
+              this.spawnBurst(this.px, SEA_Y + 2, '#bae6fd', 18, 175);
+              retroAudio.boom();
+              this.addText(
+                isFruitUser ? '¡Al agua! (x4 Daño)' : '¡Al agua!',
+                this.px,
+                SEA_Y - 44,
+                isFruitUser ? '#c084fc' : '#38bdf8',
+                true
+              );
+            }
+            // Water splash bubbles while struggling in sea
+            if (Math.random() < 0.25) {
+              this.particles.push({
+                x: this.px + (Math.random() - 0.5) * 24,
+                y: SEA_Y + 4,
+                vx: (Math.random() - 0.5) * 40,
+                vy: -35 - Math.random() * 25,
+                size: 3 + Math.random() * 4,
+                color: isFruitUser ? '#a855f7' : '#bae6fd',
+                life: 0.45,
+                maxLife: 0.45,
+              });
+            }
+            // Continuous water damage — 4x higher for Devil Fruit users!
+            this.waterDmgTimer -= dt;
+            if (this.waterDmgTimer <= 0) {
+              this.waterDmgTimer = 0.55;
+              const baseTick = Math.max(5, Math.round(d.maxHp * 0.03));
+              const dmg = isFruitUser ? baseTick * 4 : baseTick;
+              this.applyWaterDamage(dmg, isFruitUser);
+            }
+          }
+        } else {
+          this.inWater = false;
+        }
+      }
+    } else {
+      // Standard land island physics
+      this.onShip = false;
+      this.pilotingShip = false;
+      this.onShipDeck = false;
+      this.inWater = false;
+      this.waterDmgTimer = 0.55;
+      const inPhoenix = this.player.devilFruit === 'tori' && this.phoenixFormTimer > 0;
+      const spd = d.moveSpeed * (this.awakenedTime > 0 || this.zActiveTimer > 0 ? 1.38 : 1) * (inPhoenix ? 1.28 : 1);
+      if (this.castState || this.transitioning) {
+        this.vx = this.castState?.released && this.castState.dashX ? this.vx * Math.pow(0.25, dt) : 0;
+      } else {
+        this.vx = move * spd + (Math.abs(this.vx) > spd ? this.vx * 0.72 : 0);
+      }
+      this.px = Math.max(z.startX + 42, Math.min(z.endX - 42, this.px + this.vx * dt));
+      if (move !== 0) {
+        this.walkPhase += dt * 12;
+        this.dustTick -= dt;
+        if (this.grounded && this.dustTick <= 0) {
+          this.dustTick = 0.14;
+          this.particles.push({
+            x: this.px - this.facing * 8,
+            y: this.py - 2,
+            vx: -this.facing * (25 + Math.random() * 25),
+            vy: -20 - Math.random() * 20,
+            size: 4 + Math.random() * 3,
+            color: inPhoenix ? '#22d3ee' : this.zActiveFruit === 'gomu' ? '#ffffff' : this.iceAgeTimer > 0 ? '#bae6fd' : 'rgba(255,255,255,0.55)',
+            life: 0.35,
+            maxLife: 0.35,
+          });
+        }
+      }
+
+      const prevY = this.py;
+      const wasGrounded = this.grounded;
+      const holdingJump = !this.castState && !this.transitioning && (this.keys.has(' ') || this.keys.has('w') || this.keys.has('arrowup') || this.touch.jump);
+      const canFloat = this.player.devilFruit === 'tori' || this.zActiveFruit === 'gomu';
+      const gravity = this.castState && !this.castState.released
+        ? 180
+        : inPhoenix && holdingJump
+          ? -380
+          : inPhoenix
+            ? 190
+            : canFloat && holdingJump
+              ? (this.zActiveFruit === 'gomu' ? -300 : 220)
+              : 1260;
+      this.vy += gravity * dt;
+      if (inPhoenix) this.vy = Math.max(-320, Math.min(260, this.vy));
+      this.py += this.vy * dt;
+      if (canFloat && this.py < 80) {
+        this.py = 80;
+        if (this.vy < 0) this.vy = 0;
+      }
+      this.grounded = false;
+
+      for (const pl of z.platforms) {
+        if (this.px >= pl.x - 10 && this.px <= pl.x + pl.w + 10) {
+          if (prevY <= pl.y + 8 && this.py >= pl.y && this.vy >= 0) {
+            this.py = pl.y;
+            if (this.zActiveFruit === 'gomu' && this.vy > 220) {
+              this.vy = -440;
+              this.spawnBurst(this.px, this.py, '#ffffff', 8, 120);
+            } else {
+              if (!wasGrounded && this.vy > 200) {
+                this.squashX = 1.24;
+                this.squashY = 0.78;
+              }
+              this.vy = 0;
+              this.grounded = true;
+              this.jumpsLeft = 2;
+            }
+          }
+        }
+      }
+      if (this.py >= z.groundY) {
+        this.py = z.groundY;
+        if (this.zActiveFruit === 'gomu' && this.vy > 240) {
+          this.vy = -480;
+          this.spawnBurst(this.px, this.py, '#ffffff', 10, 140);
+          this.squashX = 1.3;
+          this.squashY = 0.72;
+        } else {
+          if (!wasGrounded && this.vy > 200) {
+            this.squashX = 1.24;
+            this.squashY = 0.78;
+          }
+          this.vy = 0;
+          this.grounded = true;
+          this.jumpsLeft = 2;
+        }
       }
     }
 
-    // Check zone portals at map edges (with level gate & anti-loop cooldown)
+    // Check zone portals at map edges (quest-completion gate — level never blocks crossing!)
     if (!this.transitioning && !this.modalOpen && this.portalCooldown <= 0) {
       for (const p of z.portals) {
         if (Math.abs(this.px - p.x) < p.radius && Math.abs(this.py - p.y) < 90) {
-          if (this.player.level < p.minLevel) {
+          const unlock = getZoneUnlockStatus(this.player, p.targetZoneId);
+          if (!unlock.unlocked) {
             if (this.portalWarnCooldown <= 0) {
-              this.portalWarnCooldown = 1.5;
-              this.addText('Nivel insuficiente', this.px, this.py - 68, '#f87171', true);
-              this.showBanner(`Nivel insuficiente para ${p.label} (Requiere Nv.${p.minLevel}).`, 2.6);
+              this.portalWarnCooldown = 1.8;
+              this.addText(`🔒 ${unlock.claimed}/${unlock.total} misiones`, this.px, this.py - 68, '#fbbf24', true);
+              this.showBanner(`🔒 ${p.label}: ${unlock.message}`, 3.2);
             }
           } else {
             this.triggerZoneTransition(p.targetZoneId, p.targetSpawnX, false);
@@ -1720,16 +2244,37 @@ export class GranLineaEngine {
       }
     }
 
-    // Check collectible chests on ground (combat zones only)
+    // Tick chest respawn cooldowns so players never get stuck on chest quests
+    if (this.chestRespawnTimers.size > 0) {
+      for (const [cid, rem] of this.chestRespawnTimers) {
+        const nextRem = rem - dt;
+        if (nextRem <= 0) {
+          this.chestRespawnTimers.delete(cid);
+          const prefix = `${z.id}_chest_`;
+          if (cid.startsWith(prefix)) {
+            const idx = Number(cid.slice(prefix.length));
+            const rx = z.chestXs[idx];
+            if (typeof rx === 'number') {
+              this.spawnRichBurst(rx, z.groundY - 18, '#fde047', '#fef9c3', 10, 110);
+            }
+          }
+        } else {
+          this.chestRespawnTimers.set(cid, nextRem);
+        }
+      }
+    }
+
+    // Check collectible chests on ground (combat zones only; quest collection + berries only)
     if (!z.isSafeZone) {
       z.chestXs.forEach((cx, i) => {
         const cid = `${z.id}_chest_${i}`;
-        if (this.player.chestsOpened.includes(cid)) return;
+        if ((this.chestRespawnTimers.get(cid) || 0) > 0) return;
         if (Math.abs(this.px - cx) < 48 && Math.abs(this.py - z.groundY) < 60) {
+          this.chestRespawnTimers.set(cid, this.chestRespawnSec);
           retroAudio.coin();
           this.spawnRichBurst(cx, z.groundY - 18, '#fbbf24', '#fef08a', 16, 170);
-          this.addText('+220 B · ¡Cofre encontrado!', cx, z.groundY - 52, '#fbbf24', true);
-          this.cb.onGainReward({ berries: 220, rubies: 2, chestId: cid, itemTemplateId: Math.random() < 0.4 ? 'piedra_mejora' : 'pocion_hp' });
+          this.addText('+220 B · ¡Cofre!', cx, z.groundY - 52, '#fbbf24', true);
+          this.cb.onGainReward({ berries: 220, chestId: cid });
         }
       });
       // Check Excursion event chests in current combat zone
@@ -1745,7 +2290,7 @@ export class GranLineaEngine {
       }
     }
 
-    if (inWater) {
+    if (this.inWater) {
       this.waterTick += dt;
     } else {
       this.waterTick = 0;
@@ -1767,13 +2312,82 @@ export class GranLineaEngine {
         this.cb.onHpMpWillFury({ hp: Math.min(d.maxHp, this.player.hp + regen), mp: this.player.mp, will: this.player.will, fury: this.player.fury });
       }
     }
+    if (this.phoenixFormTimer > 0) {
+      this.phoenixFormTimer = Math.max(0, this.phoenixFormTimer - dt);
+      if (this.player.devilFruit === 'tori') {
+        this.phoenixTrailTick -= dt;
+        if (this.phoenixTrailTick <= 0 && this.particles.length < 180) {
+          this.phoenixTrailTick = 0.065;
+          const col = Math.random() < 0.38 ? '#fde047' : Math.random() < 0.7 ? '#22d3ee' : '#e0f2fe';
+          this.particles.push({
+            x: this.px - this.facing * (12 + Math.random() * 22) + (Math.random() - 0.5) * 14,
+            y: this.py - 28 + (Math.random() - 0.5) * 24,
+            vx: -this.facing * (45 + Math.random() * 55),
+            vy: -18 - Math.random() * 28,
+            size: 3.5 + Math.random() * 3.5,
+            color: col,
+            life: 0.45 + Math.random() * 0.25,
+            maxLife: 0.7,
+          });
+        }
+        // Blue-flame scorch aura on nearby enemies while soaring in Phoenix form
+        if (!this.currentZone.isSafeZone) {
+          this.phoenixAuraTick -= dt;
+          if (this.phoenixAuraTick <= 0) {
+            this.phoenixAuraTick = 0.9;
+            for (const en of this.enemies) {
+              if (!en.alive) continue;
+              if (Math.hypot(en.x - this.px, en.y - 24 - (this.py - 28)) < 125) {
+                const sd = Math.max(12, Math.round(d.magAtk * 0.42));
+                en.burnTimer = 3.5;
+                en.burnDmg = Math.max(10, Math.round(d.magAtk * 0.14));
+                en.burnColor = '#22d3ee';
+                en.burnLabel = 'Llama Azul';
+                this.damageEnemy(en, sd, false, '#22d3ee', false, false, false);
+              }
+            }
+          }
+        }
+      } else {
+        this.phoenixFormTimer = 0;
+      }
+    }
     if (this.player.devilFruit === 'tori' && this.player.hp < d.maxHp && this.player.hp > 0) {
       this.toriRegenTick += dt;
-      if (this.toriRegenTick >= 2.0) {
+      const interval = this.phoenixFormTimer > 0 ? 1.25 : 2.0;
+      if (this.toriRegenTick >= interval) {
         this.toriRegenTick = 0;
-        const heal = Math.max(8, Math.round(d.maxHp * 0.035));
+        const heal = Math.max(8, Math.round(d.maxHp * (this.phoenixFormTimer > 0 ? 0.045 : 0.035)));
         this.cb.onHpMpWillFury({ hp: Math.min(d.maxHp, this.player.hp + heal), mp: this.player.mp, will: this.player.will, fury: this.player.fury });
         this.addText(`+${heal} Fénix`, this.px, this.py - 60, '#22d3ee', false);
+      }
+    }
+
+    // Subtle ambient elemental aura particles matching equipped Devil Fruit
+    if (this.player.devilFruit && this.particles.length < 165) {
+      this.fruitAuraTick -= dt;
+      if (this.fruitAuraTick <= 0) {
+        const fid = this.player.devilFruit;
+        this.fruitAuraTick = fid === 'tori' || fid === 'mera' || fid === 'goro' || fid === 'magu' ? 0.16 : 0.24;
+        const pCol =
+          fid === 'mera' ? (Math.random() < 0.5 ? '#fb923c' : '#fde047')
+            : fid === 'magu' ? (Math.random() < 0.5 ? '#dc2626' : '#f97316')
+              : fid === 'hie' ? (Math.random() < 0.5 ? '#bae6fd' : '#38bdf8')
+                : fid === 'goro' ? (Math.random() < 0.5 ? '#fde047' : '#38bdf8')
+                  : fid === 'tori' ? (Math.random() < 0.4 ? '#fde047' : '#22d3ee')
+                    : fid === 'suna' ? '#fde68a'
+                      : fid === 'ope' ? '#22d3ee'
+                        : DEVIL_FRUITS[fid].auraColor;
+        this.particles.push({
+          x: this.px + (Math.random() - 0.5) * 34,
+          y: this.py - 12 - Math.random() * 38,
+          vx: fid === 'suna' ? 28 + Math.random() * 20 : (Math.random() - 0.5) * 18,
+          vy: fid === 'hie' ? 18 + Math.random() * 14 : -26 - Math.random() * 22,
+          size: fid === 'goro' ? 2.5 : 3 + Math.random() * 2,
+          color: pCol,
+          life: 0.48 + Math.random() * 0.22,
+          maxLife: 0.7,
+        });
       }
     }
 
@@ -1807,7 +2421,7 @@ export class GranLineaEngine {
       }
       if (!az.isSafeZone) {
         az.chestXs.forEach((cx, i) => {
-          if (!this.player.chestsOpened.includes(`${az.id}_chest_${i}`) && Math.abs(cx - this.px) < 520) {
+          if ((this.chestRespawnTimers.get(`${az.id}_chest_${i}`) || 0) <= 0 && Math.abs(cx - this.px) < 520) {
             this.particles.push({
               x: cx + (Math.random() - 0.5) * 28,
               y: az.groundY - 12 - Math.random() * 18,
@@ -1836,14 +2450,14 @@ export class GranLineaEngine {
       }
     }
 
-    if (this.currentZone.id === 'mar_abierto') {
+    if (this.currentZone.isSeaZone) {
       this.updateBoats(dt);
       this.updateSeaKing(dt);
     } else if (!this.currentZone.isSafeZone) {
       this.updateEnemies(dt);
       this.updateWorldEvents(dt);
     }
-    this.updateAllies(dt);
+    this.updateDisciple(dt);
     this.updatePet(dt);
     this.updateProjectiles(dt);
     this.updateDrops(dt);
@@ -1883,6 +2497,43 @@ export class GranLineaEngine {
           };
         }
       });
+      const disc = this.player.disciple;
+      const isFused = Boolean(disc?.duoActiveUntil && disc.duoActiveUntil > Date.now());
+      const discDead = Boolean(disc?.respawnUntil && disc.respawnUntil > Date.now());
+      const discPayload: RemoteDiscipleState | null =
+        disc && !isFused && !discDead && disc.mode !== 'HIDE'
+          ? (() => {
+              const dd = computeDiscipleDerived(disc, this.discHakiTimer > 0, this.discFuriaTimer > 0);
+              const dEq: Partial<Record<DiscipleEquipSlot, RemoteEquipVisual>> = {};
+              (['arma', 'sombrero', 'abrigo', 'botas', 'accesorio'] as DiscipleEquipSlot[]).forEach((sl) => {
+                const it = disc.equipment?.[sl];
+                if (it) {
+                  dEq[sl] = {
+                    slot: it.slot || 'arma',
+                    color: it.color,
+                    shape: it.shape,
+                    rarity: it.rarity,
+                    upgradeLevel: it.upgradeLevel,
+                  };
+                }
+              });
+              return {
+                name: disc.name,
+                discipleClass: disc.classType,
+                tier: disc.tier || 'NORMAL',
+                mode: this.currentZone.isSafeZone ? 'FOLLOW' : disc.mode,
+                x: Math.round(this.discX),
+                y: Math.round(this.discY),
+                facing: this.discFacing === -1 ? 'left' : 'right',
+                animState: this.discSwingTimer > 0 ? 'attack' : this.discMoving ? 'walk' : 'idle',
+                hpRatio: Math.max(0, Math.min(1, disc.hp / Math.max(1, dd.maxHp))),
+                isFused: false,
+                devilFruit: disc.devilFruit || null,
+                phoenixActive: this.discPhoenixTimer > 0,
+                equipment: Object.keys(dEq).length > 0 ? dEq : undefined,
+              };
+            })()
+          : null;
       this.cb.onSyncState({
         zoneId: this.currentZone.id,
         x: Math.round(this.px),
@@ -1901,6 +2552,9 @@ export class GranLineaEngine {
         hairColor: this.player.hairColor,
         devilFruit: this.player.devilFruit,
         equipment: eqSummary,
+        disciple: discPayload,
+        isFused,
+        fusedTier: isFused && disc ? disc.tier || 'NORMAL' : undefined,
       });
     }
 
@@ -1930,7 +2584,9 @@ export class GranLineaEngine {
         will: this.player.will,
         fury: this.player.fury,
         onShip: this.onShip,
-        inWater: false,
+        pilotingShip: this.pilotingShip,
+        onShipDeck: this.onShipDeck,
+        inWater: this.inWater,
         nearDock: this.getNearDock(),
         nearNpc: this.getNearNpc(),
         zoneName: cur.name,
@@ -1953,6 +2609,8 @@ export class GranLineaEngine {
         seaKingHp: this.seaKing.hp,
         seaKingMaxHp: this.seaKing.maxHp,
         seaKingTimerSec: Math.max(0, Math.ceil(this.seaKing.timerSec)),
+        seaKingZoneId: this.seaKing.zoneId,
+        seaKingZoneName: ZONE_MAP[this.seaKing.zoneId]?.name,
         bannerText: this.bannerText,
         rareBanner: this.rareBanner,
         bossBar: nearEvBoss
@@ -1981,6 +2639,38 @@ export class GranLineaEngine {
               phase: this.castState.released ? 'release' : 'windup',
               progress: Math.min(1, this.castState.elapsed / (this.castState.windup + this.castState.release)),
             }
+          : null,
+        disciple: this.player.disciple
+          ? (() => {
+              const disc = this.player.disciple;
+              const dd = computeDiscipleDerived(disc, this.discHakiTimer > 0, this.discFuriaTimer > 0);
+              const now = Date.now();
+              return {
+                name: disc.name,
+                classType: disc.classType,
+                tier: disc.tier || 'NORMAL',
+                hp: Math.round(disc.hp),
+                maxHp: dd.maxHp,
+                stamina: Math.round(disc.stamina),
+                maxStamina: dd.maxStamina,
+                power: Math.round(disc.power),
+                potential: Math.round(disc.potential),
+                mode: disc.mode,
+                effectiveMode: this.currentZone.isSafeZone ? 'FOLLOW' : disc.mode,
+                modeCd: Math.max(0, Number(this.discModeCd.toFixed(1))),
+                hakiActive: this.discHakiTimer > 0,
+                furiaActive: this.discFuriaTimer > 0,
+                furiaCdSec: Math.max(0, Math.ceil(this.discFuriaCd)),
+                hungry: disc.stamina <= 0,
+                duoActiveSec: disc.duoActiveUntil && disc.duoActiveUntil > now ? Math.ceil((disc.duoActiveUntil - now) / 1000) : 0,
+                duoCooldownSec: disc.duoCooldownUntil && disc.duoCooldownUntil > now ? Math.ceil((disc.duoCooldownUntil - now) / 1000) : 0,
+                devilFruit: disc.devilFruit || null,
+                respawnSec: disc.respawnUntil && disc.respawnUntil > now ? Math.ceil((disc.respawnUntil - now) / 1000) : 0,
+                autoStat: disc.autoStat !== false,
+                lastAutoStatNote: disc.lastAutoStatNote,
+                phoenixActive: this.discPhoenixTimer > 0,
+              };
+            })()
           : null,
       });
     }
@@ -2060,6 +2750,13 @@ export class GranLineaEngine {
           en.y = this.currentZone.groundY;
           en.frozen = 0;
           en.poisonTimer = 0;
+          en.burnTimer = 0;
+          en.bleedTimer = 0;
+          en.vulnTimer = 0;
+          en.blindTimer = 0;
+          en.shockTimer = 0;
+          en.armorBreakTimer = 0;
+          en.defZeroTimer = 0;
           if (BOSS_DROP_TABLES[def.id]) {
             this.showBanner(`¡${def.name} ha reaparecido en su altar!`, 3.2);
           }
@@ -2085,9 +2782,27 @@ export class GranLineaEngine {
           en.burnTick = 0.75;
           const bd = en.burnDmg || 20;
           en.hp = Math.max(1, en.hp - bd);
-          this.addText(`-${bd} Sol Azul`, en.x, en.y - def.height - 32, '#38bdf8', false);
+          const bCol = en.burnColor || '#fb923c';
+          const bLbl = en.burnLabel || 'Quema';
+          this.addText(`-${bd} ${bLbl}`, en.x, en.y - def.height - 32, bCol, false);
+          this.spawnBurst(en.x, en.y - 26, bCol, 4, 65);
         }
       }
+      if (en.bleedTimer && en.bleedTimer > 0) {
+        en.bleedTimer -= dt;
+        en.bleedTick = (en.bleedTick || 0) - dt;
+        if (en.bleedTick <= 0) {
+          en.bleedTick = 0.8;
+          const bld = en.bleedDmg || 14;
+          en.hp = Math.max(1, en.hp - bld);
+          this.addText(`-${bld} Sangrado`, en.x, en.y - def.height - 24, '#f87171', false);
+          this.spawnBurst(en.x, en.y - 24, '#ef4444', 3, 55);
+        }
+      }
+      if (en.vulnTimer && en.vulnTimer > 0) en.vulnTimer = Math.max(0, en.vulnTimer - dt);
+      if (en.blindTimer && en.blindTimer > 0) en.blindTimer = Math.max(0, en.blindTimer - dt);
+      if (en.shockTimer && en.shockTimer > 0) en.shockTimer = Math.max(0, en.shockTimer - dt);
+      if (en.armorBreakTimer && en.armorBreakTimer > 0) en.armorBreakTimer = Math.max(0, en.armorBreakTimer - dt);
       if (en.defZeroTimer && en.defZeroTimer > 0) en.defZeroTimer -= dt;
 
       if (en.obsCd > 0) en.obsCd -= dt;
@@ -2406,7 +3121,23 @@ export class GranLineaEngine {
             en.atkCd = def.isBoss ? 1.15 : 1.3;
             en.attackAnim = 0.38;
             const attackKind = def.weapon === 'espada' || def.weapon === 'cuchillo' ? 'cut' : 'other';
-            this.damagePlayer(def.atk, def.name, attackKind, def.isBoss);
+            const blindMult = en.blindTimer && en.blindTimer > 0 ? 0.7 : 1;
+            const rawAtk = Math.round(def.atk * blindMult);
+            const disc = this.player.disciple;
+            const discAlive =
+              disc &&
+              disc.mode !== 'HIDE' &&
+              !(disc.duoActiveUntil && disc.duoActiveUntil > Date.now()) &&
+              !(disc.respawnUntil && disc.respawnUntil > Date.now());
+            const discDist = discAlive ? Math.abs(this.discX - en.x) : 9999;
+            if (discAlive && discDist < 68 && (discDist < dist * 0.85 || Math.random() < 0.34)) {
+              this.damageDisciple(rawAtk, def.name, attackKind, def.isBoss);
+            } else {
+              this.damagePlayer(rawAtk, def.name, attackKind, def.isBoss);
+              if (discAlive && discDist < 185 && def.isBoss) {
+                this.damageDisciple(Math.round(rawAtk * 0.55), def.name, attackKind, true);
+              }
+            }
           }
         }
       } else {
@@ -2430,7 +3161,7 @@ export class GranLineaEngine {
       b.x += b.dir * 65 * dt;
       if (b.x > b.maxX) b.dir = -1;
       if (b.x < b.minX) b.dir = 1;
-      if (this.onShip && Math.abs(this.px - b.x) < 420) {
+      if (Math.abs(this.px - b.x) < 420) {
         b.atkCd -= dt;
         if (b.atkCd <= 0) {
           b.atkCd = 2.6;
@@ -2455,21 +3186,29 @@ export class GranLineaEngine {
   }
 
   private updateSeaKing(dt: number) {
-    if (!this.seaKing.active || this.currentZone.id !== 'mar_abierto' || this.seaKing.zoneId !== 'mar_abierto') return;
+    if (!this.seaKing.active || !this.currentZone.isSeaZone || this.seaKing.zoneId !== this.currentZone.id) return;
     if (this.seaKing.hitFlash > 0) this.seaKing.hitFlash = Math.max(0, this.seaKing.hitFlash - dt);
+    if (this.seaKing.animTimer > 0) {
+      this.seaKing.animTimer = Math.max(0, this.seaKing.animTimer - dt);
+      if (this.seaKing.animTimer <= 0) this.seaKing.attackAnim = 'idle';
+    }
 
     const z = this.currentZone;
     const enraged = this.seaKing.hp < this.seaKing.maxHp * 0.5;
 
     // Strictly PASSIVE until player hits it! Players can walk or sail right past safely.
     if (!this.seaKing.aggro) {
-      this.seaKing.x = this.seaKing.homeX + Math.sin(this.time * 0.65) * 210;
+      const nextX = this.seaKing.homeX + Math.sin(this.time * 0.65) * 210;
+      const moveDx = nextX - this.seaKing.x;
+      if (Math.abs(moveDx) > 0.05) this.seaKing.dir = moveDx > 0 ? 1 : -1;
+      this.seaKing.x = nextX;
       return;
     }
 
     // Aggroed & "cheto" World Sea Boss behavior (fights BOTH on-foot players and ships!)
     const dx = this.px - this.seaKing.x;
     const dist = Math.abs(dx);
+    if (Math.abs(dx) > 6) this.seaKing.dir = dx > 0 ? 1 : -1;
     const chaseSpeed = enraged ? 132 : 92;
     if (dist > 140) {
       this.seaKing.x += Math.sign(dx) * chaseSpeed * dt;
@@ -2484,6 +3223,8 @@ export class GranLineaEngine {
 
       if (this.seaKing.atkCount % 3 === 0) {
         // 1. Rugido del Rey Marino (massive AoE shockwave!)
+        this.seaKing.attackAnim = 'roar';
+        this.seaKing.animTimer = 0.72;
         this.triggerShake(0.35, 9);
         retroAudio.boom();
         this.spawnRichBurst(this.seaKing.x, bossY - 40, enraged ? '#ef4444' : '#38bdf8', '#fef08a', 26, 290);
@@ -2499,12 +3240,16 @@ export class GranLineaEngine {
         }
       } else if (dist < 240) {
         // 2. Mordida Abisal (heavy close-range chomp!)
+        this.seaKing.attackAnim = 'bite';
+        this.seaKing.animTimer = 0.48;
         this.triggerShake(0.24, 7);
         this.spawnRichBurst(this.px, this.py - 28, '#ef4444', '#bae6fd', 18, 220);
         this.addText('¡MORDIDA!', this.seaKing.x, bossY - 140, '#fca5a5', true);
         this.damagePlayer(enraged ? 130 : 95, 'Rey Marino', 'other', true);
       } else {
         // 3. Aliento de Maremoto (fast giant wave projectile aimed at player!)
+        this.seaKing.attackAnim = 'wave';
+        this.seaKing.animTimer = 0.58;
         const dir = Math.sign(dx) || 1;
         this.addText('¡MAREMOTO!', this.seaKing.x, bossY - 145, '#38bdf8', true);
         this.projectiles.push({
@@ -2557,35 +3302,366 @@ export class GranLineaEngine {
     if (this.seaKing.hp <= 0) this.defeatSeaKing();
   }
 
-  private updateAllies(dt: number) {
-    this.player.allies.forEach((ally, idx) => {
-      const st = this.allyPos[idx];
-      if (!st) return;
-      const targetX = this.px - this.facing * (48 + idx * 36);
-      st.x += (targetX - st.x) * Math.min(1, dt * 6);
-      st.y += (this.py - st.y) * Math.min(1, dt * 7);
-      st.phase += dt * 7;
-      st.atkCd -= dt;
-      if (ally.role === 'tirador_medico') {
-        st.healCd -= dt;
-        const d = computeDerived(this.player);
-        if (st.healCd <= 0 && this.player.hp < d.maxHp * 0.8) {
-          st.healCd = 7;
-          const heal = Math.round(d.maxHp * 0.14);
-          this.cb.onHpMpWillFury({ hp: Math.min(d.maxHp, this.player.hp + heal), mp: this.player.mp, will: this.player.will, fury: this.player.fury });
-          this.addText(`+${heal} Médico`, this.px, this.py - 64, '#4ade80', false);
+  private damageDisciple(
+    raw: number,
+    source: string,
+    attackKind: 'cut' | 'ranged' | 'other' = 'other',
+    isBoss = false,
+  ) {
+    const disc = this.player.disciple;
+    if (!disc || this.currentZone.isSafeZone || this.transitioning) return;
+    if (disc.mode === 'HIDE' || (disc.duoActiveUntil && disc.duoActiveUntil > Date.now())) return;
+    const now = Date.now();
+    if (disc.respawnUntil && disc.respawnUntil > now) return;
+    if (this.discHurtTimer > 0.08) return;
+
+    // Disciple Devil Fruit passive immunities!
+    const df = disc.devilFruit;
+    if (df === 'bara' && attackKind === 'cut') {
+      this.addText('Inmune (Bara)', this.discX, this.discY - 62, '#60a5fa', false);
+      return;
+    }
+    if (df === 'gomu' && attackKind === 'ranged') {
+      this.addText('Rebote (Gomu)', this.discX, this.discY - 62, '#e9d5ff', false);
+      return;
+    }
+    if ((df === 'mera' || df === 'hie' || df === 'goro' || df === 'magu' || df === 'suna') && !isBoss) {
+      this.addText('Intangible', this.discX, this.discY - 62, DEVIL_FRUITS[df].auraColor, false);
+      return;
+    }
+
+    const dd = computeDiscipleDerived(disc, this.discHakiTimer > 0, this.discFuriaTimer > 0);
+    const mit = Math.min(0.68, dd.def / (dd.def + 48));
+    const dmg = Math.max(4, Math.round(raw * (1 - mit) * (0.9 + Math.random() * 0.2)));
+    const nextHp = Math.max(0, disc.hp - dmg);
+    this.discHurtTimer = 0.24;
+    this.addText(`-${dmg}`, this.discX, this.discY - 58, '#fb923c', false);
+    this.spawnBurst(this.discX, this.discY - 26, '#fca5a5', 5, 100);
+
+    if (nextHp <= 0) {
+      const respawnUntil = now + DISCIPLE_RESPAWN_MS;
+      this.discTargetId = null;
+      this.discLastAttackerId = null;
+      this.discHakiTimer = 0;
+      this.discFuriaTimer = 0;
+      this.discPhoenixTimer = 0;
+      this.discMoving = false;
+      this.spawnRichBurst(this.discX, this.discY - 26, '#ef4444', '#fca5a5', 22, 180);
+      this.addText('¡KO! (30s)', this.discX, this.discY - 78, '#f87171', true);
+      this.showBanner(`¡${disc.name} cayó ante ${source}! Reaparecerá en ${Math.round(DISCIPLE_RESPAWN_MS / 1000)}s.`, 4.2);
+      this.cb.onDiscipleDied?.(respawnUntil);
+      return;
+    }
+    this.cb.onDiscipleHpStamina?.(nextHp, disc.stamina);
+  }
+
+  private updateDisciple(dt: number) {
+    if (this.discModeCd > 0) this.discModeCd = Math.max(0, this.discModeCd - dt);
+    if (this.discSwingTimer > 0) this.discSwingTimer = Math.max(0, this.discSwingTimer - dt);
+    if (this.discHurtTimer > 0) this.discHurtTimer = Math.max(0, this.discHurtTimer - dt);
+    if (this.discPhoenixTimer > 0) this.discPhoenixTimer = Math.max(0, this.discPhoenixTimer - dt);
+    if (this.discHakiTimer > 0) this.discHakiTimer = Math.max(0, this.discHakiTimer - dt);
+    if (this.discFuriaTimer > 0) this.discFuriaTimer = Math.max(0, this.discFuriaTimer - dt);
+    if (this.discFuriaCd > 0) this.discFuriaCd = Math.max(0, this.discFuriaCd - dt);
+    if (this.discHungryWarnCd > 0) this.discHungryWarnCd = Math.max(0, this.discHungryWarnCd - dt);
+    if (this.discAutoStatCd > 0) this.discAutoStatCd = Math.max(0, this.discAutoStatCd - dt);
+    if (this.discFruitParticleCd > 0) this.discFruitParticleCd = Math.max(0, this.discFruitParticleCd - dt);
+    for (let i = 0; i < 4; i++) {
+      if (this.discSkillCds[i] > 0) this.discSkillCds[i] = Math.max(0, this.discSkillCds[i] - dt);
+    }
+
+    const disc = this.player.disciple;
+    if (!disc) return;
+
+    const dd = computeDiscipleDerived(disc, this.discHakiTimer > 0, this.discFuriaTimer > 0);
+    const now = Date.now();
+
+    // Handle KO Respawn Cooldown!
+    if (disc.respawnUntil && disc.respawnUntil > 0) {
+      if (now < disc.respawnUntil) {
+        return; // still recovering on respawn cooldown
+      }
+      // Cooldown finished -> respawn beside the Captain!
+      this.discX = this.px - this.facing * 52;
+      this.discY = this.py;
+      this.discTargetId = null;
+      this.discHurtTimer = 0;
+      retroAudio.heal();
+      this.spawnRichBurst(this.discX, this.discY - 26, '#4ade80', '#fde047', 26, 200);
+      this.addText('¡De vuelta, Capitán!', this.discX, this.discY - 76, '#4ade80', true);
+      this.showBanner(`¡${disc.name} se ha recuperado y volvió a la batalla!`, 3.6);
+      this.cb.onDiscipleRespawned?.(dd.maxHp, dd.maxStamina);
+      return;
+    }
+
+    // Flush batched Disciple Power/Potential rewards smoothly
+    this.discRewardFlush += dt;
+    if (this.discRewardFlush >= 0.4 && (this.discPendingPower > 0 || this.discPendingPot > 0)) {
+      const pwr = Math.round(this.discPendingPower);
+      const pot = Math.round(this.discPendingPot);
+      this.discPendingPower = 0;
+      this.discPendingPot = 0;
+      this.discRewardFlush = 0;
+      if (pwr > 0 || pot > 0) this.cb.onDiscipleGain?.(pwr, pot);
+    }
+
+    // Autonomous Stat Allocation (disc.autoStat !== false)
+    if (disc.autoStat !== false && this.discAutoStatCd <= 0 && disc.potential >= 200) {
+      this.discAutoStatCd = 1.15;
+      const pick = chooseDiscipleAutoStat(disc);
+      if (pick) {
+        this.cb.onDiscipleAutoStat?.(pick.stat, pick.cost, pick.gain, pick.label);
+        const suffix = pick.stat === 'crit' ? '%' : '';
+        this.addText(`+${pick.gain}${suffix} ${pick.label}`, this.discX, this.discY - 84, '#fde047', false);
+        this.spawnBurst(this.discX, this.discY - 28, '#fde047', 8, 95);
+      }
+    }
+
+    const tier: DiscipleTier = disc.tier || 'NORMAL';
+    const tierMeta = DISCIPLE_TIER_META[tier];
+    const isFused = Boolean(disc.duoActiveUntil && disc.duoActiveUntil > now);
+    if (isFused) return;
+
+    // 5-second stamina / HP regen tick
+    this.discRegenTimer += dt;
+    if (this.discRegenTimer >= 5.0) {
+      this.discRegenTimer = 0;
+      if (disc.mode === 'HIDE') {
+        const nextStam = Math.min(dd.maxStamina, disc.stamina + Math.max(2, Math.round(dd.maxStamina * 0.02)));
+        if (nextStam !== disc.stamina) {
+          this.cb.onDiscipleHpStamina?.(Math.min(dd.maxHp, disc.hp + Math.round(dd.maxHp * 0.03)), nextStam);
+        }
+      } else if (tier === 'LEGENDARY_MYTHIC' || disc.devilFruit === 'tori') {
+        // Linaje D. or Tori Phoenix fruit regen!
+        const hpPct = this.discPhoenixTimer > 0 ? 0.05 : tier === 'LEGENDARY_MYTHIC' ? 0.02 : 0.025;
+        const stPct = tier === 'LEGENDARY_MYTHIC' ? 0.02 : 0.01;
+        const nextHp = Math.min(dd.maxHp, disc.hp + Math.max(4, Math.round(dd.maxHp * hpPct)));
+        const nextStam = Math.min(dd.maxStamina, disc.stamina + Math.max(2, Math.round(dd.maxStamina * stPct)));
+        if (nextHp !== disc.hp || nextStam !== disc.stamina) {
+          this.cb.onDiscipleHpStamina?.(nextHp, nextStam);
         }
       }
-      if (st.atkCd <= 0 && !this.onShip) {
-        const nearest = this.enemies.find((e) => e.alive && Math.abs(e.x - st.x) < (ally.role === 'espadachin' ? 120 : 280));
-        if (nearest) {
-          st.atkCd = 1.4;
-          const wepAtk = ally.equippedWeapon?.atk || 10;
-          const dmg = Math.round(14 + this.player.level * 2 + wepAtk * 1.4);
-          this.damageEnemy(nearest, dmg, false, '#4ade80', false);
+    }
+
+    if (disc.mode === 'HIDE') return;
+
+    // Ambient Devil Fruit elemental particles on the Disciple
+    if (disc.devilFruit && this.discFruitParticleCd <= 0) {
+      this.discFruitParticleCd = this.discPhoenixTimer > 0 ? 0.14 : 0.28;
+      const df = DEVIL_FRUITS[disc.devilFruit];
+      this.spawnBurst(
+        this.discX + (Math.random() - 0.5) * 24,
+        this.discY - 18 - Math.random() * 26,
+        this.discPhoenixTimer > 0 ? '#22d3ee' : df.auraColor,
+        1,
+        36,
+      );
+    }
+
+    // Trigger Legendary Berserker "Furia Conquistadora" below 35% HP
+    if (tier === 'LEGENDARY_BERSERKER' && disc.hp > 0 && disc.hp < dd.maxHp * 0.35 && this.discFuriaCd <= 0) {
+      this.discFuriaTimer = 10;
+      this.discFuriaCd = 45;
+      retroAudio.haki();
+      this.addText('¡FURIA CONQUISTADORA!', this.discX, this.discY - 82, '#4ade80', true);
+      this.spawnRichBurst(this.discX, this.discY - 28, '#22c55e', '#ef4444', 24, 210);
+    }
+
+    // Force FOLLOW inside Safe Zones or Sea piloting
+    const effectiveMode: DiscipleMode =
+      this.currentZone.isSafeZone || this.pilotingShip ? 'FOLLOW' : disc.mode;
+
+    // Hunger lockout: at 0 stamina stop attacking, switch to FOLLOW & warn
+    if (disc.stamina <= 0 && (disc.mode === 'ATTACK' || disc.mode === 'PROTECT')) {
+      if (this.discHungryWarnCd <= 0) {
+        this.discHungryWarnCd = 4.5;
+        this.addText('¡Capitán, tengo hambre!', this.discX, this.discY - 76, '#fde047', true);
+      }
+      this.cb.onDiscipleHpStamina?.(disc.hp, 0, 'FOLLOW');
+      this.discTargetId = null;
+    }
+
+    // Optimized AI search every 0.2s
+    this.discAiTimer -= dt;
+    if (this.discAiTimer <= 0) {
+      this.discAiTimer = 0.2;
+      if (effectiveMode === 'FOLLOW' || disc.stamina <= 0 || this.currentZone.isSafeZone || this.currentZone.isSeaZone) {
+        this.discTargetId = null;
+      } else {
+        const currentTarget = this.discTargetId
+          ? this.enemies.find((e) => e.id === this.discTargetId && e.alive)
+          : undefined;
+        if (!currentTarget) {
+          this.discTargetId = null;
+          if (effectiveMode === 'PROTECT') {
+            const attacker = this.discLastAttackerId
+              ? this.enemies.find((e) => e.id === this.discLastAttackerId && e.alive && Math.abs(e.x - this.px) < 480)
+              : undefined;
+            const near =
+              attacker ||
+              this.enemies
+                .filter((e) => e.alive && Math.abs(e.x - this.px) < 400)
+                .sort((a, b) => Math.abs(a.x - this.px) - Math.abs(b.x - this.px))[0];
+            if (near) this.discTargetId = near.id;
+          } else if (effectiveMode === 'ATTACK') {
+            const near = this.enemies
+              .filter((e) => e.alive && Math.abs(e.x - this.discX) < 760)
+              .sort((a, b) => Math.abs(a.x - this.discX) - Math.abs(b.x - this.discX))[0];
+            if (near) this.discTargetId = near.id;
+          }
         }
       }
-    });
+    }
+
+    const target = this.discTargetId
+      ? this.enemies.find((e) => e.id === this.discTargetId && e.alive)
+      : undefined;
+
+    const skills = DISCIPLE_SKILLS[disc.classType];
+    const moveSpeed = 245 * dd.speedMult * (this.discPhoenixTimer > 0 ? 1.25 : 1);
+    const dFruit = disc.devilFruit ? DEVIL_FRUITS[disc.devilFruit] : null;
+
+    if (target && effectiveMode !== 'FOLLOW' && disc.stamina > 0) {
+      const dx = target.x - this.discX;
+      const dist = Math.abs(dx);
+      this.discFacing = dx >= 0 ? 1 : -1;
+      const bestReady = [...skills]
+        .reverse()
+        .find((sk, idx) => disc.power >= sk.powerReq && this.discSkillCds[3 - idx] <= 0);
+      const desiredRange = bestReady ? bestReady.range * 0.85 : skills[0].range * 0.85;
+      if (dist > desiredRange) {
+        this.discX += Math.sign(dx) * moveSpeed * dt;
+        this.discMoving = true;
+      } else {
+        this.discMoving = false;
+      }
+      this.discY += (target.y - this.discY) * Math.min(1, dt * 8);
+
+      // Cast highest ready unlocked skill
+      if (bestReady && dist <= bestReady.range + 26) {
+        const sIdx = bestReady.slot - 1;
+        this.discSkillCds[sIdx] = bestReady.cooldown / dd.speedMult;
+        this.discSwingMax = 0.34;
+        this.discSwingTimer = this.discSwingMax;
+        const nextStam = Math.max(0, disc.stamina - bestReady.staminaCost);
+        this.cb.onDiscipleHpStamina?.(disc.hp, nextStam);
+
+        // If Disciple has Tori Tori, transform into mini Phoenix on skills 2-4 or 35% chance!
+        if (disc.devilFruit === 'tori' && (bestReady.slot >= 2 || Math.random() < 0.35)) {
+          this.discPhoenixTimer = Math.max(this.discPhoenixTimer, 7.0);
+        }
+
+        if (bestReady.isTransform) {
+          this.discHakiTimer = 15;
+          retroAudio.haki();
+          this.addText(bestReady.name, this.discX, this.discY - 82, '#fde047', true);
+          this.spawnRichBurst(this.discX, this.discY - 28, '#fde047', dFruit?.auraColor || tierMeta.auraSecondary, 24, 200);
+        } else {
+          const isCrit = Math.random() < dd.crit / 100;
+          const critMult = isCrit ? (tier === 'LEGENDARY_BERSERKER' ? 1.9 : 1.7) : 1.0;
+          const dmg = Math.max(8, Math.round(dd.atk * bestReady.damageMult * critMult));
+          const vfxColor = dFruit ? dFruit.auraColor : tier !== 'NORMAL' ? tierMeta.auraPrimary : bestReady.color;
+          const vfxKind: SkillVfxKind =
+            disc.devilFruit === 'tori' && bestReady.slot >= 2
+              ? 'tori_phoenix'
+              : bestReady.isAoe
+                ? disc.classType === 'BRAWLER'
+                  ? 'heavy_punch'
+                  : disc.classType === 'SWORDSMAN'
+                    ? 'triple_slash'
+                    : 'storm_tempo'
+                : bestReady.isProjectile
+                  ? 'air_slash'
+                  : 'flash_dash';
+          this.activeVfx.push({
+            id: this.vfxIdSeq++,
+            kind: vfxKind,
+            x: bestReady.isAoe ? target.x : this.discX + this.discFacing * 28,
+            y: target.y - 26,
+            facing: this.discFacing,
+            color: vfxColor,
+            secondaryColor: dFruit?.swirlColor || tierMeta.auraSecondary,
+            radius: bestReady.isAoe ? bestReady.range * 0.7 : 74,
+            life: 0.36,
+            maxLife: 0.36,
+          });
+
+          const applyDiscipleFruitDebuff = (en: EnemyInst) => {
+            if (!dFruit?.debuff || !en.alive) return;
+            const db = dFruit.debuff;
+            if (db.kind === 'quemadura') {
+              en.burnTimer = Math.max(en.burnTimer || 0, db.duration);
+              en.burnDmg = Math.max(en.burnDmg || 0, Math.round(dmg * 0.14));
+              en.burnColor = db.color;
+              en.burnLabel = db.name;
+            } else if (db.kind === 'congelado') {
+              en.frozen = Math.max(en.frozen, db.duration * 0.85);
+            } else if (db.kind === 'electrocutado') {
+              en.shockTimer = Math.max(en.shockTimer || 0, db.duration);
+              en.frozen = Math.max(en.frozen, db.duration * 0.7);
+            } else if (db.kind === 'desgarre') {
+              en.bleedTimer = Math.max(en.bleedTimer || 0, db.duration);
+              en.bleedDmg = Math.max(en.bleedDmg || 0, Math.round(dmg * 0.12));
+            } else if (db.kind === 'vulnerable') {
+              en.vulnTimer = Math.max(en.vulnTimer || 0, db.duration);
+              en.vulnMult = disc.devilFruit === 'ope' ? 1.25 : 1.15;
+            } else if (db.kind === 'ceguera') {
+              en.blindTimer = Math.max(en.blindTimer || 0, db.duration);
+            } else if (db.kind === 'fractura') {
+              en.armorBreakTimer = Math.max(en.armorBreakTimer || 0, db.duration);
+            }
+          };
+
+          if (bestReady.isAoe) {
+            this.enemies.forEach((en) => {
+              if (!en.alive || Math.abs(en.x - target.x) > bestReady.range) return;
+              this.damageEnemy(en, dmg, isCrit, vfxColor, false);
+              applyDiscipleFruitDebuff(en);
+            });
+          } else {
+            this.damageEnemy(target, dmg, isCrit, vfxColor, false);
+            applyDiscipleFruitDebuff(target);
+          }
+
+          if (bestReady.isHeal) {
+            const capD = computeDerived(this.player);
+            const healAmt = Math.round(capD.maxHp * (bestReady.slot >= 3 ? 0.16 : 0.1));
+            this.cb.onHpMpWillFury({
+              hp: Math.min(capD.maxHp, this.player.hp + healAmt),
+              mp: this.player.mp,
+              will: this.player.will,
+              fury: this.player.fury,
+            });
+            this.addText(`+${healAmt} Grumete`, this.px, this.py - 68, '#4ade80', false);
+            retroAudio.heal();
+          }
+
+          // Own Disciple Power & Potential gain (x1.25 for Legendary!)
+          const gainMult = tierMeta.expMult;
+          const baseGain = Math.max(12, Math.round((ENEMIES[target.defId]?.level || 1) * 18 + dmg * 0.25));
+          this.discPendingPower += baseGain * gainMult;
+          this.discPendingPot += baseGain * 0.85 * gainMult;
+
+          if (nextStam <= 0 && this.discHungryWarnCd <= 0) {
+            this.discHungryWarnCd = 4.5;
+            this.addText('¡Capitán, tengo hambre!', this.discX, this.discY - 76, '#fde047', true);
+          }
+        }
+      }
+    } else {
+      // Smoothly follow Captain
+      const wantX = this.px - this.facing * 52;
+      const dx = wantX - this.discX;
+      this.discMoving = Math.abs(dx) > 10;
+      if (this.discMoving) this.discFacing = dx > 0 ? 1 : -1;
+      else this.discFacing = this.facing;
+      this.discX += dx * Math.min(1, dt * 6.5);
+      this.discY += (this.py - this.discY) * Math.min(1, dt * 7.5);
+    }
+
+    // Clamp to current zone bounds
+    this.discX = Math.max(this.currentZone.startX + 40, Math.min(this.currentZone.endX - 40, this.discX));
+    void this.discSyncCd;
   }
 
   private updatePet(dt: number) {
@@ -3138,8 +4214,17 @@ export class GranLineaEngine {
       this.addText('Inmune (Usa Haki H)', en.x, en.y - def.height - 16, '#c084fc', false);
       return;
     }
-    const effDef = en.defZeroTimer && en.defZeroTimer > 0 ? 0 : def.def;
+    const effDef =
+      en.defZeroTimer && en.defZeroTimer > 0
+        ? 0
+        : en.armorBreakTimer && en.armorBreakTimer > 0
+          ? def.def * 0.55
+          : def.def;
     let finalDmg = unblockable ? Math.max(10, Math.round(rawDmg)) : Math.max(5, Math.round(rawDmg - effDef * 0.45));
+    // Vulnerability debuff (Ope / Gomu) amplifies incoming damage!
+    if (en.vulnTimer && en.vulnTimer > 0) {
+      finalDmg = Math.round(finalDmg * (en.vulnMult || 1.2));
+    }
     // Non-blocking Combat Power scaling + 8-level island lock (-70% dmg)
     const enZone = this.currentZone;
     const isUnderleveled = Boolean(enZone && enZone.minLevel - this.player.level >= 8);
@@ -3160,16 +4245,47 @@ export class GranLineaEngine {
     en.hitFlash = 0.16;
     en.hitRecoil = 1.0;
     if (freeze) {
-      const fDur = isAwk && fid === 'hie' ? 4.0 : 2.0;
+      const fDur = isAwk && fid === 'hie' ? 4.0 : 2.2;
       en.frozen = fDur;
       if (isAwk && fid === 'hie') en.defZeroTimer = 4.0;
     }
     if (isAwk && fid === 'goro') {
       en.frozen = Math.max(en.frozen, 1.5);
+      en.shockTimer = 1.5;
     }
     if (isAwk && fid === 'mera') {
-      en.burnTimer = 4.0;
-      en.burnDmg = Math.max(18, Math.round(finalDmg * 0.16));
+      en.burnTimer = 4.5;
+      en.burnDmg = Math.max(18, Math.round(finalDmg * 0.18));
+      en.burnColor = '#38bdf8';
+      en.burnLabel = 'Sol Azul';
+    }
+    // Signature Devil Fruit Debuffs applied when casting fruit skills (df_*)
+    if (fid && skillId?.startsWith('df_')) {
+      const db = DEVIL_FRUITS[fid].debuff;
+      if (db) {
+        if (db.kind === 'quemadura') {
+          en.burnTimer = Math.max(en.burnTimer || 0, db.duration);
+          en.burnDmg = Math.max(en.burnDmg || 0, Math.round(finalDmg * (fid === 'magu' ? 0.18 : 0.14)));
+          en.burnColor = db.color;
+          en.burnLabel = db.name;
+        } else if (db.kind === 'congelado') {
+          en.frozen = Math.max(en.frozen, db.duration);
+        } else if (db.kind === 'electrocutado') {
+          en.shockTimer = Math.max(en.shockTimer || 0, db.duration);
+          en.frozen = Math.max(en.frozen, db.duration * 0.85);
+          this.spawnBurst(en.x, en.y - 26, '#fde047', 6, 150);
+        } else if (db.kind === 'desgarre') {
+          en.bleedTimer = Math.max(en.bleedTimer || 0, db.duration);
+          en.bleedDmg = Math.max(en.bleedDmg || 0, Math.round(finalDmg * 0.13));
+        } else if (db.kind === 'vulnerable') {
+          en.vulnTimer = Math.max(en.vulnTimer || 0, db.duration);
+          en.vulnMult = fid === 'ope' ? 1.25 : 1.15;
+        } else if (db.kind === 'ceguera') {
+          en.blindTimer = Math.max(en.blindTimer || 0, db.duration);
+        } else if (db.kind === 'fractura') {
+          en.armorBreakTimer = Math.max(en.armorBreakTimer || 0, db.duration);
+        }
+      }
     }
     if (this.player.equipment.arma?.poison) {
       en.poisonTimer = 4.0;
@@ -3324,9 +4440,35 @@ export class GranLineaEngine {
           life: 28,
         });
       }
+      // Zone bosses have a 20% chance to drop "Contrato de Grumete" to recruit first apprentice!
+      if (def.isBoss && Math.random() < 0.2) {
+        this.drops.push({
+          id: `cg_${Date.now()}_${Math.random()}`,
+          x: en.x + 26,
+          y: en.y - 12,
+          vy: -225,
+          kind: 'item',
+          templateId: 'contrato_grumete',
+          visual: 'chest',
+          color: '#38bdf8',
+          life: 40,
+        });
+        this.showBanner('¡Un Contrato de Grumete cayó del jefe!', 3.8);
+      }
       const isLowLvl = this.player.level - def.level >= 10;
       const awardedExp = isLowLvl ? Math.max(1, Math.round(def.exp * 0.1)) : def.exp;
       if (isLowLvl) this.addText('10% XP (Nv. bajo)', en.x, en.y - def.height - 28, '#94a3b8', false);
+      // Shared Disciple XP: 25% of Captain's kill potential when NOT in HIDE and NOT hungry (x1.25 Legendary!)
+      if (
+        this.player.disciple &&
+        this.player.disciple.mode !== 'HIDE' &&
+        this.player.disciple.stamina > 0
+      ) {
+        const mult = DISCIPLE_TIER_META[this.player.disciple.tier || 'NORMAL'].expMult;
+        const sharedPot = Math.max(10, Math.round(awardedExp * 0.25 * mult));
+        this.discPendingPower += sharedPot;
+        this.discPendingPot += sharedPot;
+      }
       this.cb.onGainReward({ exp: awardedExp, bounty: def.bounty, enemyKilledId: def.id });
       if (def.isBoss) this.showBanner(`¡Derrotaste a ${def.name}! Recompensa +${def.bounty.toLocaleString('es-ES')} B`);
     }
@@ -3356,7 +4498,7 @@ export class GranLineaEngine {
       this.addText('Rebote (Gomu Gomu)', this.px, this.py - 60, '#e9d5ff', false);
       return;
     }
-    if ((df === 'mera' || df === 'hie' || df === 'goro' || df === 'magu') && !isBoss && source !== 'Rey Marino') {
+    if ((df === 'mera' || df === 'hie' || df === 'goro' || df === 'magu' || df === 'suna') && !isBoss && source !== 'Rey Marino') {
       this.addText('Intangible (Logia)', this.px, this.py - 60, DEVIL_FRUITS[df].auraColor, false);
       return;
     }
@@ -3424,6 +4566,34 @@ export class GranLineaEngine {
     }
   }
 
+  private applyWaterDamage(dmg: number, isFruitUser: boolean) {
+    if (this.currentZone.isSafeZone || this.transitioning) return;
+    this.combatRegenDelay = 3.5;
+    this.addText(
+      isFruitUser ? `-${dmg} (FRUTA x4)` : `-${dmg} (AGUA)`,
+      this.px,
+      this.py - 56,
+      isFruitUser ? '#c084fc' : '#38bdf8',
+      isFruitUser
+    );
+    const nhp = Math.max(0, this.player.hp - dmg);
+    this.cb.onHpMpWillFury({ hp: nhp, mp: this.player.mp, will: this.player.will, fury: this.player.fury });
+    if (nhp <= 0) {
+      const safeId =
+        this.player.lastSafeZoneId && ZONE_MAP[this.player.lastSafeZoneId]?.isSafeZone
+          ? this.player.lastSafeZoneId
+          : getSafeZoneFor(this.currentZone.id);
+      const safeName = ZONE_MAP[safeId]?.name || 'Villa Molino · Puerto';
+      this.showBanner(
+        isFruitUser
+          ? `Te debilitaste en el mar por tu Fruta del Diablo. Regresas a ${safeName}.`
+          : `Te ahogaste en el mar. Regresas a ${safeName}.`,
+        3.6
+      );
+      this.handleRespawn(safeId);
+    }
+  }
+
   private handleRespawn(targetSafeId?: ZoneId) {
     const safeId =
       targetSafeId ||
@@ -3432,6 +4602,9 @@ export class GranLineaEngine {
         : getSafeZoneFor(this.currentZone.id));
     const safeZ = ZONE_MAP[safeId] || ZONES[0];
     this.onShip = false;
+    this.pilotingShip = false;
+    this.onShipDeck = false;
+    this.inWater = false;
     this.cb.onPlayerDied();
     this.loadZone(safeZ.id, { x: Math.round((safeZ.startX + safeZ.endX) / 2), y: safeZ.groundY }, true);
   }
@@ -3704,28 +4877,99 @@ export class GranLineaEngine {
     }
     ctx.translate(-Math.round(this.camX) + sx, offsetY + sy);
 
+    // Soft sunbeams / god rays over sea zones for crisp maritime depth
+    if (curZ?.isSeaZone) {
+      ctx.save();
+      for (let r = 0; r < 5; r++) {
+        const rx = this.camX + w * (0.15 + r * 0.19) + Math.sin(this.time * 0.4 + r) * 28;
+        const rayG = ctx.createLinearGradient(rx, -20, rx + 70, SEA_Y);
+        rayG.addColorStop(0, 'rgba(254,249,195,0.12)');
+        rayG.addColorStop(1, 'rgba(254,249,195,0)');
+        ctx.fillStyle = rayG;
+        ctx.beginPath();
+        ctx.moveTo(rx - 26, -20);
+        ctx.lineTo(rx + 26, -20);
+        ctx.lineTo(rx + 120, SEA_Y);
+        ctx.lineTo(rx + 20, SEA_Y);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     // Multi-layered shimmering ocean (frozen glistening ice during Ice Age!)
-    const seaGrad = ctx.createLinearGradient(0, SEA_Y, 0, SEA_Y + 220);
+    const seaGrad = ctx.createLinearGradient(0, SEA_Y, 0, SEA_Y + 230);
     if (this.iceAgeTimer > 0) {
       seaGrad.addColorStop(0, '#e0f2fe');
       seaGrad.addColorStop(0.35, '#7dd3fc');
       seaGrad.addColorStop(1, '#0369a1');
     } else {
-      seaGrad.addColorStop(0, '#0284c7');
-      seaGrad.addColorStop(0.4, '#0369a1');
-      seaGrad.addColorStop(1, '#0c2d48');
+      seaGrad.addColorStop(0, '#0ea5e9');
+      seaGrad.addColorStop(0.24, '#0284c7');
+      seaGrad.addColorStop(0.58, '#0369a1');
+      seaGrad.addColorStop(1, '#082338');
     }
     ctx.fillStyle = seaGrad;
-    ctx.fillRect(this.camX - 40, SEA_Y, w + 80, 220);
+    ctx.fillRect(this.camX - 40, SEA_Y, w + 80, 230);
+
+    // Distant darker rolling swell band behind ships
+    if (this.iceAgeTimer <= 0) {
+      ctx.fillStyle = 'rgba(2,132,199,0.52)';
+      ctx.beginPath();
+      ctx.moveTo(this.camX - 40, SEA_Y + 12);
+      for (let wx = Math.floor(this.camX / 48) * 48 - 48; wx < this.camX + w + 96; wx += 48) {
+        ctx.lineTo(wx, SEA_Y + 2 + Math.sin(wx * 0.025 + this.time * 2.1) * 5);
+      }
+      ctx.lineTo(this.camX + w + 96, SEA_Y + 230);
+      ctx.lineTo(this.camX - 40, SEA_Y + 230);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Sunlit sparkling ocean crest wave
     ctx.strokeStyle = this.iceAgeTimer > 0 ? '#ffffff' : '#bae6fd';
-    ctx.lineWidth = this.iceAgeTimer > 0 ? 4 : 3;
+    ctx.lineWidth = this.iceAgeTimer > 0 ? 4 : 3.2;
     ctx.beginPath();
-    for (let wx = Math.floor(this.camX / 40) * 40; wx < this.camX + w + 80; wx += 40) {
-      const wy = this.iceAgeTimer > 0 ? SEA_Y : SEA_Y + Math.sin(wx * 0.04 + this.time * 3.5) * 6;
-      if (wx === Math.floor(this.camX / 40) * 40) ctx.moveTo(wx, wy);
+    for (let wx = Math.floor(this.camX / 36) * 36; wx < this.camX + w + 72; wx += 36) {
+      const wy = this.iceAgeTimer > 0 ? SEA_Y : SEA_Y + Math.sin(wx * 0.038 + this.time * 3.4) * 5.5;
+      if (wx === Math.floor(this.camX / 36) * 36) ctx.moveTo(wx, wy);
       else ctx.lineTo(wx, wy);
     }
     ctx.stroke();
+
+    // Sun-glint reflections & floating navigation buoys/barrels on sea routes
+    if (curZ?.isSeaZone && this.iceAgeTimer <= 0) {
+      ctx.fillStyle = 'rgba(254,249,195,0.45)';
+      for (let g = 0; g < 16; g++) {
+        const gx = Math.floor((this.camX - 40) / 110) * 110 + g * 110 + Math.sin(this.time * 2 + g * 1.7) * 18;
+        const gy = SEA_Y + 18 + (g % 4) * 14;
+        const gw = 16 + Math.sin(this.time * 5 + g * 2.3) * 8;
+        ctx.fillRect(gx, gy, Math.max(4, gw), 2.5);
+      }
+      // Subtle floating wooden buoys & barrels for crisp sailing speed perception
+      for (let bx = SEA_MUELLE_LEFT_END + 240; bx < SEA_MUELLE_RIGHT_START - 200; bx += 420) {
+        if (bx < this.camX - 80 || bx > this.camX + w + 80) continue;
+        const bBob = Math.sin(this.time * 3.1 + bx * 0.02) * 3.5;
+        ctx.save();
+        ctx.translate(bx, SEA_Y + 4 + bBob);
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(-10, -8, 20, 14);
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(-9, -6, 18, 5);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(-10, -2, 20, 2);
+        // Tiny red-white buoy flag pole on alternate buoys
+        if (Math.floor(bx / 420) % 2 === 0) {
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(-1, -26, 2.5, 20);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(1, -25, 10, 6);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(1, -22, 10, 2);
+        }
+        ctx.restore();
+      }
+    }
 
     // Render ONLY the active zone backdrop, chests & safe-zone banner
     drawIslandBackdrop(ctx, curZ, this.camX, w, this.time, this.iceAgeTimer > 0);
@@ -3734,7 +4978,47 @@ export class GranLineaEngine {
         this.player.activeQuestId === 'q1_cofres' ||
         this.player.activeQuestId?.endsWith('_cofres');
       curZ.chestXs.forEach((cx, i) => {
-        if (this.player.chestsOpened.includes(`${curZ.id}_chest_${i}`)) return;
+        const cid = `${curZ.id}_chest_${i}`;
+        const cdRem = this.chestRespawnTimers.get(cid) || 0;
+        if (cdRem > 0) {
+          // Draw opened/empty wooden chest silhouette with respawn countdown
+          const ratio = Math.max(0, Math.min(1, 1 - cdRem / this.chestRespawnSec));
+          ctx.save();
+          ctx.globalAlpha = 0.68;
+          ctx.fillStyle = 'rgba(0,0,0,0.3)';
+          ctx.beginPath();
+          ctx.ellipse(cx, curZ.groundY + 1, 18, 4.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Open lid tilted back
+          ctx.fillStyle = '#451a03';
+          ctx.fillRect(cx - 18, curZ.groundY - 31, 36, 9);
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(cx - 16, curZ.groundY - 29, 32, 6);
+          // Hollow dark body
+          ctx.fillStyle = '#291002';
+          ctx.fillRect(cx - 18, curZ.groundY - 21, 36, 21);
+          ctx.fillStyle = '#5c2b0e';
+          ctx.fillRect(cx - 16, curZ.groundY - 14, 32, 13);
+          // Muted brass bands
+          ctx.fillStyle = '#a16207';
+          ctx.fillRect(cx - 14, curZ.groundY - 21, 2.5, 20);
+          ctx.fillRect(cx + 11.5, curZ.groundY - 21, 2.5, 20);
+          ctx.globalAlpha = 1;
+          // Respawn progress bar + seconds label
+          const bw = 38;
+          ctx.fillStyle = 'rgba(15,23,42,0.82)';
+          ctx.fillRect(cx - bw / 2, curZ.groundY - 40, bw, 5);
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(cx - bw / 2 + 1, curZ.groundY - 39, (bw - 2) * ratio, 3);
+          ctx.font = 'bold 10.5px "Inter", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#0f172a';
+          ctx.fillText(`${Math.ceil(cdRem)}s`, cx + 1, curZ.groundY - 44);
+          ctx.fillStyle = '#fde68a';
+          ctx.fillText(`${Math.ceil(cdRem)}s`, cx, curZ.groundY - 45);
+          ctx.restore();
+          return;
+        }
         const bob = Math.sin(this.time * 4.5 + i) * 3;
         const pulse = 0.6 + Math.sin(this.time * 5 + i) * 0.4;
         ctx.save();
@@ -3793,6 +5077,17 @@ export class GranLineaEngine {
       }
     }
 
+    // Wooden Muelles (at end of land islands leading to sea, and both ends of every sea zone!)
+    if (curZ.isSeaZone) {
+      this.drawMuelle(ctx, 0, SEA_MUELLE_LEFT_END, SEA_Y, 'left', 'Muelle de Salida');
+      this.drawMuelle(ctx, SEA_MUELLE_RIGHT_START, curZ.endX, SEA_Y, 'right', 'Muelle de Llegada');
+    } else if (!curZ.isSafeZone) {
+      const seaPortal = curZ.portals.find((p) => isSeaZoneId(p.targetZoneId));
+      if (seaPortal) {
+        this.drawMuelle(ctx, curZ.endX - 210, curZ.endX, curZ.groundY, 'right', 'MUELLE · [E] Barco');
+      }
+    }
+
     // Glowing Zone Portals at map edges
     for (const p of curZ.portals) {
       this.drawPortal(ctx, p);
@@ -3804,8 +5099,9 @@ export class GranLineaEngine {
         if (n.x < this.camX - 100 || n.x > this.camX + w + 100) continue;
         let marker: '!' | '?' | null = null;
         if (n.role === 'misiones') {
-          const q = this.player.activeQuestId ? this.player.questStates[this.player.activeQuestId] : null;
-          marker = q?.done ? '?' : '!';
+          const states = Object.values(this.player.questStates || {});
+          const hasReady = states.some((s) => s?.done && !s?.claimed);
+          marker = hasReady ? '?' : this.player.activeQuestId ? '!' : null;
         } else if (n.role === 'tablon') {
           marker = this.player.dailyDone ? '?' : '!';
         } else if (n.role === 'ray' && !this.player.hakiUnlocked && this.player.level >= 25) {
@@ -3956,13 +5252,46 @@ export class GranLineaEngine {
         obsFlash: en.obsFlash,
         logiaFlash: en.logiaFlash,
       });
+      // Floating compact status debuff badges over affected enemies
+      const badges: { label: string; color: string }[] = [];
+      if (en.burnTimer && en.burnTimer > 0) badges.push({ label: en.burnLabel === 'Llama Azul' ? 'FÉNIX' : 'QUEM', color: en.burnColor || '#fb923c' });
+      if (en.shockTimer && en.shockTimer > 0) badges.push({ label: 'RAYO', color: '#fde047' });
+      else if (en.frozen > 0) badges.push({ label: 'HIEL', color: '#67e8f9' });
+      if (en.bleedTimer && en.bleedTimer > 0) badges.push({ label: 'SANG', color: '#f87171' });
+      if (en.armorBreakTimer && en.armorBreakTimer > 0) badges.push({ label: 'FRAC', color: '#e2e8f0' });
+      if (en.vulnTimer && en.vulnTimer > 0) badges.push({ label: 'VULN', color: '#22d3ee' });
+      if (en.blindTimer && en.blindTimer > 0) badges.push({ label: 'AREN', color: '#f59e0b' });
+      if (en.poisonTimer > 0) badges.push({ label: 'VEN', color: '#4ade80' });
+      if (badges.length > 0) {
+        const shown = badges.slice(0, 3);
+        const eDef = ENEMIES[en.defId];
+        const by = en.y - eDef.height - 26;
+        const totalW = shown.length * 36 - 4;
+        ctx.save();
+        ctx.font = 'bold 8.5px "Inter", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        shown.forEach((b, idx) => {
+          const bx = en.x - totalW / 2 + idx * 36;
+          ctx.fillStyle = 'rgba(6, 15, 28, 0.88)';
+          ctx.strokeStyle = b.color;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.roundRect(bx, by - 7, 32, 13, 3);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = b.color;
+          ctx.fillText(b.label, bx + 16, by);
+        });
+        ctx.restore();
+      }
     }
 
-    // Enemy Pirate Boats & Sea King World Boss — STRICTLY in Open Sea (mar_abierto), NEVER on land islands!
-    if (curZ.id === 'mar_abierto') {
+    // Enemy Pirate Boats & Sea King World Boss — STRICTLY in Sea Zones (mar_1..mar_6), NEVER on land islands!
+    if (curZ.isSeaZone) {
       for (const b of this.boats) {
         if (b.hp <= 0) continue;
-        drawShipSprite(ctx, 2, b.x, SEA_Y, b.dir > 0 ? 1 : -1, true, this.time);
+        drawShipSprite(ctx, 2, b.x, SEA_Y, b.dir > 0 ? 1 : -1, true, this.time, 0.55);
         ctx.save();
         ctx.fillStyle = 'rgba(2,6,23,0.8)';
         ctx.fillRect(b.x - 36, SEA_Y - 76, 72, 9);
@@ -3970,11 +5299,14 @@ export class GranLineaEngine {
         ctx.fillRect(b.x - 35, SEA_Y - 75, Math.max(2, 70 * (b.hp / b.maxHp)), 7);
         ctx.restore();
       }
-      if (this.seaKing.active && this.seaKing.zoneId === 'mar_abierto') {
+      if (this.seaKing.active && this.seaKing.zoneId === curZ.id) {
         drawSeaKing(ctx, this.seaKing.x, SEA_Y + 8, this.seaKing.hp, this.seaKing.maxHp, this.time, {
           aggro: this.seaKing.aggro,
           hitFlash: this.seaKing.hitFlash > 0,
           enraged: this.seaKing.hp < this.seaKing.maxHp * 0.5,
+          dir: this.seaKing.dir,
+          variant: this.seaKing.zoneId,
+          attackAnim: this.seaKing.attackAnim,
         });
       }
     }
@@ -3988,44 +5320,35 @@ export class GranLineaEngine {
       ctx.restore();
     }
 
-    // AI Crewmates
-    this.player.allies.forEach((ally, i) => {
-      const st = this.allyPos[i];
-      if (!st) return;
-      drawEnemySprite(
-        ctx,
-        {
-          id: ally.id,
-          name: ally.name,
-          zoneId: 'isla_inicio',
-          level: ally.level,
-          isBoss: false,
-          maxHp: 100,
-          atk: 10,
-          def: 5,
-          exp: 0,
-          berries: 0,
-          bounty: 0,
-          rubyChance: 0,
-          speed: 0,
-          width: 30,
-          height: 44,
-          color: ally.color,
-          accent: ally.accent,
-          hairColor: ally.role === 'espadachin' ? '#15803d' : '#1f2937',
-          hat: 'none',
-          weapon: 'espada',
-        },
-        st.x,
-        st.y,
-        this.facing,
-        100,
-        100,
-        st.phase,
-        0,
-        0,
-      );
-    });
+    // Local Disciple / Grumete Aprendiz (hidden in HIDE mode, KO respawn cooldown, or Formación Dúo)
+    if (
+      this.player.disciple &&
+      this.player.disciple.mode !== 'HIDE' &&
+      !(this.player.disciple.respawnUntil && this.player.disciple.respawnUntil > Date.now()) &&
+      !(this.player.disciple.duoActiveUntil && this.player.disciple.duoActiveUntil > Date.now())
+    ) {
+      const disc = this.player.disciple;
+      const dd = computeDiscipleDerived(disc, this.discHakiTimer > 0, this.discFuriaTimer > 0);
+      drawDiscipleSprite(ctx, {
+        name: disc.name,
+        classType: disc.classType,
+        tier: disc.tier || 'NORMAL',
+        x: this.discX,
+        y: this.discY,
+        facing: this.discFacing,
+        moving: this.discMoving,
+        swinging: this.discSwingTimer > 0,
+        swingProgress: this.discSwingTimer > 0 ? 1 - this.discSwingTimer / Math.max(0.01, this.discSwingMax) : 0,
+        hpRatio: disc.hp / Math.max(1, dd.maxHp),
+        time: this.time,
+        hakiActive: this.discHakiTimer > 0,
+        furiaActive: this.discFuriaTimer > 0,
+        hurtFlash: this.discHurtTimer > 0,
+        devilFruit: disc.devilFruit || null,
+        phoenixActive: this.discPhoenixTimer > 0,
+        equipment: disc.equipment,
+      });
+    }
 
     // Pet
     if (this.player.activePet) {
@@ -4132,6 +5455,60 @@ export class GranLineaEngine {
           time: this.time,
           emote: this.settings.showEmotes && rp.emote && Date.now() < rp.emoteUntil ? rp.emote : null,
         });
+        // Remote Captain Formación Dúo aura
+        if (rp.isFused) {
+          drawFusionAura(ctx, rp.x, rp.y, rp.fusedTier || 'NORMAL', this.time);
+        }
+        // Remote Disciple / Grumete with smooth lerp interpolation, gear, fruit aura & legendary auras
+        if (rp.disciple && !rp.isFused && rp.disciple.mode !== 'HIDE') {
+          const rd = rp.disciple;
+          const prev = this.remoteDisciplePos.get(rp.id) || { x: rd.x, y: rd.y, atkVfxCd: 0, swingPhase: 0 };
+          prev.x += (rd.x - prev.x) * 0.22;
+          prev.y += (rd.y - prev.y) * 0.22;
+          if (prev.atkVfxCd > 0) prev.atkVfxCd -= 0.016;
+          if (rd.animState === 'attack') {
+            prev.swingPhase = (prev.swingPhase + 0.065) % 1;
+            if (prev.atkVfxCd <= 0) {
+              prev.atkVfxCd = 0.55;
+              const dMeta = DISCIPLE_TIER_META[rd.tier || 'NORMAL'];
+              const dfAura = rd.devilFruit ? DEVIL_FRUITS[rd.devilFruit]?.auraColor : undefined;
+              this.activeVfx.push({
+                id: this.vfxIdSeq++,
+                kind: rd.discipleClass === 'SWORDSMAN' ? 'air_slash' : 'flash_dash',
+                x: prev.x + (rd.facing === 'left' ? -24 : 24),
+                y: prev.y - 24,
+                facing: rd.facing === 'left' ? -1 : 1,
+                color: dfAura || dMeta.auraPrimary,
+                secondaryColor: dMeta.auraSecondary,
+                radius: 48,
+                life: 0.28,
+                maxLife: 0.28,
+              });
+            }
+          } else {
+            prev.swingPhase = 0;
+          }
+          this.remoteDisciplePos.set(rp.id, prev);
+          drawDiscipleSprite(ctx, {
+            name: rd.name,
+            classType: rd.discipleClass,
+            tier: rd.tier || 'NORMAL',
+            x: prev.x,
+            y: prev.y,
+            facing: rd.facing === 'left' ? -1 : 1,
+            moving: rd.animState === 'walk',
+            swinging: rd.animState === 'attack',
+            swingProgress: prev.swingPhase,
+            hpRatio: rd.hpRatio,
+            time: this.time,
+            devilFruit: rd.devilFruit || null,
+            phoenixActive: Boolean(rd.phoenixActive),
+            equipment: rd.equipment,
+            ownerName: this.settings.showRemoteNames ? rp.name : undefined,
+          });
+        } else {
+          this.remoteDisciplePos.delete(rp.id);
+        }
         if (this.settings.showRemoteNames) {
           ctx.save();
           ctx.font = 'bold 11px "Inter", sans-serif';
@@ -4145,65 +5522,89 @@ export class GranLineaEngine {
       }
     }
 
-    // Player (on ship or on foot)
+    // Player Ship (independent physical vessel inside sea zones — you can drive OR walk/fight on its deck!)
     const isMoving = Math.abs(this.vx) > 25;
     const activeEmote = this.settings.showEmotes && this.localEmote && this.time < this.localEmoteUntil ? this.localEmote : null;
-    if (this.onShip) {
-      const shipY = this.knockUpActive ? this.knockUpY : SEA_Y;
-      drawShipSprite(ctx, this.player.shipTier, this.px, shipY, this.facing, false, this.time);
-      drawChibiPlayer(ctx, this.player, {
-        x: this.px - this.facing * 12,
-        y: shipY - 14,
-        facing: this.facing,
-        walkPhase: 0,
-        moving: false,
-        vy: 0,
-        squashX: 1,
-        squashY: 1,
-        swingTimer: 0,
-        combo: 0,
-        invulnTimer: this.invuln,
-        armaduraActive: this.armaduraActive,
-        observacionCharges: this.observacionCharges,
-        awakened: this.awakenedTime > 0,
-        fruitAwakened: this.isFruitAwakened(),
-        zActiveFruit: this.zActiveFruit,
-        inWater: false,
-        isSeparate: this.separateTimer > 0,
-        time: this.time,
-        emote: activeEmote,
-      });
-    } else {
-      drawChibiPlayer(ctx, this.player, {
-        x: this.px,
-        y: this.py,
-        facing: this.facing,
-        walkPhase: this.walkPhase,
-        moving: isMoving,
-        vy: this.vy,
-        squashX: this.squashX,
-        squashY: this.squashY,
-        swingTimer: this.swingTimer,
-        combo: this.combo,
-        invulnTimer: this.invuln,
-        armaduraActive: this.armaduraActive,
-        observacionCharges: this.observacionCharges,
-        awakened: this.awakenedTime > 0,
-        fruitAwakened: this.isFruitAwakened(),
-        zActiveFruit: this.zActiveFruit,
-        inWater: this.isInSea(this.px) && this.py >= SEA_Y && this.iceAgeTimer <= 0,
-        isSeparate: this.separateTimer > 0,
-        groundY: curZ ? curZ.groundY : SEA_Y,
-        time: this.time,
-        castPhase: this.castState ? (this.castState.released ? 'release' : 'windup') : null,
-        castMasteryLevel: this.castState?.masteryLevel,
-        castColor: this.castState?.color,
-        castSecondary: this.castState?.secondary,
-        castAccent: this.castState?.accent,
-        castFlourishTimer: this.masteryFlourishTimer,
-        emote: activeEmote,
-      });
+    if (curZ.isSeaZone) {
+      const deckHW = this.getShipDeckHalfW();
+      const shipSpdRatio = Math.min(1, Math.abs(this.shipVx) / 420);
+      drawShipSprite(ctx, this.player.shipTier, this.shipX, SEA_Y, this.shipDir, false, this.time, shipSpdRatio);
+      // Subtle walkable deck platform cue & [E] helm prompt
+      if (!this.pilotingShip) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(125,211,252,0.75)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(this.shipX - deckHW, SEA_Y - 14);
+        ctx.lineTo(this.shipX + deckHW, SEA_Y - 14);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (Math.abs(this.px - this.shipX) <= deckHW + 58) {
+          ctx.font = 'bold 11.5px "Inter", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = 'rgba(7,17,29,0.9)';
+          ctx.beginPath();
+          ctx.roundRect(this.shipX - 58, SEA_Y - 118, 116, 20, 6);
+          ctx.fill();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillText('[E] Manejar Barco', this.shipX, SEA_Y - 104);
+        }
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.font = 'bold 11px "Inter", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(7,17,29,0.88)';
+        ctx.beginPath();
+        ctx.roundRect(this.shipX - 64, SEA_Y - 118, 128, 20, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText('[E] Soltar Timón', this.shipX, SEA_Y - 104);
+        ctx.restore();
+      }
     }
+
+    if (this.player.disciple?.duoActiveUntil && this.player.disciple.duoActiveUntil > Date.now()) {
+      drawFusionAura(ctx, this.px, this.py, this.player.disciple.tier || 'NORMAL', this.time);
+    }
+
+    drawChibiPlayer(ctx, this.player, {
+      x: this.px,
+      y: this.py,
+      facing: this.facing,
+      walkPhase: this.pilotingShip ? 0 : this.walkPhase,
+      moving: !this.pilotingShip && isMoving,
+      vy: this.vy,
+      squashX: this.pilotingShip ? 1 : this.squashX,
+      squashY: this.pilotingShip ? 1 : this.squashY,
+      swingTimer: this.swingTimer,
+      combo: this.combo,
+      invulnTimer: this.invuln,
+      armaduraActive: this.armaduraActive,
+      observacionCharges: this.observacionCharges,
+      awakened: this.awakenedTime > 0,
+      fruitAwakened: this.isFruitAwakened(),
+      zActiveFruit: this.zActiveFruit,
+      inWater: this.inWater,
+      isSeparate: this.separateTimer > 0,
+      groundY: curZ.isSeaZone ? SEA_Y - 14 : curZ.groundY,
+      time: this.time,
+      castPhase: this.castState ? (this.castState.released ? 'release' : 'windup') : null,
+      castMasteryLevel: this.castState?.masteryLevel,
+      castColor: this.castState?.color,
+      castSecondary: this.castState?.secondary,
+      castAccent: this.castState?.accent,
+      castFlourishTimer: this.masteryFlourishTimer,
+      emote: activeEmote,
+      phoenixFormTimer: this.phoenixFormTimer,
+    });
 
     // Golden Level Up Light Pillar!
     if (this.levelUpTimer > 0) {
@@ -4547,10 +5948,187 @@ export class GranLineaEngine {
       }
       ctx.restore();
     }
+
+    // Crisp Nautical Route Progress Bar when sailing between islands!
+    if (this.currentZone.isSeaZone) {
+      const z = this.currentZone;
+      const leftLabel = z.portals.find((p) => p.side === 'left')?.label || 'Origen';
+      const rightLabel = z.portals.find((p) => p.side === 'right')?.label || 'Destino';
+      const barW = Math.min(360, w - 48);
+      const bx = Math.round((w - barW) / 2);
+      const by = 64;
+      const progress = Math.max(0, Math.min(1, (this.shipX - SEA_MUELLE_LEFT_END) / Math.max(1, SEA_MUELLE_RIGHT_START - SEA_MUELLE_LEFT_END)));
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(7,19,32,0.82)';
+      ctx.strokeStyle = 'rgba(251,191,36,0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(bx - 16, by - 14, barW + 32, 36, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Track dotted nautical line
+      ctx.strokeStyle = 'rgba(125,211,252,0.45)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(bx + 12, by + 10);
+      ctx.lineTo(bx + barW - 12, by + 10);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Filled progress track
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(bx + 12, by + 10);
+      ctx.lineTo(bx + 12 + (barW - 24) * progress, by + 10);
+      ctx.stroke();
+
+      // Endpoint island dots
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.arc(bx + 12, by + 10, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(bx + barW - 12, by + 10, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tiny moving ship marker
+      const shipPx = bx + 12 + (barW - 24) * progress;
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.moveTo(shipPx - 6, by + 8);
+      ctx.lineTo(shipPx + 7, by + 8);
+      ctx.lineTo(shipPx + 4, by + 13);
+      ctx.lineTo(shipPx - 4, by + 13);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(shipPx, by + 7);
+      ctx.lineTo(shipPx, by - 1);
+      ctx.lineTo(shipPx + 6, by + 4);
+      ctx.closePath();
+      ctx.fill();
+
+      // Labels
+      ctx.font = 'bold 10.5px "Plus Jakarta Sans", sans-serif';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.textAlign = 'left';
+      ctx.fillText(leftLabel, bx, by - 2);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#fde68a';
+      ctx.fillText(rightLabel, bx + barW, by - 2);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = 'bold 10px "JetBrains Mono", monospace';
+      ctx.fillText(`${Math.round(progress * 100)}%`, bx + barW / 2, by - 2);
+      ctx.restore();
+    }
+  }
+
+  private drawMuelle(
+    ctx: CanvasRenderingContext2D,
+    xStart: number,
+    xEnd: number,
+    surfaceY: number,
+    side: 'left' | 'right',
+    label: string
+  ) {
+    const deckY = surfaceY - 14;
+    const width = xEnd - xStart;
+    ctx.save();
+    // Diagonal wooden cross-bracing between pilings
+    ctx.strokeStyle = '#3b1e0a';
+    ctx.lineWidth = 4;
+    for (let px = xStart + 22; px < xEnd - 64; px += 52) {
+      ctx.beginPath();
+      ctx.moveTo(px, deckY + 6);
+      ctx.lineTo(px + 52, deckY + 46);
+      ctx.moveTo(px + 52, deckY + 6);
+      ctx.lineTo(px, deckY + 46);
+      ctx.stroke();
+    }
+    // Vertical wooden pilings plunging deep into the sea
+    for (let px = xStart + 22; px < xEnd - 12; px += 52) {
+      ctx.fillStyle = '#3f220e';
+      ctx.fillRect(px - 7, deckY, 14, 150);
+      ctx.fillStyle = '#5c3416';
+      ctx.fillRect(px - 5, deckY, 4, 150);
+      // Mooring cap bollard on top
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(px - 8, deckY - 16, 16, 16);
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(px - 9, deckY - 18, 18, 4);
+      // Brass cap band & coiled mooring rope on alternating bollards
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(px - 8, deckY - 7, 16, 2);
+    }
+    // Thick wooden pier deck plank beam with sunlit top bevel
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(xStart, deckY - 4, width, 16);
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(xStart, deckY - 6, width, 9);
+    ctx.fillStyle = '#c2813f';
+    ctx.fillRect(xStart, deckY - 6, width, 2);
+    // Plank seams
+    ctx.fillStyle = '#78350f';
+    for (let sx = xStart; sx < xEnd; sx += 18) {
+      ctx.fillRect(sx, deckY - 6, 2, 11);
+    }
+    // Rope handrail between bollards
+    ctx.strokeStyle = '#d6b47c';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    for (let px = xStart + 22; px < xEnd - 64; px += 52) {
+      ctx.moveTo(px, deckY - 12);
+      ctx.quadraticCurveTo(px + 26, deckY - 3, px + 52, deckY - 12);
+    }
+    ctx.stroke();
+    // Warm harbor lantern post + iron cage + shimmering reflection on sea surface
+    const lx = side === 'left' ? xEnd - 24 : xStart + 24;
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(lx - 3, deckY - 64, 6, 60);
+    ctx.fillRect(lx - 7, deckY - 72, 14, 10);
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(lx, deckY - 67, 5, 0, Math.PI * 2);
+    ctx.fill();
+    const lg = ctx.createRadialGradient(lx, deckY - 67, 2, lx, deckY - 67, 42);
+    lg.addColorStop(0, 'rgba(253,224,71,0.58)');
+    lg.addColorStop(1, 'rgba(253,224,71,0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.arc(lx, deckY - 67, 42, 0, Math.PI * 2);
+    ctx.fill();
+    // Water reflection shimmer under dock lantern
+    ctx.fillStyle = 'rgba(253,224,71,0.3)';
+    for (let ry = 0; ry < 4; ry++) {
+      const rw = 16 - ry * 3 + Math.sin(this.time * 4 + ry) * 3;
+      ctx.fillRect(lx - rw / 2, surfaceY + 8 + ry * 7, rw, 2.5);
+    }
+    // Floating wooden pier sign
+    const signX = Math.round((xStart + xEnd) / 2);
+    ctx.font = 'bold 11.5px "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(7,17,29,0.9)';
+    ctx.beginPath();
+    ctx.roundRect(signX - 74, deckY - 96, 148, 22, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(label, signX, deckY - 81);
+    ctx.restore();
   }
 
   private drawPortal(ctx: CanvasRenderingContext2D, p: PortalDef) {
-    const unlocked = this.player.level >= p.minLevel;
+    const unlock = getZoneUnlockStatus(this.player, p.targetZoneId);
+    const unlocked = unlock.unlocked;
     const baseCol = unlocked ? p.color || '#38bdf8' : '#ef4444';
     const pulse = 0.85 + Math.sin(this.time * 4.2) * 0.15;
     ctx.save();
@@ -4612,27 +6190,29 @@ export class GranLineaEngine {
       ctx.fillRect(Math.round(sx - 2), Math.round(sy - 2), 4, 4);
     }
 
-    // Floating destination pill label
+    // Floating destination pill label (shows quest unlock status, never level lock!)
     const arrow = p.side === 'left' ? '◀ ' : ' ▶';
     const title = p.side === 'left' ? `${arrow}${p.label}` : `${p.label}${arrow}`;
-    const sub = unlocked ? `Nv. rec. ${p.minLevel}` : `🔒 Requiere Nv.${p.minLevel}`;
+    const sub = unlocked
+      ? `Abierto · Nv. rec. ${p.minLevel}`
+      : `🔒 ${unlock.reqIslandName} (${unlock.claimed}/${unlock.total} misiones)`;
     ctx.font = 'bold 12px "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'center';
-    const wBox = Math.max(118, ctx.measureText(title).width + 20);
+    const wBox = Math.max(138, ctx.measureText(title).width + 22, ctx.measureText(sub).width + 18);
     const bob = Math.sin(this.time * 3) * 3;
-    ctx.fillStyle = 'rgba(9,21,34,0.88)';
+    ctx.fillStyle = 'rgba(9,21,34,0.9)';
     ctx.strokeStyle = baseCol;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.roundRect(-wBox / 2, -138 + bob, wBox, 34, 7);
+    ctx.roundRect(-wBox / 2, -138 + bob, wBox, 36, 7);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = unlocked ? '#fef08a' : '#fca5a5';
     ctx.fillText(title, 0, -123 + bob);
     ctx.font = 'bold 10px "JetBrains Mono", monospace';
-    ctx.fillStyle = unlocked ? '#86efac' : '#f87171';
-    ctx.fillText(sub, 0, -110 + bob);
+    ctx.fillStyle = unlocked ? '#86efac' : '#fde68a';
+    ctx.fillText(sub, 0, -109 + bob);
 
     ctx.restore();
   }

@@ -30,6 +30,12 @@ export type ItemKind =
   | 'polvo_protector'
   | 'plano_maxim'
   | 'piedra_despertar'
+  | 'contrato_grumete'
+  | 'contrato_legendario_d'
+  | 'contrato_legendario_haki'
+  | 'invocador_secreto'
+  | 'brazalete_vinculo'
+  | 'comida_grumete'
   | 'fruta';
 export type ZoneId =
   | 'puerto_molino'
@@ -46,10 +52,19 @@ export type ZoneId =
   | 'skypiea'
   | 'marineford_puerto'
   | 'marineford'
+  | 'mar_1'
+  | 'mar_2'
+  | 'mar_3'
+  | 'mar_4'
+  | 'mar_5'
+  | 'mar_6'
   | 'mar_abierto';
 export type ShipTier = 1 | 2 | 3 | 4; // 1 Bote Madera, 2 Carabela, 3 Bergantin Pirata, 4 Arca Maxim
 export type PetId = 'mono' | 'loro' | 'mini_rey';
-export type AllyRole = 'espadachin' | 'tirador_medico';
+export type DiscipleClass = 'BRAWLER' | 'SWORDSMAN' | 'NAVIGATOR';
+export type DiscipleTier = 'NORMAL' | 'LEGENDARY_MYTHIC' | 'LEGENDARY_BERSERKER';
+export type DiscipleMode = 'FOLLOW' | 'PROTECT' | 'ATTACK' | 'HIDE';
+export type DiscipleEquipSlot = 'arma' | 'sombrero' | 'abrigo' | 'botas' | 'accesorio';
 export type NpcRole = 'misiones' | 'tablon' | 'herrero' | 'astillero' | 'tienda' | 'ray' | 'vegapunk';
 
 export interface BaseStats {
@@ -128,6 +143,37 @@ export interface AwakeningDef {
   accentColor: string;
 }
 
+export type FruitDebuffKind =
+  | 'quemadura'
+  | 'congelado'
+  | 'electrocutado'
+  | 'desgarre'
+  | 'vulnerable'
+  | 'ceguera'
+  | 'fractura';
+
+export interface FruitBonusStats {
+  hpPct?: number;
+  mpPct?: number;
+  atkPct?: number;
+  magAtkPct?: number;
+  defPct?: number;
+  critPct?: number;
+  critDmgPct?: number;
+  speedPct?: number;
+  evasionPct?: number;
+  hpRegenFlat?: number;
+}
+
+export interface FruitDebuffMeta {
+  kind: FruitDebuffKind;
+  name: string;
+  shortLabel: string;
+  color: string;
+  duration: number;
+  desc: string;
+}
+
 export interface FruitDef {
   id: DevilFruitId;
   name: string;
@@ -140,6 +186,8 @@ export interface FruitDef {
   auraColor: string;
   stemShape: 'curl' | 'leaf' | 'crown' | 'flame';
   awakeningName: string;
+  bonusStats?: FruitBonusStats;
+  debuff?: FruitDebuffMeta;
   skills: SkillDef[];
 }
 
@@ -169,6 +217,7 @@ export interface ItemInstance {
   shape?: 'paja' | 'tricornio' | 'casco' | 'capa' | 'chaleco' | 'curva' | 'katana' | 'rifle' | 'guante' | 'baston' | 'greba' | 'amuleto' | 'garfio' | 'nonosama' | 'tambores' | 'gorra_marina' | 'capa_justicia';
   fruitId?: DevilFruitId;
   healAmt?: number;
+  staminaAmt?: number;
   qty: number;
   price: number;
   desc: string;
@@ -200,6 +249,7 @@ export interface ZoneDef {
   name: string;
   levelRange: string;
   isSafeZone: boolean;
+  isSeaZone?: boolean;
   theme: 'villa' | 'marina' | 'payaso' | 'baratie' | 'alabasta' | 'skypiea' | 'marineford' | 'mar';
   startX: number;
   endX: number;
@@ -312,14 +362,52 @@ export interface QuestState {
   claimed: boolean;
 }
 
-export interface AllyState {
+export interface DiscipleStats {
+  maxHp: number;
+  maxStamina: number;
+  atk: number;
+  def: number;
+  crit: number; // % points (0..80)
+}
+
+export interface DiscipleSkillDef {
+  slot: 1 | 2 | 3 | 4;
   id: string;
   name: string;
-  role: AllyRole;
-  level: number;
-  equippedWeapon: ItemInstance | null;
+  desc: string;
+  powerReq: number;
+  staminaCost: number;
+  cooldown: number;
+  range: number;
+  damageMult: number;
+  color: string;
+  isProjectile?: boolean;
+  isAoe?: boolean;
+  isHeal?: boolean;
+  isTransform?: boolean;
+}
+
+export interface DiscipleState {
+  id: string;
+  name: string;
+  classType: DiscipleClass;
+  tier?: DiscipleTier;
+  power: number;
+  potential: number;
+  hp: number;
+  stamina: number;
+  stats: DiscipleStats;
+  mode: DiscipleMode;
+  equipment: Partial<Record<DiscipleEquipSlot, ItemInstance>>;
   color: string;
   accent: string;
+  hairColor: string;
+  devilFruit?: DevilFruitId | null;
+  autoStat?: boolean;
+  lastAutoStatNote?: string;
+  respawnUntil?: number;
+  duoCooldownUntil?: number;
+  duoActiveUntil?: number;
 }
 
 export interface PetDef {
@@ -363,7 +451,7 @@ export interface PlayerData {
   maximUnlocked?: boolean;
   ownedPets: PetId[];
   activePet: PetId | null;
-  allies: AllyState[];
+  disciple: DiscipleState | null;
   zoneId: ZoneId;
   lastSafeZoneId?: ZoneId;
   x: number;
@@ -385,6 +473,8 @@ export interface HudState {
   will: number;
   fury: number;
   onShip: boolean;
+  pilotingShip?: boolean;
+  onShipDeck?: boolean;
   inWater: boolean;
   nearDock: ZoneId | null;
   nearNpc: NpcDef | null;
@@ -408,6 +498,8 @@ export interface HudState {
   seaKingHp: number;
   seaKingMaxHp: number;
   seaKingTimerSec: number;
+  seaKingZoneId?: ZoneId;
+  seaKingZoneName?: string;
   bannerText: string | null;
   rareBanner: { title: string; subtitle: string; color: string } | null;
   bossBar: { name: string; hp: number; maxHp: number; level: number } | null;
@@ -424,6 +516,31 @@ export interface HudState {
   wildFruitZoneName?: string | null;
   wildFruitTimerSec?: number;
   castLock?: { name: string; color: string; progress: number; phase: 'windup' | 'release' } | null;
+  disciple?: {
+    name: string;
+    classType: DiscipleClass;
+    tier: DiscipleTier;
+    hp: number;
+    maxHp: number;
+    stamina: number;
+    maxStamina: number;
+    power: number;
+    potential: number;
+    mode: DiscipleMode;
+    effectiveMode: DiscipleMode;
+    modeCd: number;
+    hakiActive: boolean;
+    furiaActive: boolean;
+    furiaCdSec: number;
+    hungry: boolean;
+    duoActiveSec: number;
+    duoCooldownSec: number;
+    devilFruit?: DevilFruitId | null;
+    respawnSec?: number;
+    autoStat?: boolean;
+    lastAutoStatNote?: string;
+    phoenixActive?: boolean;
+  } | null;
 }
 
 export type ModalTab =
@@ -436,6 +553,7 @@ export type ModalTab =
   | 'tienda'
   | 'astillero'
   | 'mascotas'
+  | 'grumete'
   | 'mapa'
   | 'guardado';
 
@@ -454,6 +572,22 @@ export interface RemoteEquipVisual {
   shape?: ItemInstance['shape'];
   rarity: Rarity;
   upgradeLevel?: number;
+}
+
+export interface RemoteDiscipleState {
+  name: string;
+  discipleClass: DiscipleClass;
+  tier: DiscipleTier;
+  mode: DiscipleMode;
+  x: number;
+  y: number;
+  facing: 'left' | 'right';
+  animState: 'idle' | 'walk' | 'attack';
+  hpRatio: number; // 0..1
+  isFused: boolean;
+  devilFruit?: DevilFruitId | null;
+  equipment?: Partial<Record<DiscipleEquipSlot, RemoteEquipVisual>>;
+  phoenixActive?: boolean;
 }
 
 export interface RemotePlayerState {
@@ -476,6 +610,9 @@ export interface RemotePlayerState {
   hairColor: string;
   devilFruit: DevilFruitId | null;
   equipment: Partial<Record<EquipSlot, RemoteEquipVisual>>;
+  disciple?: RemoteDiscipleState | null;
+  isFused?: boolean;
+  fusedTier?: DiscipleTier;
   crewId: string | null;
   crewName: string | null;
   partyId: string | null;

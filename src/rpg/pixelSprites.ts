@@ -1,5 +1,5 @@
 import { CLASSES, DEVIL_FRUITS, getBountyRank } from './data';
-import { DevilFruitId, EnemyDef, NpcDef, PlayerData } from './types';
+import { DevilFruitId, EnemyDef, ItemInstance, NpcDef, PlayerData, Rarity } from './types';
 
 // ============================================================
 // CRISP PIXELATED ANIME RPG SPRITE ENGINE (P = 2 virtual grid)
@@ -154,6 +154,7 @@ export interface DrawPlayerOpts {
   castAccent?: string;
   castFlourishTimer?: number;
   emote?: string | null;
+  phoenixFormTimer?: number;
 }
 
 export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o: DrawPlayerOpts) {
@@ -309,6 +310,213 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
   }
 
   const giantScale = isAmaru ? 1.45 : 1;
+  const phoenixActive = Boolean(isTori && o.phoenixFormTimer && o.phoenixFormTimer > 0);
+  if (phoenixActive) {
+    const t = o.time;
+    const flapSpeed = o.moving || Math.abs(o.vy) > 40 ? 13 : 8.5;
+    const flap = Math.sin(t * flapSpeed);
+    const hover = Math.sin(t * 5.2) * 4;
+    const remSec = Math.ceil(o.phoenixFormTimer || 0);
+
+    // Mini Phoenix transformation badge above overhead name
+    ctx.save();
+    ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    const bw = 64;
+    uiRoundRect(ctx, -bw / 2, nameY - 31, bw, 15, 7, 'rgba(6, 78, 114, 0.88)', '#22d3ee', 1.4);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`FÉNIX ${remSec}s`, 0, nameY - 20.5);
+    ctx.restore();
+
+    ctx.save();
+    ctx.scale(o.facing * o.squashX, o.squashY);
+    const pitch = Math.max(-0.28, Math.min(0.28, o.vy * 0.00055));
+    ctx.translate(0, -34 + hover);
+    ctx.rotate(pitch);
+
+    // Radiant cyan-gold flame aura halo
+    const phG = ctx.createRadialGradient(0, 0, 8, 0, 0, 62);
+    phG.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
+    phG.addColorStop(0.45, 'rgba(34, 211, 238, 0.42)');
+    phG.addColorStop(1, 'rgba(6, 182, 212, 0)');
+    ctx.fillStyle = phG;
+    ctx.beginPath();
+    ctx.arc(0, 0, 62, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Flowing twin phoenix tail ribbons trailing behind
+    for (let r = 0; r < 2; r++) {
+      const phase = t * 9 + r * 1.4;
+      const ty = (r === 0 ? -2 : 5);
+      ctx.strokeStyle = r === 0 ? '#22d3ee' : '#38bdf8';
+      ctx.lineWidth = r === 0 ? 5.5 : 4.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-16, ty);
+      ctx.bezierCurveTo(
+        -32, ty + Math.sin(phase) * 9,
+        -48, ty + Math.cos(phase * 0.9) * 14,
+        -66, ty + Math.sin(phase + 1.2) * 11,
+      );
+      ctx.stroke();
+
+      // Golden glowing feather eye at tail tip
+      const tipX = -66;
+      const tipY = ty + Math.sin(phase + 1.2) * 11;
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.ellipse(tipX, tipY, 5.5, 3, Math.sin(phase) * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0284c7';
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Helper for articulated sweeping flaming wing
+    const drawPhoenixWing = (scaleX: number, scaleY: number, rotBase: number, alpha: number) => {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.rotate(rotBase);
+      ctx.scale(scaleX, scaleY);
+
+      // Outer blue flame wing sweep
+      const wg = ctx.createLinearGradient(-4, 0, -48, -36);
+      wg.addColorStop(0, '#0284c7');
+      wg.addColorStop(0.55, '#22d3ee');
+      wg.addColorStop(1, '#e0f2fe');
+      ctx.fillStyle = wg;
+      ctx.beginPath();
+      ctx.moveTo(-4, -2);
+      ctx.quadraticCurveTo(-18, -30, -48, -32);
+      ctx.quadraticCurveTo(-34, -18, -42, -13);
+      ctx.quadraticCurveTo(-28, -9, -34, -1);
+      ctx.quadraticCurveTo(-18, 2, -22, 8);
+      ctx.quadraticCurveTo(-8, 8, -4, 4);
+      ctx.closePath();
+      ctx.fill();
+
+      // Golden-yellow flame crest ridge along leading edge
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-4, -3);
+      ctx.quadraticCurveTo(-18, -28, -46, -30);
+      ctx.stroke();
+
+      // Individual feather flame streaks
+      ctx.strokeStyle = '#bae6fd';
+      ctx.lineWidth = 1.6;
+      for (let f = 0; f < 3; f++) {
+        ctx.beginPath();
+        ctx.moveTo(-12 - f * 6, -6 - f * 5);
+        ctx.lineTo(-26 - f * 7, -14 - f * 7);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    // Far wing (slightly darker / behind body)
+    drawPhoenixWing(0.95, 0.9, -0.35 + flap * 0.62, 0.84);
+
+    // Tucked golden talons
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-4, 10);
+    ctx.lineTo(-9, 17);
+    ctx.moveTo(-9, 17);
+    ctx.lineTo(-5, 19);
+    ctx.moveTo(2, 10);
+    ctx.lineTo(-2, 17);
+    ctx.stroke();
+
+    // Sleek mythical phoenix body
+    const bg = ctx.createRadialGradient(4, -2, 3, -2, 2, 24);
+    bg.addColorStop(0, '#fef08a');
+    bg.addColorStop(0.32, '#38bdf8');
+    bg.addColorStop(0.78, '#0284c7');
+    bg.addColorStop(1, '#0c4a6e');
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 20, 11, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Golden flaming chest plumage
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(8, -4);
+    ctx.quadraticCurveTo(21, -2, 17, 7);
+    ctx.quadraticCurveTo(8, 10, 4, 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Raised graceful neck & phoenix head
+    ctx.fillStyle = '#06b6d4';
+    ctx.beginPath();
+    ctx.moveTo(11, -6);
+    ctx.quadraticCurveTo(18, -16, 25, -16);
+    ctx.quadraticCurveTo(30, -14, 27, -7);
+    ctx.quadraticCurveTo(22, -2, 14, 1);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sweeping golden head crest crown (3 flame feathers)
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(20, -16);
+    ctx.quadraticCurveTo(12, -28, 3, -25);
+    ctx.quadraticCurveTo(11, -19, 17, -14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#22d3ee';
+    ctx.beginPath();
+    ctx.moveTo(22, -16);
+    ctx.quadraticCurveTo(14, -33, 6, -32);
+    ctx.quadraticCurveTo(13, -24, 19, -15);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sharp curved golden beak
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.moveTo(27, -13);
+    ctx.lineTo(36, -10);
+    ctx.lineTo(27, -7);
+    ctx.closePath();
+    ctx.fill();
+
+    // Fierce glowing golden eye
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.arc(24, -12, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(24.7, -12, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Near sweeping foreground wing (brightest!)
+    drawPhoenixWing(1.12, 1.08, -0.15 - flap * 0.68, 0.98);
+
+    // Subtle rising flame wisps around body
+    for (let i = 0; i < 4; i++) {
+      const fx = -20 + i * 13 + Math.sin(t * 10 + i * 2) * 3;
+      const fy = -8 + Math.cos(t * 8 + i * 1.7) * 8;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(253, 224, 71, 0.8)' : 'rgba(186, 230, 253, 0.85)';
+      ctx.beginPath();
+      ctx.arc(fx, fy, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
   ctx.scale(o.facing * o.squashX * giantScale, o.squashY * giantScale);
 
   // Ambient Devil Fruit / Haki glow
@@ -440,10 +648,14 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     }
   }
   if (isTori) {
-    const flap = Math.round(Math.sin(o.time * (isAwk ? 14 : 10)) * 3);
-    pxBox(ctx, -19, -29 + flap + by, 13, 4, '#06b6d4', '#e0f2fe');
-    pxBox(ctx, -23, -25 + flap + by, 9, 4, '#22d3ee', '#e0f2fe');
-    pxBox(ctx, -16, -22 + flap + by, 9, 3, '#0284c7', '#67e8f9');
+    const flap = Math.round(Math.sin(o.time * (isAwk ? 14 : 10)) * 4);
+    const wingG = isAwk ? '#fde047' : '#e0f2fe';
+    // Upper sweeping cyan-gold phoenix wing
+    pxBox(ctx, -23, -32 + flap + by, 16, 4, '#22d3ee', wingG, '#0284c7');
+    pxBox(ctx, -28, -28 + flap + by, 13, 4, '#38bdf8', '#fde047', '#0284c7');
+    pxBox(ctx, -21, -24 + flap + by, 12, 3, '#06b6d4', wingG, '#0c4a6e');
+    // Subtle lower flame feather tip
+    pxBox(ctx, -16, -21 + Math.round(flap * 0.7) + by, 8, 2, '#fde047', '#e0f2fe');
   }
   if (isGear5) {
     const cw = Math.round(Math.sin(o.time * 6));
@@ -1421,6 +1633,675 @@ export function drawNpcSprite(ctx: CanvasRenderingContext2D, n: NpcDef, marker: 
     ctx.fillText(marker, 1, my + 1);
     ctx.fillStyle = marker === '!' ? '#fbbf24' : '#38bdf8';
     ctx.fillText(marker, 0, my);
+  }
+  ctx.restore();
+}
+
+export interface DiscipleGearVisual {
+  color?: string;
+  shape?: ItemInstance['shape'];
+  rarity?: Rarity;
+  upgradeLevel?: number;
+}
+
+export interface DiscipleRenderOpts {
+  name: string;
+  classType: 'BRAWLER' | 'SWORDSMAN' | 'NAVIGATOR';
+  tier: 'NORMAL' | 'LEGENDARY_MYTHIC' | 'LEGENDARY_BERSERKER';
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  moving: boolean;
+  swinging: boolean;
+  swingProgress?: number; // 0..1 smooth attack arc phase
+  hpRatio: number;
+  time: number;
+  hakiActive?: boolean;
+  furiaActive?: boolean;
+  hurtFlash?: boolean;
+  devilFruit?: DevilFruitId | null;
+  phoenixActive?: boolean;
+  equipment?: Partial<Record<'arma' | 'sombrero' | 'abrigo' | 'botas' | 'accesorio', DiscipleGearVisual>>;
+  ownerName?: string;
+}
+
+/**
+ * Renders the Disciple / Grumete Aprendiz in crisp anime pixel-art style with:
+ * - Fluid breathing idle, 4-phase run cycle with dust puffs, & dynamic attack lunge/smear
+ * - Full visible equipment rendering across all 5 slots (arma, sombrero, abrigo, botas, accesorio)
+ * - Devil Fruit elemental aura/wisps + mini articulated Phoenix bird transformation for Tori
+ * - Legendary tier auras, Haki, Furia Conquistadora, and hurt flash
+ */
+export function drawDiscipleSprite(ctx: CanvasRenderingContext2D, opts: DiscipleRenderOpts) {
+  const {
+    name,
+    classType,
+    tier,
+    x,
+    y,
+    facing,
+    moving,
+    swinging,
+    swingProgress,
+    hpRatio,
+    time,
+    hakiActive,
+    furiaActive,
+    hurtFlash,
+    devilFruit,
+    phoenixActive,
+    equipment,
+    ownerName,
+  } = opts;
+  const scale = tier === 'LEGENDARY_BERSERKER' ? 0.94 : tier === 'LEGENDARY_MYTHIC' ? 0.88 : 0.84;
+
+  const arma = equipment?.arma;
+  const sombrero = equipment?.sombrero;
+  const abrigo = equipment?.abrigo;
+  const botas = equipment?.botas;
+  const accesorio = equipment?.accesorio;
+  const weaponUpg = arma?.upgradeLevel || 0;
+  const fruitDef = devilFruit ? DEVIL_FRUITS[devilFruit] : null;
+  const isTori = devilFruit === 'tori';
+  const isPhoenix = Boolean(isTori && phoenixActive);
+
+  // Smooth multi-phase animation curves
+  const atkProg = swinging ? Math.max(0, Math.min(1, swingProgress ?? ((time * 4.5) % 1))) : 0;
+  const runCycle = time * 11.5;
+  const runFrame = Math.floor(runCycle / 1.15) % 4;
+  const strideSin = Math.sin(runCycle);
+  const idleWave = Math.sin(time * 3.1 + (name.length || 1) * 0.6);
+  const idleBreath = Math.sin(time * 2.7 + (name.length || 1) * 0.4);
+
+  const bLeg = moving ? Math.round(-strideSin * 3.8) : swinging ? -2 : 0;
+  const fLeg = moving ? Math.round(strideSin * 3.8) : swinging ? 3 : 0;
+  const bodyY = moving
+    ? Math.round(-Math.abs(Math.cos(runCycle)) * 2.2)
+    : swinging
+      ? Math.round(Math.sin(atkProg * Math.PI) * -1.8)
+      : Math.round(idleBreath * 0.95);
+  const armSwing = moving ? Math.round(strideSin * 2.6) : 0;
+  const headSway = !moving && !swinging ? Math.round(Math.sin(time * 1.9 + 0.5) * 0.7) : 0;
+
+  // Base palette overridden by equipped abrigo/botas!
+  const baseCoat =
+    tier === 'LEGENDARY_MYTHIC'
+      ? '#eab308'
+      : tier === 'LEGENDARY_BERSERKER'
+        ? '#14532d'
+        : classType === 'BRAWLER'
+          ? '#dc2626'
+          : classType === 'SWORDSMAN'
+            ? '#15803d'
+            : '#0284c7';
+  const coat = hurtFlash
+    ? '#fca5a5'
+    : abrigo?.shape === 'capa_justicia'
+      ? '#f8fafc'
+      : abrigo?.color || baseCoat;
+  const coatShade = shadeHex(coat, -38);
+  const accent =
+    tier === 'LEGENDARY_MYTHIC'
+      ? '#38bdf8'
+      : tier === 'LEGENDARY_BERSERKER'
+        ? '#ef4444'
+        : classType === 'BRAWLER'
+          ? '#fbbf24'
+          : classType === 'SWORDSMAN'
+            ? '#e2e8f0'
+            : '#67e8f9';
+  const hair =
+    tier === 'LEGENDARY_BERSERKER'
+      ? furiaActive
+        ? '#4ade80'
+        : '#166534'
+      : tier === 'LEGENDARY_MYTHIC'
+        ? '#1e293b'
+        : classType === 'BRAWLER'
+          ? '#111827'
+          : classType === 'SWORDSMAN'
+            ? '#15803d'
+            : '#ea580c';
+  const hairShade = shadeHex(hair, -32);
+  const skin = hurtFlash ? '#ffffff' : '#f0be96';
+  const skinShade = hurtFlash ? '#fecaca' : '#cc946a';
+  const pantsColor =
+    classType === 'BRAWLER' ? '#1d4ed8' : classType === 'SWORDSMAN' ? '#14532d' : '#1e293b';
+  const pantsShade = shadeHex(pantsColor, -34);
+  const bootColor = botas?.color || '#3b2514';
+  const wColor = arma?.color || (tier === 'LEGENDARY_BERSERKER' ? '#4ade80' : accent);
+  const wShade = shadeHex(wColor, -36);
+
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y));
+
+  // Ground contact shadow (breathes subtly & narrows in Phoenix hover)
+  const shScale = isPhoenix ? 0.72 : moving ? 1.08 : 1 + idleBreath * 0.04;
+  ctx.fillStyle = 'rgba(0,0,0,0.34)';
+  ctx.beginPath();
+  ctx.ellipse(0, 1, 15 * scale * shScale, 4.6 * scale * shScale, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // === MINI PHOENIX BIRD TRANSFORMATION (when Disciple eats Tori Tori!) ===
+  if (isPhoenix) {
+    const hover = Math.sin(time * 6.4) * 5;
+    const flap = Math.sin(time * (moving ? 14.5 : 10.5));
+    ctx.save();
+    ctx.scale(facing * scale * 0.92, scale * 0.92);
+    ctx.translate(0, -32 + hover);
+
+    // Radiant cyan-gold flame aura
+    const pg = ctx.createRadialGradient(0, 0, 4, 0, 0, 50);
+    pg.addColorStop(0, 'rgba(254, 240, 138, 0.56)');
+    pg.addColorStop(0.5, 'rgba(34, 211, 238, 0.42)');
+    pg.addColorStop(1, 'rgba(6, 182, 212, 0)');
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.arc(0, 0, 50, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Twin flowing glowing tail ribbons
+    for (let r = 0; r < 2; r++) {
+      const ph = time * 10 + r * 1.6;
+      const ty = r === 0 ? -1 : 4;
+      ctx.strokeStyle = r === 0 ? '#22d3ee' : '#38bdf8';
+      ctx.lineWidth = r === 0 ? 4.4 : 3.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-12, ty);
+      ctx.bezierCurveTo(-26, ty + Math.sin(ph) * 8, -38, ty + Math.cos(ph * 0.9) * 11, -52, ty + Math.sin(ph + 1.1) * 9);
+      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(-52, ty + Math.sin(ph + 1.1) * 9, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const drawMiniWing = (sx: number, sy: number, rot: number, alpha: number) => {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.rotate(rot);
+      ctx.scale(sx, sy);
+      const wg = ctx.createLinearGradient(-3, 0, -40, -28);
+      wg.addColorStop(0, '#0284c7');
+      wg.addColorStop(0.55, '#22d3ee');
+      wg.addColorStop(1, '#e0f2fe');
+      ctx.fillStyle = wg;
+      ctx.beginPath();
+      ctx.moveTo(-3, -2);
+      ctx.quadraticCurveTo(-15, -24, -40, -26);
+      ctx.quadraticCurveTo(-28, -14, -35, -10);
+      ctx.quadraticCurveTo(-22, -6, -28, 0);
+      ctx.quadraticCurveTo(-14, 3, -18, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-3, -2);
+      ctx.quadraticCurveTo(-15, -22, -38, -24);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    // Far wing
+    drawMiniWing(0.92, 0.9, -0.3 + flap * 0.65, 0.82);
+
+    // Body
+    const bg = ctx.createRadialGradient(3, -1, 2, -1, 2, 19);
+    bg.addColorStop(0, '#fef08a');
+    bg.addColorStop(0.35, '#38bdf8');
+    bg.addColorStop(0.85, '#0284c7');
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 16, 9, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Head, crest & beak
+    ctx.fillStyle = '#06b6d4';
+    ctx.beginPath();
+    ctx.arc(16, -8, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(14, -13);
+    ctx.quadraticCurveTo(6, -24, 0, -20);
+    ctx.quadraticCurveTo(8, -15, 13, -11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.moveTo(21, -10);
+    ctx.lineTo(29, -7);
+    ctx.lineTo(21, -5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.arc(18.5, -9, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(19.1, -9, 0.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Near wing
+    drawMiniWing(1.06, 1.04, -0.12 - flap * 0.72, 0.98);
+    ctx.restore();
+  } else {
+    // === AURA BEHIND HUMANOID DISCIPLE (Legendary / Haki / Furia / Devil Fruit!) ===
+    const showAura = tier !== 'NORMAL' || hakiActive || furiaActive || Boolean(fruitDef);
+    if (showAura) {
+      const isBerserk = tier === 'LEGENDARY_BERSERKER' || furiaActive;
+      const pulse = 1 + Math.sin(time * (furiaActive || hakiActive ? 11 : 5.2)) * 0.13;
+      const rad = (isBerserk ? 46 : tier === 'LEGENDARY_MYTHIC' ? 42 : 34) * scale * pulse;
+      const aura = ctx.createRadialGradient(0, -28 * scale, 4, 0, -28 * scale, rad);
+      if (isBerserk) {
+        aura.addColorStop(0, furiaActive ? 'rgba(239,68,68,0.58)' : 'rgba(34,197,94,0.44)');
+        aura.addColorStop(0.5, furiaActive ? 'rgba(34,197,94,0.34)' : 'rgba(220,38,38,0.22)');
+        aura.addColorStop(1, 'rgba(0,0,0,0)');
+      } else if (tier === 'LEGENDARY_MYTHIC') {
+        aura.addColorStop(0, 'rgba(253,224,71,0.52)');
+        aura.addColorStop(0.55, 'rgba(56,189,248,0.28)');
+        aura.addColorStop(1, 'rgba(0,0,0,0)');
+      } else if (hakiActive) {
+        aura.addColorStop(0, 'rgba(253,224,71,0.48)');
+        aura.addColorStop(1, 'rgba(0,0,0,0)');
+      } else if (fruitDef) {
+        aura.addColorStop(0, `${fruitDef.auraColor}66`);
+        aura.addColorStop(0.6, `${fruitDef.swirlColor}22`);
+        aura.addColorStop(1, 'rgba(0,0,0,0)');
+      }
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, -28 * scale, rad, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Orbiting energy wisps / elemental sparks
+      const wCount = isBerserk ? 4 : fruitDef || tier === 'LEGENDARY_MYTHIC' ? 3 : 2;
+      for (let i = 0; i < wCount; i++) {
+        const ang = time * (isBerserk ? 5.2 : 3.4) + i * ((Math.PI * 2) / wCount);
+        const wx = Math.cos(ang) * 18 * scale;
+        const wy = -28 * scale + Math.sin(ang * 1.8) * 13 * scale;
+        ctx.fillStyle = isBerserk
+          ? i % 2 === 0
+            ? '#4ade80'
+            : '#f87171'
+          : fruitDef
+            ? i % 2 === 0
+              ? fruitDef.auraColor
+              : '#ffffff'
+            : i % 2 === 0
+              ? '#fde047'
+              : '#67e8f9';
+        ctx.fillRect(wx - 1.5, wy - 2.5, 3, 5);
+      }
+    }
+
+    // === SCALED, FACING-FLIPPED CRISP PIXEL BODY ===
+    ctx.save();
+    ctx.scale(facing * scale, scale);
+
+    // Athletic lean for idle breathing, sprinting, and attack lunge
+    const lungeX = swinging ? Math.sin(atkProg * Math.PI) * 5.2 : 0;
+    ctx.translate(lungeX, 0);
+    if (swinging) ctx.rotate(0.11 * Math.sin(atkProg * Math.PI) + 0.04);
+    else if (moving) ctx.rotate(0.065);
+    else ctx.rotate(idleWave * 0.028);
+
+    // Pixel dust puff while running
+    if (moving && (runFrame === 0 || runFrame === 2)) {
+      px(ctx, -9, -2, 3, 2, 'rgba(248,250,252,0.68)');
+      px(ctx, -12, -3, 2, 2, 'rgba(226,232,240,0.45)');
+    }
+
+    // Back props: Raijin drums (if equipped), Tori mini wings, Flowing cape/coat tail!
+    if (accesorio?.shape === 'tambores') {
+      for (let i = 0; i < 4; i++) {
+        const a = -Math.PI * 0.9 + (i / 3) * Math.PI * 0.85;
+        const dx = Math.round(Math.cos(a) * 12) - 2;
+        const dy = Math.round(Math.sin(a) * 12) - 22 + bodyY;
+        pxBox(ctx, dx - 2, dy - 2, 4, 4, '#0f172a', '#fde047');
+        px(ctx, dx - 1, dy - 1, 2, 2, '#38bdf8');
+      }
+    }
+    if (isTori) {
+      const flap = Math.round(Math.sin(time * 10.5) * 3.5);
+      pxBox(ctx, -20, -28 + flap + bodyY, 13, 3, '#22d3ee', '#e0f2fe', '#0284c7');
+      pxBox(ctx, -24, -25 + flap + bodyY, 10, 3, '#38bdf8', '#fde047', '#0284c7');
+      pxBox(ctx, -17, -22 + flap + bodyY, 8, 2, '#fde047', '#e0f2fe');
+    }
+
+    const showCape =
+      abrigo?.shape === 'capa' ||
+      abrigo?.shape === 'capa_justicia' ||
+      classType === 'NAVIGATOR' ||
+      tier !== 'NORMAL';
+    if (showCape) {
+      const wave = Math.round(Math.sin(time * 9.5 + (moving ? 3.5 : 0)) * (moving ? 2.4 : 1.1));
+      const capeCol =
+        abrigo?.shape === 'capa_justicia'
+          ? '#f8fafc'
+          : abrigo?.shape === 'capa'
+            ? abrigo.color || coat
+            : tier === 'LEGENDARY_MYTHIC'
+              ? '#fef08a'
+              : tier === 'LEGENDARY_BERSERKER'
+                ? '#7f1d1d'
+                : '#0ea5e9';
+      const capeSh = shadeHex(capeCol, -36);
+      pxBox(ctx, -9 - (moving ? 2 : 0), -19 + bodyY, 5, 11, capeCol, INK, capeSh);
+      pxBox(ctx, -12 - (moving ? 2 : 0) + wave, -10 + bodyY, 6, 5, capeCol, INK, capeSh);
+      if (abrigo?.shape === 'capa_justicia') {
+        pxBox(ctx, -9, -20 + bodyY, 5, 2, '#fbbf24', INK); // Marine gold epaulets!
+      }
+    }
+
+    // Sheathed hilt hint for Swordsman
+    if (classType === 'SWORDSMAN' && !swinging) {
+      pxBox(ctx, -11, -12 + bodyY, 8, 2, '#334155', INK);
+      px(ctx, -12, -12 + bodyY, 2, 2, '#fbbf24');
+    }
+
+    // === BACK LEG & BOOT ===
+    pxBox(ctx, -4 + bLeg, -10 + bodyY, 4, 7, pantsShade, INK);
+    pxBox(ctx, -4 + bLeg, -3 + bodyY, 5, 3, shadeHex(bootColor, -22), INK);
+
+    // === FRONT LEG & EQUIPPED BOOT ===
+    pxBox(ctx, 0 + fLeg, -10 + bodyY, 4, 7, pantsColor, INK, pantsShade);
+    pxBox(ctx, 0 + fLeg, -3 + bodyY, 5, 3, bootColor, INK);
+    px(ctx, 1 + fLeg, -3 + bodyY, 3, 1, shadeHex(bootColor, 28));
+    if (botas && (botas.rarity === 'raro' || botas.rarity === 'epico' || botas.rarity === 'legendario')) {
+      px(ctx, 0 + fLeg, -4 + bodyY, 4, 1, botas.rarity === 'legendario' ? '#fde047' : botas.color || '#38bdf8');
+    }
+
+    // === BACK ARM ===
+    pxBox(ctx, -7 - Math.round(armSwing * 0.4), -18 + bodyY, 3, 6, coatShade, INK);
+    pxBox(ctx, -7 - Math.round(armSwing * 0.4), -13 + bodyY, 3, 2, skinShade, INK);
+
+    // === TORSO / EQUIPPED JACKET (ABRIGO) ===
+    const ty = -20 + bodyY;
+    pxBox(ctx, -5, ty, 10, 10, coat, INK, coatShade);
+    px(ctx, -6, ty, 2, 4, coat);
+    px(ctx, 4, ty, 2, 4, coatShade);
+    px(ctx, -2, ty, 4, 6, abrigo?.shape === 'chaleco' ? '#f8fafc' : '#e2e8f0');
+    px(ctx, -2, ty - 2, 4, 2, skinShade); // neck
+    pxBox(ctx, -5, ty + 8, 10, 2, accent, INK); // sash/belt
+    px(ctx, 0, ty + 8, 2, 2, '#fde047'); // buckle
+
+    // Rarity trim on equipped coat
+    if (abrigo?.rarity === 'legendario' || abrigo?.rarity === 'epico') {
+      px(ctx, -4, ty + 1, 1, 6, abrigo.rarity === 'legendario' ? '#fde047' : '#e879f9');
+      px(ctx, 3, ty + 1, 1, 6, abrigo.rarity === 'legendario' ? '#fde047' : '#e879f9');
+    }
+
+    // Equipped Accessory Medallion glow on chest!
+    if (accesorio && accesorio.shape !== 'tambores') {
+      const glow = Math.sin(time * 5.4) > 0;
+      pxBox(ctx, -1, ty + 2, 3, 3, accesorio.color || '#fde047', glow ? '#ffffff' : INK);
+    }
+
+    // === HEAD & ANIME FACE ===
+    const hy = -29 + bodyY + headSway;
+    const hx = -4;
+    pxBox(ctx, hx, hy, 9, 8, skin, INK, skinShade);
+    px(ctx, hx + 1, hy + 8, 7, 1, INK);
+    pxBox(ctx, hx - 1, hy + 4, 1, 2, skinShade, INK);
+
+    const blink = (time + name.length * 0.37) % 4.1 < 0.12 && !swinging;
+    const eyeIris =
+      tier === 'LEGENDARY_BERSERKER'
+        ? '#ef4444'
+        : tier === 'LEGENDARY_MYTHIC'
+          ? '#0284c7'
+          : fruitDef
+            ? fruitDef.auraColor
+            : '#1e293b';
+    drawAnimeEyes(ctx, hx, hy, eyeIris, blink, true);
+    if (swinging || furiaActive) {
+      px(ctx, hx + 4, hy + 6, 3, 2, '#7f1d1d');
+      px(ctx, hx + 4, hy + 6, 3, 1, '#f8fafc');
+    } else {
+      px(ctx, hx + 5, hy + 7, 2, 1, '#7c2d12');
+    }
+
+    // Hair
+    pxBox(ctx, hx - 1, hy - 2, 11, 3, hair, INK, hairShade);
+    px(ctx, hx - 2, hy + 1, 2, 4, hair);
+    px(ctx, hx + 1, hy + 1, 2, 2, hair);
+    px(ctx, hx + 6, hy + 1, 2, 2, hairShade);
+
+    if (tier === 'LEGENDARY_BERSERKER') {
+      pxBox(ctx, hx, hy - 6, 3, 4, hair, INK);
+      pxBox(ctx, hx + 4, hy - 7, 3, 5, hair, INK);
+      pxBox(ctx, hx + 7, hy - 5, 3, 3, hair, INK);
+    }
+
+    // === EQUIPPED SOMBRERO / HEADGEAR (Visible across ALL hat shapes!) ===
+    if (sombrero) {
+      const hCol = sombrero.color || '#eab308';
+      const hShade = shadeHex(hCol, -36);
+      const trim = sombrero.rarity === 'legendario' ? '#fde047' : sombrero.rarity === 'epico' ? '#e879f9' : INK;
+      if (sombrero.shape === 'tricornio') {
+        pxBox(ctx, hx - 3, hy - 1, 15, 2, hShade, trim);
+        pxBox(ctx, hx, hy - 5, 9, 4, hCol, trim);
+        px(ctx, hx + 4, hy - 4, 2, 2, '#fbbf24');
+      } else if (sombrero.shape === 'gorra_marina') {
+        pxBox(ctx, hx - 1, hy - 4, 11, 3, hCol, INK);
+        pxBox(ctx, hx + 1, hy - 1, 11, 2, '#1e3a8a', INK);
+        px(ctx, hx + 3, hy - 3, 3, 1, '#fbbf24');
+      } else if (sombrero.shape === 'casco') {
+        pxBox(ctx, hx - 1, hy - 5, 11, 5, hCol, trim, hShade);
+        px(ctx, hx + 3, hy - 7, 3, 2, '#fbbf24');
+        px(ctx, hx + 1, hy - 4, 2, 3, shadeHex(hCol, 42));
+      } else {
+        // Straw hat design in exact item color
+        pxBox(ctx, hx - 4, hy - 1, 17, 2, hCol, INK);
+        pxBox(ctx, hx - 1, hy - 5, 11, 4, shadeHex(hCol, 18), trim, hShade);
+        px(ctx, hx - 1, hy - 2, 11, 1, '#dc2626');
+      }
+    } else if (classType === 'BRAWLER' || tier === 'LEGENDARY_MYTHIC') {
+      // Signature apprentice headband when no hat equipped
+      pxBox(ctx, hx - 1, hy, 10, 2, tier === 'LEGENDARY_MYTHIC' ? '#fde047' : '#dc2626', INK);
+    }
+
+    // === FRONT ARM & EQUIPPED WEAPON (with smooth swing arc + upgrade glow!) ===
+    ctx.save();
+    ctx.translate(4 * P, (-17 + bodyY) * P);
+    const weapShape = arma?.shape;
+    if (swinging) {
+      if (weapShape === 'guante' || (!weapShape && classType === 'BRAWLER')) {
+        ctx.translate(Math.round(Math.sin(atkProg * Math.PI) * 10), -1);
+      } else if (weapShape === 'rifle') {
+        ctx.rotate(-0.08 * (1 - atkProg));
+      } else {
+        ctx.rotate(-1.35 + atkProg * 2.55);
+      }
+    } else {
+      const idleArm = Math.sin(time * 3.1 + 0.8) * 0.08;
+      ctx.rotate((weapShape === 'rifle' ? 0 : 0.1) + idleArm + armSwing * 0.04);
+    }
+
+    pxBox(ctx, -1, -1, 3, 5, coat, INK);
+    pxBox(ctx, -1, 3, 3, 3, hakiActive ? '#111827' : skin, hakiActive ? '#c026d3' : INK);
+
+    // Weapon upgrade glow aura (+5 / +7 / +12)
+    if (weaponUpg >= 5) {
+      ctx.fillStyle =
+        weaponUpg >= 12
+          ? 'rgba(251,191,36,0.42)'
+          : weaponUpg >= 8
+            ? 'rgba(56,189,248,0.34)'
+            : 'rgba(226,232,240,0.22)';
+      ctx.fillRect(4 * P, -4 * P, 16 * P, 9 * P);
+    }
+
+    if (weapShape === 'garfio') {
+      pxBox(ctx, 1, 2, 4, 4, '#b45309', INK);
+      pxBox(ctx, 5, 0, 5, 2, '#fbbf24', INK);
+      pxBox(ctx, 9, 1, 2, 5, '#fbbf24', INK);
+    } else if (weapShape === 'nonosama') {
+      pxBox(ctx, 2, -10, 2, 22, '#fde047', INK, '#ca8a04');
+      pxBox(ctx, 1, -13, 4, 3, '#38bdf8', '#fde047');
+    } else if (weapShape === 'rifle') {
+      pxBox(ctx, 1, 3, 3, 2, '#78350f', INK);
+      pxBox(ctx, 4, 1, 10, 2, wColor, INK, wShade);
+      if (swinging && atkProg < 0.45) {
+        px(ctx, 15, 0, 3, 4, '#fde047');
+        px(ctx, 16, 1, 4, 2, '#ffffff');
+      }
+    } else if (weapShape === 'curva' || weapShape === 'katana' || (!weapShape && classType === 'SWORDSMAN')) {
+      pxBox(ctx, 1, 3, 3, 2, '#78350f', INK);
+      pxBox(ctx, 4, 1, 1, 5, '#fbbf24', INK);
+      if (weapShape === 'curva') {
+        pxBox(ctx, 5, 2, 7, 2, wColor, INK, wShade);
+        pxBox(ctx, 11, 1, 6, 2, wColor, INK, wShade);
+      } else {
+        pxBox(ctx, 5, 2, 13, 2, wColor, INK, wShade);
+      }
+      px(ctx, 6, 2, 10, 1, '#f8fafc');
+    } else if (weapShape === 'baston' || (!weapShape && classType === 'NAVIGATOR')) {
+      pxBox(ctx, 2, -8, 2, 18, '#0284c7', INK);
+      px(ctx, 2, -1, 2, 5, '#f97316');
+      pxBox(ctx, 1, -11, 4, 3, wColor, '#e0f2fe');
+      if (swinging) {
+        px(ctx, 0, -14, 6, 2, '#fde047');
+        px(ctx, 5, -10, 2, 2, '#38bdf8');
+      }
+    } else {
+      // BRAWLER gauntlet / fists
+      pxBox(ctx, 0, 1, 5, 5, furiaActive || hakiActive ? '#fde047' : wColor, INK, wShade);
+      px(ctx, 1, 2, 3, 1, '#fef08a');
+      if (swinging) {
+        px(ctx, 7, 0, 3, 1, '#ffffff');
+        px(ctx, 8, 3, 4, 1, fruitDef?.auraColor || '#fde047');
+      }
+    }
+    ctx.restore();
+
+    // Dynamic stepped-pixel slash / impact smear during attack!
+    if (swinging) {
+      const smearCol = fruitDef
+        ? fruitDef.auraColor
+        : tier === 'LEGENDARY_BERSERKER'
+          ? '#4ade80'
+          : tier === 'LEGENDARY_MYTHIC'
+            ? '#fde047'
+            : accent;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.25, Math.sin(atkProg * Math.PI));
+      const r = 16;
+      for (let i = -3; i <= 3; i++) {
+        const a = i * 0.25;
+        const sx = Math.round(Math.cos(a) * r) + 4;
+        const sy = Math.round(Math.sin(a) * r) - 15 + bodyY;
+        px(ctx, sx, sy, P + 1, P + 1, smearCol);
+        px(ctx, sx + 1, sy, 2, 2, '#ffffff');
+      }
+      ctx.restore();
+    }
+
+    ctx.restore(); // end scaled flipped humanoid
+  }
+
+  // Micro HP bar, Devil Fruit dot & floating name / owner badge
+  const topY = -66 * scale - 14;
+  if (ownerName || hpRatio < 1 || tier !== 'NORMAL' || fruitDef) {
+    uiRoundRect(
+      ctx,
+      -23,
+      topY + 2,
+      46,
+      5,
+      2,
+      'rgba(9,21,34,0.88)',
+      fruitDef ? fruitDef.auraColor : tier === 'LEGENDARY_MYTHIC' ? '#fbbf24' : tier === 'LEGENDARY_BERSERKER' ? '#22c55e' : '#38bdf8',
+      1,
+    );
+    uiRoundRect(
+      ctx,
+      -22,
+      topY + 3,
+      Math.max(2, 44 * Math.max(0, Math.min(1, hpRatio))),
+      3,
+      1.5,
+      hpRatio < 0.35 ? '#ef4444' : '#4ade80',
+    );
+  }
+
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
+  const fruitTag = fruitDef ? ` · ${fruitDef.name.split(' ')[0]}` : '';
+  const label = ownerName ? `${name} · ${ownerName}` : `${name}${fruitTag}`;
+  ctx.fillStyle = '#091522';
+  ctx.fillText(label, 1, topY - 2);
+  ctx.fillStyle =
+    tier === 'LEGENDARY_MYTHIC'
+      ? '#fde047'
+      : tier === 'LEGENDARY_BERSERKER'
+        ? '#86efac'
+        : fruitDef
+          ? fruitDef.auraColor
+          : '#bae6fd';
+  ctx.fillText(label, 0, topY - 3);
+
+  ctx.restore();
+}
+
+/**
+ * Renders the Formación Dúo (Potara-style) aura orbiting a fused Captain
+ * (local or remote player).
+ */
+export function drawFusionAura(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  tier: 'NORMAL' | 'LEGENDARY_MYTHIC' | 'LEGENDARY_BERSERKER',
+  time: number,
+) {
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y - 32));
+  const pulse = 1 + Math.sin(time * 7.5) * 0.14;
+  const r = (tier === 'NORMAL' ? 46 : 58) * pulse;
+  const g = ctx.createRadialGradient(0, 0, 6, 0, 0, r);
+  const primary =
+    tier === 'LEGENDARY_MYTHIC'
+      ? '#fde047'
+      : tier === 'LEGENDARY_BERSERKER'
+        ? '#22c55e'
+        : '#38bdf8';
+  const secondary =
+    tier === 'LEGENDARY_MYTHIC'
+      ? '#38bdf8'
+      : tier === 'LEGENDARY_BERSERKER'
+        ? '#ef4444'
+        : '#f59e0b';
+
+  g.addColorStop(0, `${primary}66`);
+  g.addColorStop(0.55, `${secondary}33`);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rotating Potara fusion rings
+  ctx.strokeStyle = primary;
+  ctx.lineWidth = tier === 'NORMAL' ? 2 : 2.6;
+  ctx.beginPath();
+  ctx.ellipse(0, 6, 30 * pulse, 12, Math.sin(time * 3) * 0.25, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (tier !== 'NORMAL') {
+    ctx.strokeStyle = secondary;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 34 * pulse, 10, -Math.sin(time * 3.6) * 0.35, 0, Math.PI * 2);
+    ctx.stroke();
+    drawPixelLightning(ctx, -18, -22, 18, 12, primary, time * 8);
   }
   ctx.restore();
 }

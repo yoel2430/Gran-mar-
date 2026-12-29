@@ -4,20 +4,14 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig({
-  plugins: [
-    react(),
-    // (Mantén aquí tus otros plugins, ej: tailwindcss())
-  ], // <--- ¡Fíjate en que este corchete cierra AQUÍ con coma!
-  server: {
-    host: true,
-    allowedHosts: ['gran-mar.onrender.com', '.onrender.com']
-  },
-  preview: {
-    host: true,
-    allowedHosts: ['gran-mar.onrender.com', '.onrender.com']
-  }
-});
+export default defineConfig(() => {
+  return {
+    plugins: [
+      react(),
+      tailwindcss(),
+      // Copies src/assets into dist/ so root-relative URLs like
+      // "/src/assets/images/..." (e.g. generate_image output) still resolve
+      // in production builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',

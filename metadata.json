@@ -1,6 +1,6 @@
 {
-  "name": "Dragon Ki Online",
-  "description": "MMORPG de acción en 3D inspirado en Dragon Ball y Ngọc Rồng Online, con combate híbrido, vuelo libre, transformaciones, zonas conectadas y validación segura en el servidor.",
+  "name": "Gran Mar: Leyendas Piratas",
+  "description": "MMORPG 3D de acción pirata inspirado en Hải Tặc Tí Hon con 5 clases, Frutas del Diablo, navegación entre islas, equipo mejorable, mascotas, tripulaciones, duelos PvP y comercio.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

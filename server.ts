@@ -1,670 +1,1082 @@
+import http from 'http';
+import path from 'path';
+import fs from 'fs';
 import express from 'express';
-import http from 'node:http';
-import path from 'node:path';
-import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { WebSocketServer } from 'ws';
-import { AuthoritativeGameServer } from './server/gameServer.ts';
-import type {
-  AmuletDurationKey,
-  AmuletId,
-  CombatActionRequest,
-  DiscipleMode,
-  DiscipleSlot,
-  ItemId,
-  RaceId,
-  StatKey,
-  TradeOffer,
-  WishId,
-  WsClientMessage,
-  ZoneId,
-} from './src/shared/types.ts';
+import { WebSocketServer, WebSocket } from 'ws';
+import { createServer as createViteServer } from 'vite';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+type CombatZoneId =
+  | 'isla_inicio'
+  | 'ciudad_shell'
+  | 'villa_payaso'
+  | 'baratie'
+  | 'alabasta'
+  | 'skypiea'
+  | 'marineford';
 
-const PORT = Number(process.env.PORT ?? 3000);
-const isProd = process.env.NODE_ENV === 'production';
+interface CombatZoneMeta {
+  id: CombatZoneId;
+  name: string;
+  level: number;
+  spawnX: number;
+}
 
-async function bootstrap() {
+const COMBAT_ZONES: CombatZoneMeta[] = [
+  { id: 'isla_inicio', name: 'Bosque Pirata', level: 8, spawnX: 1280 },
+  { id: 'ciudad_shell', name: 'Costa Norte', level: 18, spawnX: 1420 },
+  { id: 'villa_payaso', name: 'Campamento Payaso', level: 28, spawnX: 1420 },
+  { id: 'baratie', name: 'Alta Mar Baratie', level: 38, spawnX: 1520 },
+  { id: 'alabasta', name: 'Desierto de Alabasta', level: 55, spawnX: 1620 },
+  { id: 'skypiea', name: 'Mar Blanco de Skypiea', level: 70, spawnX: 1620 },
+  { id: 'marineford', name: 'Plaza de Marineford', level: 85, spawnX: 1680 },
+];
+
+const WORLD_BOSS_POOL = [
+  { title: 'Rey Bestia de la Tormenta', subtitle: 'Jefe Mundial · Botín de todas las clases', color: '#dc2626', accent: '#fbbf24' },
+  { title: 'Kraken del Gran Mar', subtitle: 'Jefe Mundial · Drop épico y legendario', color: '#0284c7', accent: '#67e8f9' },
+  { title: 'Capitán Fantasma Xebec', subtitle: 'Jefe Mundial · Armadura y armas raras', color: '#7c3aed', accent: '#f472b6' },
+];
+
+const EXPEDITION_POOL = [
+  { title: 'Expedición: Reliquia del Fénix', subtitle: 'Guardián de Expedición · Cofre de clase aleatoria', color: '#ea580c', accent: '#fde047' },
+  { title: 'Expedición: Cámara de Poneglyph', subtitle: 'Guardián Ancestral · Rubíes y equipo épico', color: '#2563eb', accent: '#93c5fd' },
+  { title: 'Expedición: Cripta del Almirante', subtitle: 'Guardián de Élite · Armas balanceadas', color: '#4f46e5', accent: '#c4b5fd' },
+];
+
+const EXCURSION_POOL = [
+  { title: 'Excursión: Caravana Dorada', subtitle: 'Cofres del tesoro en zona de combate', color: '#d97706', accent: '#fef08a' },
+  { title: 'Excursión: Botín de la Flota', subtitle: 'Reclama recompensas antes de que expire', color: '#059669', accent: '#6ee7b7' },
+];
+
+interface ConnectedClient {
+  ws: WebSocket;
+  player: {
+    id: string;
+    name: string;
+    classId: string;
+    level: number;
+    bounty: number;
+    hp: number;
+    maxHp: number;
+    zoneId: string;
+    x: number;
+    y: number;
+    facing: 1 | -1;
+    moving: boolean;
+    swinging: boolean;
+    onShip: boolean;
+    shipColor: string;
+    avatarStyle?: string;
+    hairColor: string;
+    devilFruit: string | null;
+    equipment: Record<string, unknown>;
+    crewId: string | null;
+    crewName: string | null;
+    partyId: string | null;
+    emote: string | null;
+    emoteUntil: number;
+    inDuelWith: string | null;
+    lastSeen: number;
+  };
+}
+
+interface ChatMessage {
+  id: string;
+  channel: 'global' | 'zona' | 'grupo';
+  senderId: string;
+  senderName: string;
+  senderClass: string;
+  senderLevel: number;
+  zoneId?: string;
+  text: string;
+  ts: number;
+}
+
+interface PartyRecord {
+  id: string;
+  leaderId: string;
+  memberIds: string[];
+}
+
+interface ServerWorldEvent {
+  id: string;
+  kind: 'world_boss' | 'expedition' | 'excursion';
+  title: string;
+  subtitle: string;
+  zoneId: CombatZoneId;
+  zoneName: string;
+  x: number;
+  hp: number;
+  maxHp: number;
+  endsAt: number;
+  active: boolean;
+  color: string;
+  accent: string;
+  level: number;
+  participants: Set<string>;
+  claimedIds: Set<string>;
+  rewardBerries: number;
+  rewardRubies: number;
+  rewardExp: number;
+}
+
+interface CrewChatMsg {
+  id: string;
+  senderName: string;
+  text: string;
+  ts: number;
+}
+
+interface CrewMember {
+  id: string;
+  name: string;
+  classId: string;
+  level: number;
+  bounty: number;
+  rank: 'Capitán' | 'Oficial' | 'Tripulante';
+}
+
+interface CrewRecord {
+  id: string;
+  name: string;
+  motto: string;
+  emblem: { bg: string; symbol: string; border: string };
+  captainId: string;
+  captainName: string;
+  members: CrewMember[];
+  treasuryBerries: number;
+  treasuryRubies: number;
+  messages: CrewChatMsg[];
+}
+
+interface TradeOffer {
+  berries: number;
+  items: Record<string, unknown>[];
+  locked: boolean;
+  confirmed: boolean;
+}
+
+interface TradeRecord {
+  id: string;
+  aId: string;
+  bId: string;
+  offers: Record<string, TradeOffer>;
+}
+
+const PORT = Number(process.env.PORT || 3000);
+const clients = new Map<string, ConnectedClient>();
+const crews = new Map<string, CrewRecord>();
+const parties = new Map<string, PartyRecord>();
+const trades = new Map<string, TradeRecord>();
+const activeDuels = new Map<string, { aId: string; bId: string }>();
+const chatHistory: ChatMessage[] = [];
+const worldEvents = new Map<string, ServerWorldEvent>();
+let eventSeq = 1;
+
+function safeText(v: unknown, maxLen: number): string {
+  if (typeof v !== 'string') return '';
+  return v.replace(/[<>]/g, '').trim().slice(0, maxLen);
+}
+
+function safeNum(v: unknown, fallback = 0, min = -100000, max = 10000000): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function sendJson(ws: WebSocket | undefined, payload: unknown) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function broadcast(payload: unknown, excludeId?: string) {
+  const str = JSON.stringify(payload);
+  for (const [id, c] of clients) {
+    if (excludeId && id === excludeId) continue;
+    if (c.ws.readyState === WebSocket.OPEN) {
+      c.ws.send(str);
+    }
+  }
+}
+
+function serializeEvent(ev: ServerWorldEvent) {
+  return {
+    id: ev.id,
+    kind: ev.kind,
+    title: ev.title,
+    subtitle: ev.subtitle,
+    zoneId: ev.zoneId,
+    zoneName: ev.zoneName,
+    x: ev.x,
+    hp: ev.hp,
+    maxHp: ev.maxHp,
+    endsAt: ev.endsAt,
+    active: ev.active,
+    color: ev.color,
+    accent: ev.accent,
+    level: ev.level,
+    participantsCount: ev.participants.size,
+    rewardBerries: ev.rewardBerries,
+    rewardRubies: ev.rewardRubies,
+    rewardExp: ev.rewardExp,
+    claimedIds: Array.from(ev.claimedIds),
+  };
+}
+
+function getSerializedEvents() {
+  return Array.from(worldEvents.values()).filter((e) => e.active).map(serializeEvent);
+}
+
+function spawnEvent(kind: 'world_boss' | 'expedition' | 'excursion', avoidZones: Set<string>) {
+  const candidates = COMBAT_ZONES.filter((z) => !avoidZones.has(z.id));
+  const pool = candidates.length > 0 ? candidates : COMBAT_ZONES;
+  const zone = pool[Math.floor(Math.random() * pool.length)];
+  const now = Date.now();
+  const id = `ev_${kind}_${eventSeq++}_${now}`;
+  const xOffset = Math.round((Math.random() - 0.5) * 420);
+
+  if (kind === 'world_boss') {
+    const tpl = WORLD_BOSS_POOL[Math.floor(Math.random() * WORLD_BOSS_POOL.length)];
+    const maxHp = 18000 + zone.level * 1450;
+    const ev: ServerWorldEvent = {
+      id,
+      kind,
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      zoneId: zone.id,
+      zoneName: zone.name,
+      x: Math.max(460, zone.spawnX + xOffset),
+      hp: maxHp,
+      maxHp,
+      endsAt: now + 10 * 60 * 1000,
+      active: true,
+      color: tpl.color,
+      accent: tpl.accent,
+      level: zone.level,
+      participants: new Set(),
+      claimedIds: new Set(),
+      rewardBerries: 3800 + zone.level * 120,
+      rewardRubies: 24 + Math.floor(zone.level / 5),
+      rewardExp: 1400 + zone.level * 60,
+    };
+    worldEvents.set(id, ev);
+    return ev;
+  }
+
+  if (kind === 'expedition') {
+    const tpl = EXPEDITION_POOL[Math.floor(Math.random() * EXPEDITION_POOL.length)];
+    const maxHp = 9500 + zone.level * 820;
+    const ev: ServerWorldEvent = {
+      id,
+      kind,
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      zoneId: zone.id,
+      zoneName: zone.name,
+      x: Math.max(460, zone.spawnX + xOffset),
+      hp: maxHp,
+      maxHp,
+      endsAt: now + 8 * 60 * 1000,
+      active: true,
+      color: tpl.color,
+      accent: tpl.accent,
+      level: zone.level,
+      participants: new Set(),
+      claimedIds: new Set(),
+      rewardBerries: 2200 + zone.level * 80,
+      rewardRubies: 14 + Math.floor(zone.level / 8),
+      rewardExp: 900 + zone.level * 40,
+    };
+    worldEvents.set(id, ev);
+    return ev;
+  }
+
+  const tpl = EXCURSION_POOL[Math.floor(Math.random() * EXCURSION_POOL.length)];
+  const ev: ServerWorldEvent = {
+    id,
+    kind: 'excursion',
+    title: tpl.title,
+    subtitle: tpl.subtitle,
+    zoneId: zone.id,
+    zoneName: zone.name,
+    x: Math.max(460, zone.spawnX + xOffset),
+    hp: 100,
+    maxHp: 100,
+    endsAt: now + 5 * 60 * 1000,
+    active: true,
+    color: tpl.color,
+    accent: tpl.accent,
+    level: zone.level,
+    participants: new Set(),
+    claimedIds: new Set(),
+    rewardBerries: 850 + zone.level * 30,
+    rewardRubies: 6 + Math.floor(zone.level / 15),
+    rewardExp: 320 + zone.level * 16,
+  };
+  worldEvents.set(id, ev);
+  return ev;
+}
+
+function ensureEvents() {
+  const now = Date.now();
+  let changed = false;
+  for (const [id, ev] of worldEvents) {
+    if (!ev.active || ev.endsAt <= now) {
+      worldEvents.delete(id);
+      changed = true;
+    }
+  }
+  const active = Array.from(worldEvents.values()).filter((e) => e.active);
+  const usedZones = new Set(active.map((e) => e.zoneId));
+  const kinds: ('world_boss' | 'expedition' | 'excursion')[] = ['world_boss', 'expedition', 'excursion'];
+  for (const k of kinds) {
+    if (!active.some((e) => e.kind === k)) {
+      const created = spawnEvent(k, usedZones);
+      usedZones.add(created.zoneId);
+      changed = true;
+    }
+  }
+  if (changed) {
+    broadcast({ type: 'events:update', events: getSerializedEvents() });
+  }
+}
+
+// Initialize initial server-authoritative combat-zone events immediately
+ensureEvents();
+setInterval(() => {
+  ensureEvents();
+}, 2000);
+
+function serializeParty(party: PartyRecord | null) {
+  if (!party) return null;
+  const members = party.memberIds
+    .map((id) => clients.get(id)?.player)
+    .filter((p): p is ConnectedClient['player'] => Boolean(p))
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      classId: p.classId,
+      level: p.level,
+      zoneId: p.zoneId,
+      hp: p.hp,
+      maxHp: p.maxHp,
+    }));
+  if (members.length === 0) return null;
+  return { id: party.id, leaderId: party.leaderId, members };
+}
+
+function broadcastParty(party: PartyRecord) {
+  const payload = { type: 'party:sync', party: serializeParty(party) };
+  for (const mid of party.memberIds) {
+    const c = clients.get(mid);
+    if (c) sendJson(c.ws, payload);
+  }
+}
+
+function removeFromParty(playerId: string) {
+  const c = clients.get(playerId);
+  const partyId = c?.player.partyId;
+  if (c) c.player.partyId = null;
+  if (!partyId) return;
+  const party = parties.get(partyId);
+  if (!party) return;
+  party.memberIds = party.memberIds.filter((id) => id !== playerId);
+  if (c) sendJson(c.ws, { type: 'party:sync', party: null });
+  if (party.memberIds.length === 0) {
+    parties.delete(partyId);
+  } else {
+    if (party.leaderId === playerId) party.leaderId = party.memberIds[0];
+    broadcastParty(party);
+  }
+}
+
+function broadcastCrew(crew: CrewRecord) {
+  const payload = { type: 'crew:update', crew };
+  for (const m of crew.members) {
+    const c = clients.get(m.id);
+    if (c) sendJson(c.ws, payload);
+  }
+  broadcast({ type: 'crew:list', crews: getCrewSummaries() });
+}
+
+function getCrewSummaries() {
+  return Array.from(crews.values()).map((c) => ({
+    id: c.id,
+    name: c.name,
+    motto: c.motto,
+    emblem: c.emblem,
+    captainName: c.captainName,
+    memberCount: c.members.length,
+    treasuryBerries: c.treasuryBerries,
+    treasuryRubies: c.treasuryRubies,
+  }));
+}
+
+async function start() {
   const app = express();
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json());
 
-  const gameServer = new AuthoritativeGameServer();
-  gameServer.start();
-
-  // --- Authoritative REST API endpoints ---
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
+    res.json({
+      ok: true,
+      onlinePlayers: clients.size,
+      crewsCount: crews.size,
+      activeEvents: getSerializedEvents().length,
+    });
   });
 
-  app.get('/api/events/active', (_req, res) => {
-    res.json({ ok: true, event: gameServer.getActiveWorldEvent() });
+  app.get('/api/crews', (_req, res) => {
+    res.json({ crews: getCrewSummaries() });
   });
 
-  app.post('/api/auth/character', (req, res) => {
-    const { playerId, name, race, savedState } = req.body as {
-      playerId?: string;
-      name?: string;
-      race?: RaceId;
-      savedState?: Record<string, unknown>;
-    };
-    const result = gameServer.createOrLoadCharacter({ playerId, name, race, savedState });
-    res.json({ ok: true, ...result });
-  });
-
-  app.get('/api/player/:id', (req, res) => {
-    const player = gameServer.getPlayer(req.params.id);
-    if (!player) {
-      res.status(404).json({ ok: false, reason: 'Jugador no encontrado.' });
-      return;
-    }
-    res.json({ ok: true, player });
-  });
-
-  app.post('/api/combat/action', (req, res) => {
-    const payload = req.body as CombatActionRequest;
-    if (!payload || !payload.playerId || !payload.action) {
-      res.status(400).json({ ok: false, reason: 'Solicitud de combate inválida.' });
-      return;
-    }
-    const result = gameServer.processCombatAction(payload);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/stats/upgrade', (req, res) => {
-    const { playerId, stat } = req.body as { playerId?: string; stat?: StatKey };
-    if (!playerId || !stat) {
-      res.status(400).json({ ok: false, reason: 'Parámetros inválidos.' });
-      return;
-    }
-    const result = gameServer.upgradeStat(playerId, stat);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/charge/tick', (req, res) => {
-    const { playerId, isCharging } = req.body as { playerId?: string; isCharging?: boolean };
-    if (!playerId) {
-      res.status(400).json({ ok: false });
-      return;
-    }
-    res.json(gameServer.chargeTick(playerId, Boolean(isCharging)));
-  });
-
-  app.post('/api/loot/pickup', (req, res) => {
-    const { playerId, lootId } = req.body as { playerId?: string; lootId?: string };
-    if (!playerId || !lootId) {
-      res.status(400).json({ ok: false });
-      return;
-    }
-    res.json(gameServer.pickupLoot(playerId, lootId));
-  });
-
-  app.post('/api/quest/interact', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) {
-      res.status(400).json({ ok: false });
-      return;
-    }
-    res.json(gameServer.interactNpc(playerId));
-  });
-
-  app.post('/api/zone/travel', (req, res) => {
-    const { playerId, targetZoneId } = req.body as {
-      playerId?: string;
-      targetZoneId?: ZoneId;
-    };
-    if (!playerId || !targetZoneId) {
-      res.status(400).json({ ok: false, reason: 'Zona inválida.' });
-      return;
-    }
-    const result = gameServer.travelZone(playerId, targetZoneId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/player/respawn', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) {
-      res.status(400).json({ ok: false });
-      return;
-    }
-    const result = gameServer.respawnPlayer(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/shop/buy', (req, res) => {
-    const { playerId, itemId } = req.body as { playerId?: string; itemId?: ItemId };
-    if (!playerId || !itemId) {
-      res.status(400).json({ ok: false, reason: 'Parámetros inválidos.' });
-      return;
-    }
-    const result = gameServer.buyShopItem(playerId, itemId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/inventory/equip', (req, res) => {
-    const { playerId, itemId } = req.body as { playerId?: string; itemId?: ItemId };
-    if (!playerId || !itemId) {
-      res.status(400).json({ ok: false, reason: 'Parámetros inválidos.' });
-      return;
-    }
-    const result = gameServer.toggleEquipItem(playerId, itemId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/equipment/upgrade', (req, res) => {
-    const { playerId, itemId } = req.body as { playerId?: string; itemId?: ItemId };
-    if (!playerId || !itemId) {
-      res.status(400).json({ ok: false, reason: 'Parámetros inválidos.' });
-      return;
-    }
-    const result = gameServer.upgradeEquipmentStar(playerId, itemId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/dragonball/collect', (req, res) => {
-    const { playerId, ballId } = req.body as { playerId?: string; ballId?: string };
-    if (!playerId || !ballId) {
-      res.status(400).json({ ok: false, reason: 'Parámetros inválidos.' });
-      return;
-    }
-    const result = gameServer.collectDragonBall(playerId, ballId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/shenlong/wish', (req, res) => {
-    const { playerId, wishId, wishIds } = req.body as { playerId?: string; wishId?: WishId; wishIds?: WishId[] };
-    if (!playerId || !wishId) {
-      res.status(400).json({ ok: false, reason: 'Parámetros inválidos.' });
-      return;
-    }
-    const result = gameServer.summonWish(playerId, wishId, wishIds);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  // --- Fase 12: Discípulo (Đệ Tử) ---
-  app.post('/api/disciple/mode', (req, res) => {
-    const { playerId, mode } = req.body as { playerId?: string; mode?: DiscipleMode };
-    if (!playerId || !mode) return void res.status(400).json({ ok: false, reason: 'Parámetros inválidos.' });
-    const result = gameServer.setDiscipleMode(playerId, mode);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/disciple/customize', (req, res) => {
-    const { playerId, name, race } = req.body as { playerId?: string; name?: string; race?: RaceId };
-    if (!playerId) return void res.status(400).json({ ok: false, reason: 'Parámetros inválidos.' });
-    const result = gameServer.customizeDisciple(playerId, { name, race });
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/disciple/upgrade', (req, res) => {
-    const { playerId, stat } = req.body as { playerId?: string; stat?: StatKey };
-    if (!playerId || !stat) return void res.status(400).json({ ok: false, reason: 'Parámetros inválidos.' });
-    const result = gameServer.upgradeDiscipleStat(playerId, stat);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/disciple/equip', (req, res) => {
-    const { playerId, itemId } = req.body as { playerId?: string; itemId?: ItemId };
-    if (!playerId || !itemId) return void res.status(400).json({ ok: false, reason: 'Parámetros inválidos.' });
-    const result = gameServer.equipDiscipleItem(playerId, itemId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/disciple/unequip', (req, res) => {
-    const { playerId, slot } = req.body as { playerId?: string; slot?: DiscipleSlot };
-    if (!playerId || !slot) return void res.status(400).json({ ok: false, reason: 'Parámetros inválidos.' });
-    const result = gameServer.unequipDiscipleSlot(playerId, slot);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  // --- Fase 8 & 12: Fusión Pothala / Danza ---
-  app.post('/api/fusion/pothala', (req, res) => {
-    const { playerId, kind } = req.body as { playerId?: string; kind?: 'pothala' | 'dance' };
-    if (!playerId) return void res.status(400).json({ ok: false, reason: 'Parámetros inválidos.' });
-    const result = gameServer.triggerPothalaFusion(playerId, kind === 'dance' ? 'dance' : 'pothala');
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/fusion/cancel', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    res.json(gameServer.cancelFusion(playerId));
-  });
-
-  // --- Fase 8 & 9: Social Snapshot (Party, Clan, Torneo, Comercio) ---
-  app.get('/api/social/:playerId', (req, res) => {
-    res.json({ ok: true, ...gameServer.getSocialSnapshot(req.params.playerId) });
-  });
-
-  app.post('/api/party/invite', (req, res) => {
-    const { playerId, targetPlayerId } = req.body as { playerId?: string; targetPlayerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.inviteParty(playerId, targetPlayerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/party/leave', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    res.json(gameServer.leaveParty(playerId));
-  });
-
-  app.post('/api/clan/create', (req, res) => {
-    const { playerId, name, tag, payWith } = req.body as { playerId?: string; name?: string; tag?: string; payWith?: 'zeni' | 'gems' };
-    if (!playerId || !name || !tag) return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    const result = gameServer.createClan(playerId, name, tag, payWith === 'gems' ? 'gems' : 'zeni');
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/clan/join', (req, res) => {
-    const { playerId, clanId } = req.body as { playerId?: string; clanId?: string };
-    if (!playerId || !clanId) return void res.status(400).json({ ok: false });
-    const result = gameServer.joinClan(playerId, clanId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/clan/leave', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    res.json(gameServer.leaveClan(playerId));
-  });
-
-  app.post('/api/clan/donate', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.donateClan(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/clan/chat', (req, res) => {
-    const { playerId, text } = req.body as { playerId?: string; text?: string };
-    if (!playerId || !text) return void res.status(400).json({ ok: false, reason: 'Mensaje vacío.' });
-    const result = gameServer.sendClanChat(playerId, text);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  // --- Fase 9: Torneo PvP ---
-  app.post('/api/tournament/start', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.startTournament(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/tournament/strike', (req, res) => {
-    const { playerId, power } = req.body as { playerId?: string; power?: 'normal' | 'heavy' };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.tournamentStrike(playerId, power === 'heavy' ? 'heavy' : 'normal');
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/tournament/leave', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    res.json(gameServer.leaveTournament(playerId));
-  });
-
-  // --- Fase 9: Comercio Seguro ---
-  app.post('/api/trade/open', (req, res) => {
-    const { playerId, partnerId } = req.body as { playerId?: string; partnerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.openTrade(playerId, partnerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/trade/offer', (req, res) => {
-    const { playerId, offer } = req.body as { playerId?: string; offer?: TradeOffer };
-    if (!playerId || !offer) return void res.status(400).json({ ok: false });
-    const result = gameServer.updateTradeOffer(playerId, offer);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/trade/lock', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.lockTrade(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/trade/confirm', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.confirmTrade(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/trade/cancel', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    res.json(gameServer.cancelTrade(playerId));
-  });
-
-  // --- Actividades Diarias: Cofres Ocultos y Habitación del Tiempo ---
-  app.get('/api/adventure/state/:playerId', (req, res) => {
-    res.json(gameServer.getAdventureState(req.params.playerId));
-  });
-
-  app.post('/api/adventure/chest/open', (req, res) => {
-    const { playerId, chestId } = req.body as { playerId?: string; chestId?: string };
-    if (!playerId || !chestId) return void res.status(400).json({ ok: false });
-    const result = gameServer.openHiddenChest(playerId, chestId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/adventure/timechamber/toggle', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.toggleTimeChamber(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/adventure/goal/claim', (req, res) => {
-    const { playerId, goalId } = req.body as { playerId?: string; goalId?: string };
-    if (!playerId || !goalId) return void res.status(400).json({ ok: false });
-    const result = gameServer.claimGoal(playerId, goalId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  // --- Excursión Dimensional & Cuartel Patrulla Roja 3D en Tiempo Real ---
-  app.post('/api/excursion/enter', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.enterExcursion(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/red-ribbon/enter', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.enterRedRibbonRaid(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/excursion/leave', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.leaveExcursion(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  // --- Fase 16: Semillas del Ermitaño (Nv. 1–10) y Amuletos Temporales (Bùa - Bà Hạt Mít) ---
-  app.post('/api/amulets/buy', (req, res) => {
-    const { playerId, amuletId, durationKey } = req.body as {
-      playerId?: string;
-      amuletId?: AmuletId;
-      durationKey?: AmuletDurationKey;
-    };
-    if (!playerId || !amuletId || !durationKey) {
-      return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    }
-    const result = gameServer.buyAmulet(playerId, amuletId, durationKey);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/senzu/upgrade', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false, reason: 'playerId requerido.' });
-    const result = gameServer.upgradeSenzuLevel(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  // --- Fase 17: 16 Sub-zonas, 26 Misiones Principales y Loot Tables ---
-  app.post('/api/world/subzone/travel', (req, res) => {
-    const { playerId, subZoneId } = req.body as { playerId?: string; subZoneId?: string };
-    if (!playerId || !subZoneId) {
-      return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    }
-    const result = gameServer.travelSubZone(playerId, subZoneId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/world/quest/complete', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false, reason: 'playerId requerido.' });
-    const result = gameServer.completeStoryQuest(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/world/bounty/accept', (req, res) => {
-    const { playerId, bountyId } = req.body as { playerId?: string; bountyId?: string };
-    if (!playerId || !bountyId) {
-      return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    }
-    const result = gameServer.acceptBounty(playerId, bountyId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/world/bounty/complete', (req, res) => {
-    const { playerId, bountyId } = req.body as { playerId?: string; bountyId?: string };
-    if (!playerId || !bountyId) {
-      return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    }
-    const result = gameServer.completeBounty(playerId, bountyId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/npc/gran-patriarca/unlock-limit', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) {
-      return void res.status(400).json({ ok: false, reason: 'playerId requerido.' });
-    }
-    const result = gameServer.unlockPowerLimit(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/shop/gems/buy', (req, res) => {
-    const { playerId, offerId } = req.body as { playerId?: string; offerId?: string };
-    if (!playerId || !offerId) {
-      return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    }
-    const result = gameServer.buyGemShopItem(playerId, offerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  // --- NRO Skills, Master Books & Secret Scroll ---
-  app.get('/api/master/books/:playerId', (req, res) => {
-    const result = gameServer.getMasterBooks(req.params.playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/master/buy-book', (req, res) => {
-    const { playerId, bookId, payWith } = req.body as { playerId?: string; bookId?: string; payWith?: 'zeni' | 'gems' };
-    if (!playerId || !bookId) return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    const result = gameServer.buySkillBook(playerId, bookId, payWith === 'gems' ? 'gems' : 'zeni');
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/skills/learn-book', (req, res) => {
-    const { playerId, bookId } = req.body as { playerId?: string; bookId?: string };
-    if (!playerId || !bookId) return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    const result = gameServer.learnSkillBook(playerId, bookId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/skills/craft-secret', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false, reason: 'playerId requerido.' });
-    const result = gameServer.craftSecretScroll(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  // --- Equipment Forge (+1..+8, Safeguard, Star Perforation, Gem Socketing) ---
-  app.post('/api/forge/enhance', (req, res) => {
-    const { playerId, itemId, useSafeguard } = req.body as { playerId?: string; itemId?: ItemId; useSafeguard?: boolean };
-    if (!playerId || !itemId) return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    const result = gameServer.enhanceEquipment(playerId, itemId, Boolean(useSafeguard));
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/forge/perforate', (req, res) => {
-    const { playerId, itemId } = req.body as { playerId?: string; itemId?: ItemId };
-    if (!playerId || !itemId) return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    const result = gameServer.perforateEquipmentStar(playerId, itemId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/forge/socket', (req, res) => {
-    const { playerId, itemId, gemColor } = req.body as { playerId?: string; itemId?: ItemId; gemColor?: 'red' | 'yellow' | 'green' | 'blue' | 'purple' | 'white' };
-    if (!playerId || !itemId || !gemColor) return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    const result = gameServer.socketEquipmentGem(playerId, itemId, gemColor);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/forge/buy-gem', (req, res) => {
-    const { playerId, gemColor } = req.body as { playerId?: string; gemColor?: 'red' | 'yellow' | 'green' | 'blue' | 'purple' | 'white' };
-    if (!playerId || !gemColor) return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    const result = gameServer.buyStarGem(playerId, gemColor);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/forge/buy-safeguard', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false, reason: 'playerId requerido.' });
-    const result = gameServer.buySafeguardStone(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/uranai/craft', (req, res) => {
-    const { playerId, recipeId } = req.body as { playerId?: string; recipeId?: string };
-    if (!playerId || !recipeId) return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    const result = gameServer.craftSpecialEquipment(playerId, recipeId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/shenlong/toggle-aura', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false, reason: 'playerId requerido.' });
-    const result = gameServer.toggleShenlongAura(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  // --- Metamoru / Potara Player Fusion & Copilot Support ---
-  app.post('/api/fusion/learn-dance', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.learnFusionDance(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/fusion/request', (req, res) => {
-    const { playerId, targetPlayerId, kind } = req.body as { playerId?: string; targetPlayerId?: string; kind?: 'dance' | 'pothala' };
-    if (!playerId || !targetPlayerId) return void res.status(400).json({ ok: false, reason: 'Datos incompletos.' });
-    const result = gameServer.requestPlayerFusion(playerId, targetPlayerId, kind === 'pothala' ? 'pothala' : 'dance');
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/fusion/respond', (req, res) => {
-    const { playerId, requestId, accept } = req.body as { playerId?: string; requestId?: string; accept?: boolean };
-    if (!playerId || !requestId) return void res.status(400).json({ ok: false });
-    const result = gameServer.respondPlayerFusion(playerId, requestId, Boolean(accept));
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/fusion/copilot', (req, res) => {
-    const { playerId, action } = req.body as { playerId?: string; action?: 'heal' | 'recharge_ki' | 'support_blast' };
-    if (!playerId || !action) return void res.status(400).json({ ok: false });
-    const result = gameServer.copilotSupportAction(playerId, action);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  // --- Clans (Bang Hội): Ranks, Senzu Donations, Leader Teleport, Dungeon & War ---
-  app.post('/api/clan/promote', (req, res) => {
-    const { playerId, targetMemberId, role } = req.body as { playerId?: string; targetMemberId?: string; role?: 'captain' | 'member' };
-    if (!playerId || !targetMemberId || !role) return void res.status(400).json({ ok: false });
-    const result = gameServer.promoteClanMember(playerId, targetMemberId, role);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/clan/kick', (req, res) => {
-    const { playerId, targetMemberId } = req.body as { playerId?: string; targetMemberId?: string };
-    if (!playerId || !targetMemberId) return void res.status(400).json({ ok: false });
-    const result = gameServer.kickClanMember(playerId, targetMemberId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/clan/teleport-leader', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.teleportToClanLeader(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/clan/senzu/request', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.requestClanSenzu(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/clan/senzu/donate', (req, res) => {
-    const { playerId, requestId } = req.body as { playerId?: string; requestId?: string };
-    if (!playerId || !requestId) return void res.status(400).json({ ok: false });
-    const result = gameServer.donateClanSenzu(playerId, requestId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/clan/dungeon/red-ribbon', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.enterClanRedRibbonDungeon(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/clan/war/join', (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    if (!playerId) return void res.status(400).json({ ok: false });
-    const result = gameServer.startOrJoinClanWar(playerId);
-    res.status(result.ok ? 200 : 400).json(result);
-  });
-
-  app.post('/api/clan/war/capture', (req, res) => {
-    const { playerId, crystalId } = req.body as { playerId?: string; crystalId?: 'norte' | 'centro' | 'sur' };
-    if (!playerId || !crystalId) return void res.status(400).json({ ok: false });
-    const result = gameServer.captureClanWarCrystal(playerId, crystalId);
-    res.status(result.ok ? 200 : 400).json(result);
+  app.get('/api/events', (_req, res) => {
+    res.json({ events: getSerializedEvents() });
   });
 
   const server = http.createServer(app);
-
-  // --- WebSocket Real-Time Multiplayer Sync ---
   const wss = new WebSocketServer({ server, path: '/ws' });
+
   wss.on('connection', (ws) => {
-    const client = gameServer.registerSocket(ws);
+    let playerId: string | null = null;
+
     ws.on('message', (raw) => {
+      let msg: Record<string, unknown>;
       try {
-        const msg = JSON.parse(String(raw)) as WsClientMessage;
-        if (msg.type === 'join' && msg.playerId && msg.zoneId) {
-          gameServer.handleWsJoin(client, msg.playerId, msg.zoneId);
-        } else if (msg.type === 'move' && msg.playerId && msg.position) {
-          gameServer.handleWsMove(
-            client,
-            msg.playerId,
-            msg.position,
-            msg.rotationY,
-            msg.isFlying,
-            msg.isCharging,
-          );
-        }
+        msg = JSON.parse(raw.toString());
       } catch {
-        // Ignore malformed packets safely
+        return;
+      }
+
+      const type = String(msg.type || '');
+
+      if (type === 'player:join') {
+        const p = (msg.player || {}) as Record<string, unknown>;
+        const id = safeText(p.id, 48);
+        if (!id) return;
+        playerId = id;
+        const crewId = typeof p.crewId === 'string' && crews.has(p.crewId) ? p.crewId : null;
+        const crew = crewId ? crews.get(crewId) || null : null;
+
+        const record: ConnectedClient = {
+          ws,
+          player: {
+            id,
+            name: safeText(p.name, 24) || 'Pirata',
+            classId: safeText(p.classId, 20) || 'espadachin',
+            level: safeNum(p.level, 1, 1, 999),
+            bounty: safeNum(p.bounty, 0, 0, 999999999),
+            hp: safeNum(p.hp, 100, 0, 1000000),
+            maxHp: safeNum(p.maxHp, 100, 1, 1000000),
+            zoneId: safeText(p.zoneId, 40) || 'puerto_molino',
+            x: safeNum(p.x, 180, -200, 8000),
+            y: safeNum(p.y, 440, -200, 2000),
+            facing: Number(p.facing) === -1 ? -1 : 1,
+            moving: Boolean(p.moving),
+            swinging: Boolean(p.swinging),
+            onShip: Boolean(p.onShip),
+            shipColor: safeText(p.shipColor, 16) || '#2563eb',
+            avatarStyle: p.avatarStyle ? safeText(p.avatarStyle, 32) : undefined,
+            hairColor: safeText(p.hairColor, 16) || '#0f172a',
+            devilFruit: p.devilFruit ? safeText(p.devilFruit, 24) : null,
+            equipment: (p.equipment && typeof p.equipment === 'object' ? p.equipment : {}) as Record<string, unknown>,
+            crewId: crew ? crew.id : null,
+            crewName: crew ? crew.name : null,
+            partyId: null,
+            emote: null,
+            emoteUntil: 0,
+            inDuelWith: null,
+            lastSeen: Date.now(),
+          },
+        };
+        clients.set(id, record);
+
+        const others = Array.from(clients.values())
+          .filter((c) => c.player.id !== id)
+          .map((c) => c.player);
+
+        sendJson(ws, {
+          type: 'world:init',
+          players: others,
+          crews: getCrewSummaries(),
+          myCrew: crew,
+          events: getSerializedEvents(),
+          chatHistory: chatHistory.slice(-40),
+          myParty: null,
+        });
+
+        broadcast({ type: 'player:updated', player: record.player }, id);
+        return;
+      }
+
+      if (!playerId) return;
+      const client = clients.get(playerId);
+      if (!client) return;
+
+      if (type === 'player:state') {
+        const s = (msg.state || {}) as Record<string, unknown>;
+        const p = client.player;
+        if (s.name !== undefined) p.name = safeText(s.name, 24) || p.name;
+        if (s.classId !== undefined) p.classId = safeText(s.classId, 20) || p.classId;
+        if (s.level !== undefined) p.level = safeNum(s.level, p.level, 1, 999);
+        if (s.bounty !== undefined) p.bounty = safeNum(s.bounty, p.bounty, 0, 999999999);
+        if (s.hp !== undefined) p.hp = safeNum(s.hp, p.hp, 0, 1000000);
+        if (s.maxHp !== undefined) p.maxHp = safeNum(s.maxHp, p.maxHp, 1, 1000000);
+        if (s.zoneId !== undefined) p.zoneId = safeText(s.zoneId, 40) || p.zoneId;
+        if (s.x !== undefined) p.x = safeNum(s.x, p.x, -200, 8000);
+        if (s.y !== undefined) p.y = safeNum(s.y, p.y, -200, 2000);
+        if (s.facing !== undefined) p.facing = Number(s.facing) === -1 ? -1 : 1;
+        if (s.moving !== undefined) p.moving = Boolean(s.moving);
+        if (s.swinging !== undefined) p.swinging = Boolean(s.swinging);
+        if (s.onShip !== undefined) p.onShip = Boolean(s.onShip);
+        if (s.shipColor !== undefined) p.shipColor = safeText(s.shipColor, 16) || p.shipColor;
+        if (s.avatarStyle !== undefined) p.avatarStyle = safeText(s.avatarStyle, 32) || undefined;
+        if (s.hairColor !== undefined) p.hairColor = safeText(s.hairColor, 16) || p.hairColor;
+        if (s.devilFruit !== undefined) p.devilFruit = s.devilFruit ? safeText(s.devilFruit, 24) : null;
+        if (s.equipment && typeof s.equipment === 'object') {
+          p.equipment = s.equipment as Record<string, unknown>;
+        }
+        p.lastSeen = Date.now();
+        broadcast({ type: 'player:updated', player: p }, playerId);
+        return;
+      }
+
+      if (type === 'player:emote') {
+        const emote = safeText(msg.emote, 8);
+        if (!emote) return;
+        client.player.emote = emote;
+        client.player.emoteUntil = Date.now() + 2800;
+        broadcast({ type: 'player:emote', id: playerId, emote });
+        return;
+      }
+
+      if (type === 'chat:send') {
+        const text = safeText(msg.text, 220);
+        if (!text) return;
+        const rawChannel = String(msg.channel || 'global');
+        const channel: ChatMessage['channel'] =
+          rawChannel === 'zona' || rawChannel === 'grupo' ? rawChannel : 'global';
+        const chatMsg: ChatMessage = {
+          id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          channel,
+          senderId: playerId,
+          senderName: client.player.name,
+          senderClass: client.player.classId,
+          senderLevel: client.player.level,
+          zoneId: channel === 'zona' ? client.player.zoneId : undefined,
+          text,
+          ts: Date.now(),
+        };
+
+        if (channel === 'global') {
+          chatHistory.push(chatMsg);
+          if (chatHistory.length > 60) chatHistory.splice(0, chatHistory.length - 60);
+          broadcast({ type: 'chat:msg', msg: chatMsg });
+        } else if (channel === 'zona') {
+          const z = client.player.zoneId;
+          for (const c of clients.values()) {
+            if (c.player.zoneId === z) sendJson(c.ws, { type: 'chat:msg', msg: chatMsg });
+          }
+        } else if (channel === 'grupo') {
+          const pid = client.player.partyId;
+          if (!pid) {
+            sendJson(ws, { type: 'server:notice', text: 'No estás en ningún grupo.' });
+            return;
+          }
+          const party = parties.get(pid);
+          if (!party) return;
+          for (const mid of party.memberIds) {
+            const c = clients.get(mid);
+            if (c) sendJson(c.ws, { type: 'chat:msg', msg: chatMsg });
+          }
+        }
+        return;
+      }
+
+      // Parties (Grupos)
+      if (type === 'party:invite') {
+        const targetId = safeText(msg.targetId, 48);
+        const target = clients.get(targetId);
+        if (!target || targetId === playerId) return;
+        sendJson(target.ws, {
+          type: 'party:invite',
+          fromId: playerId,
+          fromName: client.player.name,
+          fromLevel: client.player.level,
+        });
+        sendJson(ws, { type: 'server:notice', text: `Invitación de grupo enviada a ${target.player.name}.` });
+        return;
+      }
+
+      if (type === 'party:respond') {
+        const fromId = safeText(msg.fromId, 48);
+        const accept = Boolean(msg.accept);
+        const inviter = clients.get(fromId);
+        if (!inviter) return;
+        if (!accept) {
+          sendJson(inviter.ws, { type: 'server:notice', text: `${client.player.name} rechazó tu invitación de grupo.` });
+          return;
+        }
+        removeFromParty(playerId);
+        let party: PartyRecord | undefined = inviter.player.partyId ? parties.get(inviter.player.partyId) : undefined;
+        if (!party) {
+          const pid = `party_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+          party = { id: pid, leaderId: inviter.player.id, memberIds: [inviter.player.id] };
+          parties.set(pid, party);
+          inviter.player.partyId = pid;
+        }
+        if (party.memberIds.length >= 4) {
+          sendJson(ws, { type: 'server:notice', text: 'El grupo ya está lleno (máx. 4 jugadores).' });
+          return;
+        }
+        if (!party.memberIds.includes(playerId)) {
+          party.memberIds.push(playerId);
+        }
+        client.player.partyId = party.id;
+        broadcastParty(party);
+        broadcast({ type: 'player:updated', player: inviter.player });
+        broadcast({ type: 'player:updated', player: client.player });
+        return;
+      }
+
+      if (type === 'party:leave') {
+        removeFromParty(playerId);
+        broadcast({ type: 'player:updated', player: client.player });
+        return;
+      }
+
+      // Server-authoritative Special World Events (combat zones ONLY)
+      if (type === 'event:hit') {
+        const eventId = safeText(msg.eventId, 80);
+        const ev = worldEvents.get(eventId);
+        if (!ev || !ev.active || ev.kind === 'excursion') return;
+        if (client.player.zoneId !== ev.zoneId) return;
+        const rawDmg = Math.max(1, Math.min(2500, Math.round(safeNum(msg.damage, 10, 1, 2500))));
+        // Boss armor mitigation so World Bosses & Expedition Guardians feel genuinely tough
+        const resistMult = ev.kind === 'world_boss' ? 0.65 : 0.8;
+        const dmgCap = ev.kind === 'world_boss' ? 1600 : 1800;
+        const dmg = Math.max(1, Math.min(dmgCap, Math.round(rawDmg * resistMult)));
+        ev.participants.add(playerId);
+        ev.hp = Math.max(0, ev.hp - dmg);
+        if (ev.hp <= 0) {
+          ev.active = false;
+          const payloadBase = {
+            type: 'event:completed',
+            eventId: ev.id,
+            kind: ev.kind,
+            title: ev.title,
+            zoneName: ev.zoneName,
+            rewardBerries: ev.rewardBerries,
+            rewardRubies: ev.rewardRubies,
+            rewardExp: ev.rewardExp,
+          };
+          for (const [cid, c] of clients) {
+            sendJson(c.ws, { ...payloadBase, wonReward: ev.participants.has(cid) });
+          }
+          worldEvents.delete(eventId);
+          ensureEvents();
+        } else {
+          broadcast({ type: 'events:update', events: getSerializedEvents() });
+        }
+        return;
+      }
+
+      if (type === 'event:claim') {
+        const eventId = safeText(msg.eventId, 80);
+        const ev = worldEvents.get(eventId);
+        if (!ev || !ev.active || ev.kind !== 'excursion') return;
+        if (client.player.zoneId !== ev.zoneId) return;
+        if (ev.claimedIds.has(playerId)) {
+          sendJson(ws, { type: 'server:notice', text: 'Ya reclamaste el cofre de esta excursión.' });
+          return;
+        }
+        ev.claimedIds.add(playerId);
+        ev.participants.add(playerId);
+        sendJson(ws, {
+          type: 'event:claim_ok',
+          eventId: ev.id,
+          title: ev.title,
+          berries: ev.rewardBerries,
+          rubies: ev.rewardRubies,
+          exp: ev.rewardExp,
+        });
+        broadcast({ type: 'events:update', events: getSerializedEvents() });
+        return;
+      }
+
+      if (type === 'crew:create') {
+        const name = safeText(msg.name, 28);
+        const motto = safeText(msg.motto, 80) || 'Rumbo al tesoro del Gran Mar';
+        const emb = (msg.emblem || {}) as Record<string, unknown>;
+        if (name.length < 3) {
+          sendJson(ws, { type: 'server:notice', text: 'El nombre de la tripulación debe tener al menos 3 letras.' });
+          return;
+        }
+        const id = `crew_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const crew: CrewRecord = {
+          id,
+          name,
+          motto,
+          emblem: {
+            bg: safeText(emb.bg, 16) || '#0f172a',
+            symbol: safeText(emb.symbol, 20) || 'calavera',
+            border: safeText(emb.border, 16) || '#eab308',
+          },
+          captainId: playerId,
+          captainName: client.player.name,
+          members: [
+            {
+              id: playerId,
+              name: client.player.name,
+              classId: client.player.classId,
+              level: client.player.level,
+              bounty: client.player.bounty,
+              rank: 'Capitán',
+            },
+          ],
+          treasuryBerries: 0,
+          treasuryRubies: 0,
+          messages: [
+            {
+              id: `sys_${Date.now()}`,
+              senderName: 'Tripulación',
+              text: `${client.player.name} fundó la banda pirata ${name}.`,
+              ts: Date.now(),
+            },
+          ],
+        };
+        crews.set(id, crew);
+        client.player.crewId = id;
+        client.player.crewName = name;
+        broadcastCrew(crew);
+        broadcast({ type: 'player:updated', player: client.player });
+        return;
+      }
+
+      if (type === 'crew:join') {
+        const crewId = safeText(msg.crewId, 60);
+        const crew = crews.get(crewId);
+        if (!crew) return;
+        if (!crew.members.some((m) => m.id === playerId)) {
+          crew.members.push({
+            id: playerId,
+            name: client.player.name,
+            classId: client.player.classId,
+            level: client.player.level,
+            bounty: client.player.bounty,
+            rank: 'Tripulante',
+          });
+          crew.messages.push({
+            id: `sys_${Date.now()}`,
+            senderName: 'Tripulación',
+            text: `${client.player.name} se unió a la tripulación.`,
+            ts: Date.now(),
+          });
+        }
+        client.player.crewId = crew.id;
+        client.player.crewName = crew.name;
+        broadcastCrew(crew);
+        broadcast({ type: 'player:updated', player: client.player });
+        return;
+      }
+
+      if (type === 'crew:leave') {
+        const crewId = client.player.crewId;
+        if (!crewId) return;
+        const crew = crews.get(crewId);
+        client.player.crewId = null;
+        client.player.crewName = null;
+        if (crew) {
+          crew.members = crew.members.filter((m) => m.id !== playerId);
+          if (crew.members.length === 0) {
+            crews.delete(crewId);
+          } else {
+            if (crew.captainId === playerId) {
+              crew.captainId = crew.members[0].id;
+              crew.captainName = crew.members[0].name;
+              crew.members[0].rank = 'Capitán';
+            }
+            broadcastCrew(crew);
+          }
+        }
+        sendJson(ws, { type: 'crew:update', crew: null });
+        broadcast({ type: 'crew:list', crews: getCrewSummaries() });
+        broadcast({ type: 'player:updated', player: client.player });
+        return;
+      }
+
+      if (type === 'crew:chat') {
+        const crewId = client.player.crewId;
+        const text = safeText(msg.text, 220);
+        if (!crewId || !text) return;
+        const crew = crews.get(crewId);
+        if (!crew) return;
+        crew.messages.push({
+          id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          senderName: client.player.name,
+          text,
+          ts: Date.now(),
+        });
+        if (crew.messages.length > 50) crew.messages = crew.messages.slice(-50);
+        broadcastCrew(crew);
+        return;
+      }
+
+      if (type === 'crew:deposit') {
+        const crewId = client.player.crewId;
+        if (!crewId) return;
+        const crew = crews.get(crewId);
+        if (!crew) return;
+        const berries = Math.round(safeNum(msg.berries, 0, 0, 1000000));
+        const rubies = Math.round(safeNum(msg.rubies, 0, 0, 10000));
+        if (berries <= 0 && rubies <= 0) return;
+        crew.treasuryBerries += berries;
+        crew.treasuryRubies += rubies;
+        crew.messages.push({
+          id: `dep_${Date.now()}`,
+          senderName: 'Cofre',
+          text: `${client.player.name} aportó ${berries} Berries${rubies > 0 ? ` y ${rubies} Rubíes` : ''}.`,
+          ts: Date.now(),
+        });
+        broadcastCrew(crew);
+        return;
+      }
+
+      if (type === 'crew:withdraw') {
+        const crewId = client.player.crewId;
+        if (!crewId) return;
+        const crew = crews.get(crewId);
+        if (!crew || crew.captainId !== playerId) return;
+        const berries = Math.min(crew.treasuryBerries, Math.round(safeNum(msg.berries, 0, 0, 1000000)));
+        if (berries <= 0) return;
+        crew.treasuryBerries -= berries;
+        crew.messages.push({
+          id: `wdr_${Date.now()}`,
+          senderName: 'Cofre',
+          text: `Capitán ${client.player.name} retiró ${berries} Berries del tesoro.`,
+          ts: Date.now(),
+        });
+        sendJson(ws, { type: 'crew:withdraw_ok', berries });
+        broadcastCrew(crew);
+        return;
+      }
+
+      // PvP 1v1 Duel
+      if (type === 'duel:request') {
+        const targetId = safeText(msg.targetId, 48);
+        const target = clients.get(targetId);
+        if (!target || targetId === playerId) return;
+        sendJson(target.ws, {
+          type: 'duel:invite',
+          fromId: playerId,
+          fromName: client.player.name,
+          fromLevel: client.player.level,
+        });
+        return;
+      }
+
+      if (type === 'duel:respond') {
+        const fromId = safeText(msg.fromId, 48);
+        const accept = Boolean(msg.accept);
+        const challenger = clients.get(fromId);
+        if (!challenger) return;
+        if (!accept) {
+          sendJson(challenger.ws, { type: 'server:notice', text: `${client.player.name} rechazó tu reto de duelo.` });
+          return;
+        }
+        const key = [fromId, playerId].sort().join(':');
+        activeDuels.set(key, { aId: fromId, bId: playerId });
+        challenger.player.inDuelWith = playerId;
+        client.player.inDuelWith = fromId;
+        sendJson(challenger.ws, {
+          type: 'duel:start',
+          opponentId: playerId,
+          opponentName: client.player.name,
+          opponentHp: client.player.hp,
+          opponentMaxHp: client.player.maxHp,
+        });
+        sendJson(ws, {
+          type: 'duel:start',
+          opponentId: fromId,
+          opponentName: challenger.player.name,
+          opponentHp: challenger.player.hp,
+          opponentMaxHp: challenger.player.maxHp,
+        });
+        return;
+      }
+
+      if (type === 'duel:hit') {
+        const targetId = client.player.inDuelWith;
+        if (!targetId) return;
+        const target = clients.get(targetId);
+        if (!target) return;
+        const dmg = Math.round(safeNum(msg.damage, 10, 1, 5000));
+        sendJson(target.ws, { type: 'duel:damage', amount: dmg, fromName: client.player.name });
+        return;
+      }
+
+      if (type === 'duel:end') {
+        const oppId = client.player.inDuelWith;
+        if (oppId) {
+          const key = [playerId, oppId].sort().join(':');
+          activeDuels.delete(key);
+          const opp = clients.get(oppId);
+          client.player.inDuelWith = null;
+          if (opp) {
+            opp.player.inDuelWith = null;
+            sendJson(opp.ws, { type: 'duel:ended', winnerName: opp.player.name, won: true });
+          }
+          sendJson(ws, { type: 'duel:ended', winnerName: opp?.player.name || 'Rival', won: false });
+        }
+        return;
+      }
+
+      // Secure 2-Player Trading
+      if (type === 'trade:request') {
+        const targetId = safeText(msg.targetId, 48);
+        const target = clients.get(targetId);
+        if (!target || targetId === playerId) return;
+        sendJson(target.ws, {
+          type: 'trade:invite',
+          fromId: playerId,
+          fromName: client.player.name,
+        });
+        return;
+      }
+
+      if (type === 'trade:respond') {
+        const fromId = safeText(msg.fromId, 48);
+        const accept = Boolean(msg.accept);
+        const fromClient = clients.get(fromId);
+        if (!fromClient) return;
+        if (!accept) {
+          sendJson(fromClient.ws, { type: 'server:notice', text: `${client.player.name} rechazó el intercambio.` });
+          return;
+        }
+        const id = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+        const trade: TradeRecord = {
+          id,
+          aId: fromId,
+          bId: playerId,
+          offers: {
+            [fromId]: { berries: 0, items: [], locked: false, confirmed: false },
+            [playerId]: { berries: 0, items: [], locked: false, confirmed: false },
+          },
+        };
+        trades.set(id, trade);
+        sendJson(fromClient.ws, {
+          type: 'trade:open',
+          tradeId: id,
+          partnerId: playerId,
+          partnerName: client.player.name,
+          myOffer: trade.offers[fromId],
+          partnerOffer: trade.offers[playerId],
+        });
+        sendJson(ws, {
+          type: 'trade:open',
+          tradeId: id,
+          partnerId: fromId,
+          partnerName: fromClient.player.name,
+          myOffer: trade.offers[playerId],
+          partnerOffer: trade.offers[fromId],
+        });
+        return;
+      }
+
+      if (type === 'trade:update') {
+        const tradeId = safeText(msg.tradeId, 60);
+        const trade = trades.get(tradeId);
+        if (!trade || (trade.aId !== playerId && trade.bId !== playerId)) return;
+        const otherId = trade.aId === playerId ? trade.bId : trade.aId;
+        const otherClient = clients.get(otherId);
+        const rawOffer = (msg.offer || {}) as Record<string, unknown>;
+        trade.offers[playerId] = {
+          berries: Math.max(0, Math.round(safeNum(rawOffer.berries, 0, 0, 5000000))),
+          items: Array.isArray(rawOffer.items) ? rawOffer.items.slice(0, 6) : [],
+          locked: Boolean(rawOffer.locked),
+          confirmed: Boolean(rawOffer.confirmed),
+        };
+        if (!trade.offers[playerId].locked) {
+          trade.offers[playerId].confirmed = false;
+          trade.offers[otherId].confirmed = false;
+        }
+        const aC = clients.get(trade.aId);
+        const bC = clients.get(trade.bId);
+        if (
+          trade.offers[trade.aId].confirmed &&
+          trade.offers[trade.bId].confirmed &&
+          trade.offers[trade.aId].locked &&
+          trade.offers[trade.bId].locked
+        ) {
+          sendJson(aC?.ws, {
+            type: 'trade:complete',
+            tradeId,
+            give: trade.offers[trade.aId],
+            receive: trade.offers[trade.bId],
+          });
+          sendJson(bC?.ws, {
+            type: 'trade:complete',
+            tradeId,
+            give: trade.offers[trade.bId],
+            receive: trade.offers[trade.aId],
+          });
+          trades.delete(tradeId);
+        } else {
+          sendJson(ws, {
+            type: 'trade:sync',
+            tradeId,
+            myOffer: trade.offers[playerId],
+            partnerOffer: trade.offers[otherId],
+          });
+          sendJson(otherClient?.ws, {
+            type: 'trade:sync',
+            tradeId,
+            myOffer: trade.offers[otherId],
+            partnerOffer: trade.offers[playerId],
+          });
+        }
+        return;
+      }
+
+      if (type === 'trade:cancel') {
+        const tradeId = safeText(msg.tradeId, 60);
+        const trade = trades.get(tradeId);
+        if (!trade) return;
+        const aC = clients.get(trade.aId);
+        const bC = clients.get(trade.bId);
+        sendJson(aC?.ws, { type: 'trade:cancelled', tradeId });
+        sendJson(bC?.ws, { type: 'trade:cancelled', tradeId });
+        trades.delete(tradeId);
       }
     });
+
     ws.on('close', () => {
-      gameServer.unregisterSocket(client);
+      if (playerId) {
+        const leaving = clients.get(playerId);
+        removeFromParty(playerId);
+        if (leaving?.player.inDuelWith) {
+          const opp = clients.get(leaving.player.inDuelWith);
+          if (opp) {
+            opp.player.inDuelWith = null;
+            sendJson(opp.ws, { type: 'duel:ended', winnerName: opp.player.name, won: true });
+          }
+        }
+        clients.delete(playerId);
+        broadcast({ type: 'player:left', id: playerId });
+      }
     });
   });
 
-  // --- Vite middleware (dev) or static dist serving (prod) ---
-  if (!isProd && fs.existsSync(path.resolve(__dirname, 'vite.config.ts'))) {
-    const { createServer: createViteServer } = await import('vite');
+  const distDir = path.resolve(process.cwd(), 'dist');
+  const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(distDir);
+
+  if (!isProd) {
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: process.env.DISABLE_HMR !== 'true' },
+      server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
@@ -672,11 +1084,11 @@ async function bootstrap() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`[Dragon Ki Online] Server ready at http://0.0.0.0:${PORT}`);
+    console.log(`Gran Mar server listening on http://localhost:${PORT}`);
   });
 }
 
-bootstrap().catch((err) => {
-  console.error('Failed to start server:', err);
+start().catch((err) => {
+  console.error('Server failed to start:', err);
   process.exit(1);
 });

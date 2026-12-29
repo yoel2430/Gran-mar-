@@ -6,6 +6,9 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    preview: {
+    allowedHosts: ['gran-mar.onrender.com', '.onrender.com'],
+  },
     plugins: [
       react(),
       tailwindcss(),

@@ -1,5 +1,5 @@
-import { CLASSES, DEVIL_FRUITS, getBountyRank } from './data';
-import { DevilFruitId, EnemyDef, ItemInstance, NpcDef, PlayerData, Rarity } from './types';
+import { CLASSES, DEVIL_FRUITS, RACE_META, getBountyRank } from './data';
+import { DevilFruitId, EnemyDef, ItemInstance, NpcDef, PlayerData, RaceId, Rarity } from './types';
 
 // ============================================================
 // CRISP PIXELATED ANIME RPG SPRITE ENGINE (P = 2 virtual grid)
@@ -136,9 +136,11 @@ export interface DrawPlayerOpts {
   squashX: number;
   squashY: number;
   swingTimer: number;
+  swingDuration?: number;
   combo: number;
   invulnTimer: number;
   armaduraActive: boolean;
+  armaduraStage?: number;
   observacionCharges: number;
   awakened: boolean;
   fruitAwakened: boolean;
@@ -183,7 +185,9 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
   const runFrame = o.moving ? Math.floor(o.walkPhase * 1.45) & 3 : 0;
   const airborne = !o.inWater && Math.abs(o.vy) > 45;
   const isAttacking = o.swingTimer > 0;
-  const atkProg = isAttacking ? Math.max(0, Math.min(1, 1 - o.swingTimer / 0.28)) : 0;
+  const swingDur = Math.max(0.18, o.swingDuration ?? 0.28);
+  const atkProg = isAttacking ? Math.max(0, Math.min(1, 1 - o.swingTimer / swingDur)) : 0;
+  const comboStep = o.combo === 3 ? 3 : o.combo === 2 ? 2 : 1;
   const isIdle = !o.moving && !airborne && !isAttacking && !o.castPhase;
   const idleWave = Math.sin(o.time * 3.1 + (p.name?.length || 1));
   const idleSway = isIdle ? Math.sin(o.time * 1.7 + (p.name?.length || 1)) : 0;
@@ -519,8 +523,19 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
   }
   ctx.scale(o.facing * o.squashX * giantScale, o.squashY * giantScale);
 
-  // Ambient Devil Fruit / Haki glow
-  if (fruit || o.awakened || isOverload || o.armaduraActive) {
+  const hakiStage = o.armaduraActive ? Math.max(1, Math.min(5, o.armaduraStage || 1)) : 0;
+  const hakiCoatWeapon = hakiStage >= 1;
+  const hakiCoatArms = hakiStage >= 2;
+  const hakiCoatTorso = hakiStage >= 3;
+  const hakiCoatFull = hakiStage >= 4;
+  const hakiRyuo = hakiStage >= 5;
+  const HAKI_OBS = '#160d26';
+  const HAKI_OBS_SHADE = '#0c0617';
+  const HAKI_RIM = hakiRyuo ? '#f0abfc' : hakiCoatFull ? '#e879f9' : '#c084fc';
+  const HAKI_AURA = hakiStage >= 3 ? '#7e22ce' : '#9333ea';
+
+  // Ambient Devil Fruit / Awakening glow
+  if (fruit || o.awakened || isOverload) {
     const auraColor = isGear5
       ? '#f8fafc'
       : isAmaru
@@ -531,14 +546,84 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
             ? '#38bdf8'
             : fruit
               ? DEVIL_FRUITS[fruit].auraColor
-              : '#c026d3';
+              : '#f472b6';
     const g = ctx.createRadialGradient(0, -34, 4, 0, -34, isAmaru || isGear5 ? 46 : 36);
-    g.addColorStop(0, `${auraColor}52`);
+    g.addColorStop(0, `${auraColor}48`);
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(0, -34, isAmaru || isGear5 ? 46 : 36, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // Dedicated Purple Armament Haki Aura (layered visibly around the player, scales from Stage I -> V!)
+  if (hakiStage > 0) {
+    ctx.save();
+    const auraR = 32 + hakiStage * 6;
+    const pulse = 0.88 + Math.sin(o.time * (6 + hakiStage * 1.6)) * 0.12;
+    const hg = ctx.createRadialGradient(0, -34, 4, 0, -34, auraR * pulse);
+    hg.addColorStop(0, hakiRyuo ? 'rgba(240,171,252,0.52)' : hakiCoatFull ? 'rgba(192,132,252,0.44)' : 'rgba(168,85,247,0.34)');
+    hg.addColorStop(0.55, `${HAKI_AURA}${hakiStage >= 4 ? '66' : '44'}`);
+    hg.addColorStop(1, 'rgba(88,28,135,0)');
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.ellipse(0, -32, auraR * 0.85 * pulse, auraR * 1.15 * pulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rising pixel-flame purple aura wisps around the body
+    const wispCount = 3 + hakiStage * 2;
+    for (let i = 0; i < wispCount; i++) {
+      const seed = i * 1.93 + o.time * (3.5 + hakiStage * 0.8);
+      const lift = (seed * 14) % (28 + hakiStage * 11);
+      const wx = Math.sin(seed * 1.3 + i) * (12 + hakiStage * 3.5);
+      const wy = -6 - lift;
+      const wAlpha = Math.max(0.12, (1 - lift / (30 + hakiStage * 11)) * (0.48 + hakiStage * 0.08));
+      ctx.globalAlpha = wAlpha;
+      const wSize = hakiStage >= 4 ? 5 : 4;
+      ctx.fillStyle = i % 3 === 0 ? HAKI_RIM : i % 2 === 0 ? '#a855f7' : HAKI_AURA;
+      ctx.fillRect(Math.round(wx - wSize / 2), Math.round(wy - wSize), wSize, wSize + (hakiStage >= 3 ? 4 : 2));
+    }
+
+    // Ground purple energy base ring
+    ctx.globalAlpha = 0.25 + hakiStage * 0.1;
+    ctx.strokeStyle = HAKI_RIM;
+    ctx.lineWidth = hakiStage >= 4 ? 2.5 : 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, -1, 14 + hakiStage * 3.5, 4 + hakiStage * 0.8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crackling dark-violet Haki lightning arcs (Stage III+)
+    if (hakiStage >= 3) {
+      ctx.globalAlpha = hakiStage >= 5 ? 0.92 : 0.72;
+      const arcCount = hakiStage >= 5 ? 3 : hakiStage >= 4 ? 2 : 1;
+      for (let a = 0; a < arcCount; a++) {
+        const phase = Math.floor(o.time * 12) + a * 7;
+        const side = phase % 2 === 0 ? 1 : -1;
+        const ax = side * (12 + (phase % 9));
+        const ay = -12 - ((phase * 7) % 34);
+        ctx.strokeStyle = a === 0 ? HAKI_RIM : '#a855f7';
+        ctx.lineWidth = hakiStage >= 5 ? 2 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(ax + side * 7, ay - 7);
+        ctx.lineTo(ax + side * 2, ay - 13);
+        ctx.lineTo(ax + side * 10, ay - 21);
+        ctx.stroke();
+      }
+    }
+
+    // Stage V (Ryuo Púrpura): Rotating emission halo rings!
+    if (hakiRyuo) {
+      ctx.globalAlpha = 0.7;
+      ctx.strokeStyle = '#f0abfc';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.ellipse(0, -33, 30, 42, 0, -o.time * 3.4, -o.time * 3.4 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
   }
 
   // Observation Haki crisp ring
@@ -626,7 +711,18 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     const recoilWave = Math.sin(o.time * 26) * (mCastLvl >= 8 ? 0.07 : 0.03);
     ctx.rotate(0.11 + mCastLvl * 0.014 + recoilWave);
   } else if (isAttacking) {
-    ctx.rotate(0.09);
+    // Dynamic 3-hit combo body lunge & counter-twist!
+    const lungeCurve = Math.sin(atkProg * Math.PI);
+    if (comboStep === 1) {
+      ctx.translate(lungeCurve * 5, 0);
+      ctx.rotate(0.11 * lungeCurve + 0.03);
+    } else if (comboStep === 2) {
+      ctx.translate(lungeCurve * 7, -1 * lungeCurve);
+      ctx.rotate(-0.08 + atkProg * 0.24);
+    } else {
+      ctx.translate(lungeCurve * 13, -3 * lungeCurve);
+      ctx.rotate(0.24 * lungeCurve + 0.05);
+    }
   } else if (o.moving) {
     ctx.rotate(0.055);
   } else if (isIdle) {
@@ -693,27 +789,43 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     pxBox(ctx, -12, -26 + by, 4, 2, '#fbbf24', INK);
   }
 
-  // === BACK LEG (darkened for crisp depth) ===
+  // === BACK LEG (darkened for crisp depth; Koka coated at Stage IV+) ===
   const kickPose = isAttacking && cls.weaponShape === 'pierna';
-  pxBox(ctx, -4 + st.bLeg, -10 + by, 4, 7, pantsShade, INK);
-  pxBox(ctx, -4 + st.bLeg, -3 + by, 5, 3, shadeHex(bootColor, -20), INK);
+  const effBackLeg = hakiCoatFull ? HAKI_OBS_SHADE : pantsShade;
+  const effLegOutline = hakiCoatFull ? HAKI_RIM : INK;
+  pxBox(ctx, -4 + st.bLeg, -10 + by, 4, 7, effBackLeg, effLegOutline);
+  pxBox(ctx, -4 + st.bLeg, -3 + by, 5, 3, hakiCoatFull ? HAKI_OBS : shadeHex(bootColor, -20), effLegOutline);
 
-  // === FRONT LEG (or dynamic high spinning flame kick for Cocinero!) ===
+  // === FRONT LEG (dynamic 3-hit spinning flame kicks for Cocinero!) ===
   if (kickPose) {
-    pxBox(ctx, 2, -13 + by, 10, 4, pantsColor, INK, pantsShade);
-    pxBox(ctx, 11, -15 + by, 5, 5, '#f97316', '#fde047');
-    px(ctx, 13, -14 + by, 3, 2, '#fef08a');
-    px(ctx, 7, -19 + by, 3, 2, '#ef4444');
-    px(ctx, 10, -21 + by, 4, 2, '#f97316');
-    px(ctx, 14, -20 + by, 3, 2, '#fef08a');
+    const kickLift = comboStep === 2 ? -17 : comboStep === 3 ? -20 : -13;
+    const kickReach = comboStep === 3 ? 13 : comboStep === 2 ? 11 : 9;
+    const kickExt = Math.round(Math.sin(atkProg * Math.PI) * (comboStep === 3 ? 5 : 3));
+    const kickCol = hakiCoatFull ? HAKI_OBS : pantsColor;
+    const kickTipCol = hakiCoatWeapon ? HAKI_OBS : comboStep === 3 ? '#ef4444' : '#f97316';
+    const kickTipOutline = hakiCoatWeapon ? HAKI_RIM : '#fde047';
+    pxBox(ctx, 2, kickLift + by, kickReach + kickExt, 4, kickCol, effLegOutline, hakiCoatFull ? HAKI_OBS_SHADE : pantsShade);
+    pxBox(ctx, 2 + kickReach + kickExt - 1, kickLift - 2 + by, 5, 5, kickTipCol, kickTipOutline);
+    px(ctx, 4 + kickReach + kickExt, kickLift - 1 + by, 3, 2, hakiCoatWeapon ? '#e879f9' : '#fef08a');
+    px(ctx, 6 + kickExt, kickLift - 6 + by, 3, 2, hakiCoatWeapon ? '#9333ea' : '#ef4444');
+    px(ctx, 9 + kickExt, kickLift - 8 + by, 4, 2, hakiCoatWeapon ? '#a855f7' : '#f97316');
+    if (comboStep === 3) {
+      px(ctx, 13 + kickExt, kickLift - 10 + by, 5, 3, hakiCoatWeapon ? '#f0abfc' : '#fde047');
+      px(ctx, 16 + kickExt, kickLift - 6 + by, 4, 2, '#ffffff');
+    } else {
+      px(ctx, 13 + kickExt, kickLift - 7 + by, 3, 2, hakiCoatWeapon ? '#f0abfc' : '#fef08a');
+    }
   } else {
-    pxBox(ctx, 0 + st.fLeg, -10 + by, 4, 7, pantsColor, INK, pantsShade);
-    if (pantalon && (pantalon.rarity === 'epico' || pantalon.rarity === 'legendario' || pantalon.rarity === 'raro')) {
+    pxBox(ctx, 0 + st.fLeg, -10 + by, 4, 7, hakiCoatFull ? HAKI_OBS : pantsColor, effLegOutline, hakiCoatFull ? HAKI_OBS_SHADE : pantsShade);
+    if (hakiCoatFull) {
+      px(ctx, 1 + st.fLeg, -9 + by, 1, 5, '#a855f7');
+    } else if (pantalon && (pantalon.rarity === 'epico' || pantalon.rarity === 'legendario' || pantalon.rarity === 'raro')) {
       px(ctx, 2 + st.fLeg, -9 + by, 1, 5, pantalon.rarity === 'legendario' ? '#fde047' : '#e2e8f0');
     }
-    pxBox(ctx, 0 + st.fLeg, -3 + by, 5, 3, bootColor, INK);
-    px(ctx, 1 + st.fLeg, -3 + by, 3, 1, shadeHex(bootColor, 26));
-    if (botas && (botas.rarity === 'epico' || botas.rarity === 'legendario' || botas.rarity === 'raro')) {
+    const legIsKokaBoot = hakiCoatFull || (hakiCoatWeapon && cls.weaponShape === 'pierna');
+    pxBox(ctx, 0 + st.fLeg, -3 + by, 5, 3, legIsKokaBoot ? HAKI_OBS : bootColor, legIsKokaBoot ? HAKI_RIM : INK);
+    px(ctx, 1 + st.fLeg, -3 + by, 3, 1, legIsKokaBoot ? '#a855f7' : shadeHex(bootColor, 26));
+    if (!hakiCoatFull && botas && (botas.rarity === 'epico' || botas.rarity === 'legendario' || botas.rarity === 'raro')) {
       px(ctx, 0 + st.fLeg, -4 + by, 4, 1, botas.rarity === 'legendario' ? '#fde047' : botas.color || '#38bdf8');
     }
   }
@@ -724,35 +836,41 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     px(ctx, -13, -3, 2, 2, 'rgba(226,232,240,0.45)');
   }
 
-  // === BACK ARM (raises dramatically during high-mastery casts!) ===
+  // === BACK ARM (raises dramatically during high-mastery casts; coated at Stage II+) ===
   const raiseBackArm = o.castPhase === 'windup' && mCastLvl >= 2;
   const bArmY = raiseBackArm ? -24 - Math.min(4, Math.floor(mCastLvl / 2)) + by - baraLift : -19 + by - baraLift;
   const bArmX = raiseBackArm ? -9 : -7 - Math.round(st.armSwing * 0.5);
-  pxBox(ctx, bArmX, bArmY, 3, 6, coatShade, INK);
+  pxBox(ctx, bArmX, bArmY, 3, 6, hakiCoatArms ? HAKI_OBS_SHADE : coatShade, hakiCoatArms ? HAKI_RIM : INK);
   pxBox(
     ctx,
     bArmX,
     bArmY + (raiseBackArm ? -2 : 5),
     3,
     3,
-    o.armaduraActive ? '#111827' : o.castPhase && mCastLvl >= 3 ? mCastColor : skinShade,
-    o.armaduraActive ? '#c026d3' : o.castPhase && mCastLvl >= 3 ? mCastSec : INK,
+    hakiCoatArms ? HAKI_OBS : o.castPhase && mCastLvl >= 3 ? mCastColor : skinShade,
+    hakiCoatArms ? HAKI_RIM : o.castPhase && mCastLvl >= 3 ? mCastSec : INK,
   );
 
-  // === TORSO (Athletic V-taper anime proportions) ===
+  // === TORSO (Athletic V-taper anime proportions; coated at Stage III+) ===
   const ty = -20 + by - baraLift;
-  pxBox(ctx, -5, ty, 10, 10, coatColor, INK, coatShade);
-  px(ctx, -6, ty, 2, 4, coatColor);
-  px(ctx, 4, ty, 2, 4, coatShade);
-  px(ctx, -2, ty, 4, 6, innerShirt);
-  px(ctx, -1, ty + 6, 2, 3, innerShirt);
-  if (isUshi) {
+  const effCoat = hakiCoatTorso ? HAKI_OBS : coatColor;
+  const effCoatSh = hakiCoatTorso ? HAKI_OBS_SHADE : coatShade;
+  const effTorsoOutline = hakiCoatTorso ? HAKI_RIM : INK;
+  pxBox(ctx, -5, ty, 10, 10, effCoat, effTorsoOutline, effCoatSh);
+  px(ctx, -6, ty, 2, 4, effCoat);
+  px(ctx, 4, ty, 2, 4, effCoatSh);
+  px(ctx, -2, ty, 4, 6, hakiCoatTorso ? '#2e1065' : innerShirt);
+  px(ctx, -1, ty + 6, 2, 3, hakiCoatTorso ? '#3b0764' : innerShirt);
+  if (hakiCoatTorso) {
+    px(ctx, -3, ty + 1, 2, 4, '#a855f7');
+    px(ctx, 2, ty + 2, 1, 3, '#c084fc');
+  } else if (isUshi) {
     px(ctx, -4, ty + 2, 2, 2, '#78350f');
     px(ctx, 2, ty + 5, 2, 2, '#78350f');
   }
-  px(ctx, -2, ty - 2, 4, 2, skinShade); // neck
-  pxBox(ctx, -5, ty + 8, 10, 2, sashColor, INK);
-  px(ctx, 0, ty + 8, 2, 2, '#fde047'); // buckle
+  px(ctx, -2, ty - 2, 4, 2, hakiCoatFull ? HAKI_OBS : skinShade); // neck
+  pxBox(ctx, -5, ty + 8, 10, 2, hakiCoatTorso ? '#581c87' : sashColor, effTorsoOutline);
+  px(ctx, 0, ty + 8, 2, 2, hakiCoatTorso ? '#e879f9' : '#fde047'); // buckle
 
   if (style === 'sombrero_paja' && !isGear5) {
     px(ctx, -4, ty + 1, 1, 1, '#fde047');
@@ -776,18 +894,21 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     pxBox(ctx, -1, ty + 2, 3, 3, amuleto.color || '#fde047', glow ? '#ffffff' : INK);
   }
 
-  // === HEAD (Sharp Chiseled Anime Pixel Head ~9x9 grid) ===
+  // === HEAD (Sharp Chiseled Anime Pixel Head ~9x9 grid; Full-Body Koka at Stage IV+) ===
   const hy = -30 + by + idleHeadShift - Math.round(baraLift * 1.4);
   const hx = -4;
-  pxBox(ctx, hx, hy, 9, 8, skin, INK, skinShade);
-  px(ctx, hx + 1, hy + 8, 7, 1, INK);
-  px(ctx, hx + 2, hy + 7, 6, 1, skin);
-  px(ctx, hx + 1, hy + 6, 1, 1, skinShade);
-  pxBox(ctx, hx - 1, hy + 4, 1, 2, skinShade, INK);
+  const effHeadSkin = hakiCoatFull ? HAKI_OBS : skin;
+  const effHeadShade = hakiCoatFull ? HAKI_OBS_SHADE : skinShade;
+  const effHeadOutline = hakiCoatFull ? HAKI_RIM : INK;
+  pxBox(ctx, hx, hy, 9, 8, effHeadSkin, effHeadOutline, effHeadShade);
+  px(ctx, hx + 1, hy + 8, 7, 1, effHeadOutline);
+  px(ctx, hx + 2, hy + 7, 6, 1, effHeadSkin);
+  px(ctx, hx + 1, hy + 6, 1, 1, effHeadShade);
+  pxBox(ctx, hx - 1, hy + 4, 1, 2, effHeadShade, effHeadOutline);
 
-  // Fierce Anime Eyes & Mouth
+  // Fierce Anime Eyes & Mouth (Stage IV+ glow fierce purple-magenta!)
   const blink = (o.time + (p.name.length || 1) * 0.7) % 4.4 < 0.12 && !isAttacking;
-  const eyeIris = isGear5 ? '#dc2626' : isAmaru ? '#38bdf8' : o.observacionCharges > 0 ? '#38bdf8' : '#1e293b';
+  const eyeIris = hakiCoatFull ? HAKI_RIM : isGear5 ? '#dc2626' : isAmaru ? '#38bdf8' : o.observacionCharges > 0 ? '#38bdf8' : '#1e293b';
   drawAnimeEyes(ctx, hx, hy, eyeIris, blink, true);
 
   if (isAttacking) {
@@ -900,25 +1021,64 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     }
   }
 
-  // === FRONT ARM & CLASS-EXCLUSIVE WEAPON ===
+  // === FRONT ARM & CLASS-EXCLUSIVE WEAPON (Stage I = ONLY weapon; Stage II+ = arm + weapon!) ===
   const isMagmaArm = isAwk && fruit === 'magu';
-  const armCol = isMagmaArm ? '#dc2626' : o.armaduraActive ? '#111827' : isUshi ? '#ca8a04' : skin;
-  const armOutline = o.armaduraActive ? '#c026d3' : isMagmaArm ? '#fb923c' : INK;
-  const wColor = o.armaduraActive ? '#111827' : arma?.color || cls.accent;
-  const wShade = shadeHex(wColor, -36);
+  const armCol = isMagmaArm ? '#dc2626' : hakiCoatArms ? HAKI_OBS : isUshi ? '#ca8a04' : skin;
+  const armOutline = hakiCoatArms ? HAKI_RIM : isMagmaArm ? '#fb923c' : INK;
+  const wColor = hakiCoatWeapon ? HAKI_OBS : arma?.color || cls.accent;
+  const wOutline = hakiCoatWeapon ? HAKI_RIM : INK;
+  const wShade = hakiCoatWeapon ? '#3b0764' : shadeHex(wColor, -36);
 
   ctx.save();
   ctx.translate((isBaraSplit ? 9 : 4) * P, (-17 + by - baraLift) * P);
 
   if (isAttacking) {
+    const pulse = Math.sin(atkProg * Math.PI);
     if (cls.weaponShape === 'pistola') {
-      ctx.rotate(-0.08 * (1 - atkProg));
+      // Hit 1: crisp recoil | Hit 2: angled quick-draw | Hit 3: heavy braced double kick
+      if (comboStep === 1) {
+        ctx.translate(-pulse * 3, 0);
+        ctx.rotate(-0.14 * pulse);
+      } else if (comboStep === 2) {
+        ctx.translate(-pulse * 4, -2 * pulse);
+        ctx.rotate(-0.28 + atkProg * 0.34);
+      } else {
+        ctx.translate(-pulse * 8, -3 * pulse);
+        ctx.rotate(-0.34 * pulse);
+      }
     } else if (cls.weaponShape === 'punos') {
-      ctx.translate(Math.round(Math.sin(atkProg * Math.PI) * 14), -2);
+      // Hit 1: quick jab | Hit 2: rising hook | Hit 3: lunging haymaker
+      if (comboStep === 1) {
+        ctx.translate(Math.round(pulse * 13), -1);
+      } else if (comboStep === 2) {
+        ctx.translate(Math.round(pulse * 17), Math.round(-6 * pulse));
+        ctx.rotate(-0.32 * pulse);
+      } else {
+        ctx.translate(Math.round(pulse * 25), Math.round(-3 * pulse));
+        ctx.rotate(0.18 * pulse);
+      }
     } else if (cls.weaponShape === 'baston') {
-      ctx.rotate(-1.2 + atkProg * 2.4);
+      // Hit 1: thrust arc | Hit 2: full overhead whirl | Hit 3: tempest slam
+      if (comboStep === 1) {
+        ctx.translate(Math.round(pulse * 8), 0);
+        ctx.rotate(-0.7 + atkProg * 1.5);
+      } else if (comboStep === 2) {
+        ctx.rotate(-2.1 + atkProg * 4.1);
+      } else {
+        ctx.translate(Math.round(pulse * 12), -3 * pulse);
+        ctx.rotate(-2.5 + atkProg * 3.8);
+      }
     } else {
-      ctx.rotate(-1.55 + Math.sin(o.swingTimer * 26) * 1.9 + o.combo * 0.18);
+      // Espada: Hit 1 cleave down | Hit 2 rising counter-slash | Hit 3 heavy overhead finisher!
+      if (comboStep === 1) {
+        ctx.rotate(-1.6 + atkProg * 2.9);
+      } else if (comboStep === 2) {
+        ctx.translate(Math.round(pulse * 5), -2 * pulse);
+        ctx.rotate(1.45 - atkProg * 3.05);
+      } else {
+        ctx.translate(Math.round(pulse * 11), -4 * pulse);
+        ctx.rotate(-2.55 + atkProg * 4.35);
+      }
     }
   } else {
     // Natural idle weapon/arm breathing sway!
@@ -927,9 +1087,15 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     if (isIdle && cls.weaponShape === 'baston') ctx.translate(0, Math.round(idleWave * 1.2));
   }
 
-  pxBox(ctx, -1, -1, 3, 5, coatColor, INK);
+  pxBox(ctx, -1, -1, 3, 5, hakiCoatArms ? HAKI_OBS_SHADE : coatColor, hakiCoatArms ? HAKI_RIM : INK);
   pxBox(ctx, -1, 3, 3, 3, armCol, armOutline);
 
+  // Subtle purple aura sheen around imbued weapon (even on Stage I!)
+  if (hakiCoatWeapon) {
+    ctx.fillStyle = hakiRyuo ? 'rgba(240,171,252,0.42)' : 'rgba(168,85,247,0.32)';
+    const wLen = cls.weaponShape === 'punos' ? 16 : 38;
+    ctx.fillRect(0, -4, wLen, 14);
+  }
   if (weaponUpg >= 7 || (o.castPhase && mCastLvl >= 2)) {
     ctx.fillStyle = o.castPhase
       ? `${mCastColor}66`
@@ -946,54 +1112,54 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     pxBox(ctx, 1, 2, 5, 2, '#0f172a', INK);
     pxBox(ctx, 6, 1, 38, 3, '#38bdf8', '#e0f2fe');
   } else if (arma?.shape === 'garfio') {
-    pxBox(ctx, 1, 2, 5, 4, '#b45309', INK);
-    pxBox(ctx, 6, 0, 5, 2, '#fbbf24', INK);
-    pxBox(ctx, 10, 1, 2, 5, '#fbbf24', INK);
-    pxBox(ctx, 7, 5, 4, 2, '#fde047', INK);
+    pxBox(ctx, 1, 2, 5, 4, hakiCoatWeapon ? HAKI_OBS : '#b45309', wOutline);
+    pxBox(ctx, 6, 0, 5, 2, hakiCoatWeapon ? HAKI_OBS : '#fbbf24', wOutline);
+    pxBox(ctx, 10, 1, 2, 5, hakiCoatWeapon ? HAKI_OBS : '#fbbf24', wOutline);
+    pxBox(ctx, 7, 5, 4, 2, hakiCoatWeapon ? '#a855f7' : '#fde047', wOutline);
   } else if (arma?.shape === 'nonosama') {
-    pxBox(ctx, 2, -12, 2, 28, '#fde047', INK, '#ca8a04');
-    pxBox(ctx, 1, -16, 4, 4, '#38bdf8', '#fde047');
-    px(ctx, 2, -15, 2, 1, '#e0f2fe');
+    pxBox(ctx, 2, -12, 2, 28, hakiCoatWeapon ? HAKI_OBS : '#fde047', wOutline, wShade);
+    pxBox(ctx, 1, -16, 4, 4, hakiCoatWeapon ? '#a855f7' : '#38bdf8', hakiCoatWeapon ? HAKI_RIM : '#fde047');
+    px(ctx, 2, -15, 2, 1, hakiCoatWeapon ? '#f0abfc' : '#e0f2fe');
   } else if (cls.weaponShape === 'espada') {
     pxBox(ctx, 1, 3, 4, 2, '#78350f', INK);
-    pxBox(ctx, 5, 1, 1, 6, '#fbbf24', INK);
+    pxBox(ctx, 5, 1, 1, 6, hakiCoatWeapon ? HAKI_RIM : '#fbbf24', INK);
     if (arma?.shape === 'curva') {
-      pxBox(ctx, 6, 2, 8, 2, wColor, INK, wShade);
-      pxBox(ctx, 13, 1, 8, 2, wColor, INK, wShade);
-      px(ctx, 14, 1, 7, 1, '#f8fafc');
+      pxBox(ctx, 6, 2, 8, 2, wColor, wOutline, wShade);
+      pxBox(ctx, 13, 1, 8, 2, wColor, wOutline, wShade);
+      px(ctx, 14, 1, 7, 1, hakiCoatWeapon ? HAKI_RIM : '#f8fafc');
     } else {
-      pxBox(ctx, 6, 2, 16, 2, wColor, INK, wShade);
-      px(ctx, 6, 2, 15, 1, '#f8fafc');
+      pxBox(ctx, 6, 2, 16, 2, wColor, wOutline, wShade);
+      px(ctx, 6, 2, 15, 1, hakiCoatWeapon ? HAKI_RIM : '#f8fafc');
     }
   } else if (cls.weaponShape === 'punos') {
-    pxBox(ctx, 0, 1, 6, 6, isMagmaArm ? '#dc2626' : o.armaduraActive ? '#111827' : wColor, armOutline, wShade);
-    px(ctx, 1, 2, 4, 1, o.armaduraActive ? '#c026d3' : '#fde047');
+    pxBox(ctx, 0, 1, 6, 6, isMagmaArm ? '#dc2626' : hakiCoatWeapon ? HAKI_OBS : wColor, hakiCoatWeapon ? HAKI_RIM : armOutline, wShade);
+    px(ctx, 1, 2, 4, 1, hakiCoatWeapon ? HAKI_RIM : '#fde047');
     if (isAttacking) {
-      px(ctx, 8, 0, 4, 1, '#ffffff');
-      px(ctx, 9, 3, 5, 1, '#fde047');
-      px(ctx, 8, 6, 4, 1, '#ffffff');
+      px(ctx, 8, 0, 4, 1, hakiCoatWeapon ? HAKI_RIM : '#ffffff');
+      px(ctx, 9, 3, 5, 1, hakiCoatWeapon ? '#a855f7' : '#fde047');
+      px(ctx, 8, 6, 4, 1, hakiCoatWeapon ? HAKI_RIM : '#ffffff');
     }
   } else if (cls.weaponShape === 'pistola') {
     pxBox(ctx, 1, 3, 4, 3, '#78350f', INK);
-    pxBox(ctx, 5, 1, 11, 2, wColor, INK, wShade);
-    pxBox(ctx, 14, 1, 2, 3, '#fbbf24', INK);
+    pxBox(ctx, 5, 1, 11, 2, wColor, wOutline, wShade);
+    pxBox(ctx, 14, 1, 2, 3, hakiCoatWeapon ? '#a855f7' : '#fbbf24', wOutline);
     if (isAttacking && atkProg < 0.45) {
-      px(ctx, 17, -1, 4, 6, '#fde047');
+      px(ctx, 17, -1, 4, 6, hakiCoatWeapon ? '#a855f7' : '#fde047');
       px(ctx, 18, 1, 6, 2, '#ffffff');
-      px(ctx, 19, -3, 2, 10, '#fb923c');
+      px(ctx, 19, -3, 2, 10, hakiCoatWeapon ? HAKI_RIM : '#fb923c');
     }
   } else if (cls.weaponShape === 'baston') {
-    pxBox(ctx, 2, -9, 2, 22, '#0284c7', INK);
-    px(ctx, 2, -2, 2, 7, '#f97316');
-    px(ctx, 2, 5, 2, 6, '#38bdf8');
-    pxBox(ctx, 1, -13, 4, 4, wColor, '#e0f2fe');
+    pxBox(ctx, 2, -9, 2, 22, hakiCoatWeapon ? HAKI_OBS : '#0284c7', wOutline);
+    px(ctx, 2, -2, 2, 7, hakiCoatWeapon ? '#7e22ce' : '#f97316');
+    px(ctx, 2, 5, 2, 6, hakiCoatWeapon ? '#a855f7' : '#38bdf8');
+    pxBox(ctx, 1, -13, 4, 4, wColor, hakiCoatWeapon ? HAKI_RIM : '#e0f2fe');
     if (isAttacking) {
-      px(ctx, 0, -16, 6, 2, '#fde047');
-      px(ctx, 5, -12, 3, 2, '#38bdf8');
+      px(ctx, 0, -16, 6, 2, hakiCoatWeapon ? HAKI_RIM : '#fde047');
+      px(ctx, 5, -12, 3, 2, hakiCoatWeapon ? '#a855f7' : '#38bdf8');
     }
   } else if (cls.weaponShape === 'pierna' && isAttacking) {
-    px(ctx, 2, 2, 3, 3, '#f97316');
-    px(ctx, 3, 3, 2, 2, '#fef08a');
+    px(ctx, 2, 2, 3, 3, hakiCoatWeapon ? '#9333ea' : '#f97316');
+    px(ctx, 3, 3, 2, 2, hakiCoatWeapon ? HAKI_RIM : '#fef08a');
   }
 
   ctx.restore();
@@ -1012,20 +1178,22 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     const secCol = o.castPhase && mCastLvl >= 2 ? mCastAcc : '#ffffff';
     ctx.save();
     ctx.globalAlpha = Math.max(0.25, Math.min(0.95, o.swingTimer * 4.5));
-    const r = 18 + o.combo * 3 + (o.castPhase ? mCastLvl : 0);
-    for (let i = -3; i <= 3; i++) {
-      const a = i * 0.24;
-      const sx = Math.round(Math.cos(a) * r) + 4;
+    const r = 18 + comboStep * 4 + (o.castPhase ? mCastLvl : 0);
+    const arcSpan = comboStep === 3 ? 5 : 3;
+    const arcDir = comboStep === 2 ? -1 : 1;
+    for (let i = -arcSpan; i <= arcSpan; i++) {
+      const a = i * (comboStep === 3 ? 0.22 : 0.24) * arcDir;
+      const sx = Math.round(Math.cos(a) * r) + 4 + (comboStep === 3 ? 4 : 0);
       const sy = Math.round(Math.sin(a) * r) - 16 + by;
-      px(ctx, sx, sy, 3, 3, col);
+      px(ctx, sx, sy, comboStep === 3 ? 4 : 3, comboStep === 3 ? 4 : 3, col);
       px(ctx, sx + 1, sy, 2, 2, '#ffffff');
     }
-    if (o.castPhase && mCastLvl >= 4) {
+    if (comboStep === 3 || (o.castPhase && mCastLvl >= 4)) {
       for (let i = -4; i <= 4; i++) {
-        const a = i * 0.22;
-        const sx = Math.round(Math.cos(a) * (r + 8)) + 5;
-        const sy = Math.round(Math.sin(a) * (r + 8)) - 16 + by;
-        px(ctx, sx, sy, 2, 2, secCol);
+        const a = i * 0.24;
+        const sx = Math.round(Math.cos(a) * (r + 9)) + 6;
+        const sy = Math.round(Math.sin(a) * (r + 9)) - 16 + by;
+        px(ctx, sx, sy, 2, 2, comboStep === 3 ? '#fde047' : secCol);
       }
     }
     ctx.restore();
@@ -1097,6 +1265,13 @@ export interface EnemyAnimOpts {
   skillKind?: BossSkillKind;
   obsFlash?: number;
   logiaFlash?: number;
+  guardTimer?: number;
+  guardMax?: number;
+  phase2?: boolean;
+  dyingProgress?: number; // 0 = alive, 0..1 = dramatic boss collapse
+  race?: RaceId;
+  isSwimming?: boolean;
+  swimPhase?: number;
 }
 
 export function drawEnemySprite(
@@ -1122,14 +1297,65 @@ export function drawEnemySprite(
   const skillKind: BossSkillKind = skillT > 0 ? anim?.skillKind || 'none' : 'none';
   const obsFlash = Math.max(0, anim?.obsFlash ?? 0);
   const logiaFlash = Math.max(0, anim?.logiaFlash ?? 0);
+  const guardTimer = Math.max(0, anim?.guardTimer ?? 0);
+  const phase2 = Boolean(anim?.phase2);
+  const dyingProg = Math.max(0, Math.min(1, anim?.dyingProgress ?? 0));
+  const race: RaceId = anim?.race || e.race || 'humano';
+  const raceMeta = RACE_META[race] || RACE_META.humano;
+  const isSwimming = Boolean(anim?.isSwimming) && dyingProg <= 0;
+  const swimPhase = anim?.swimPhase ?? idleT * 9;
 
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y));
   ctx.imageSmoothingEnabled = false;
 
-  // Dynamic ground shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.42)';
-  ctx.fillRect(Math.round(-e.width * 0.65), -3, Math.round(e.width * 1.3), 6);
+  // Dynamic ground shadow (replaced by waterline foam ripples when swimming!)
+  if (isSwimming) {
+    // Subsurface dark shadow in ocean water
+    ctx.fillStyle = 'rgba(2,24,42,0.48)';
+    ctx.beginPath();
+    ctx.ellipse(0, 6, Math.round(e.width * 0.62 * raceMeta.scaleMult), 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Clip lower body cleanly below ocean waterline so swimmer appears submerged!
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-120, -160, 240, 166);
+    ctx.clip();
+  } else {
+    ctx.fillStyle = dyingProg > 0 ? `rgba(0,0,0,${(0.42 * (1 - dyingProg * 0.6)).toFixed(2)})` : 'rgba(0,0,0,0.42)';
+    ctx.fillRect(Math.round(-e.width * (0.65 + dyingProg * 0.35) * raceMeta.scaleMult), -3, Math.round(e.width * (1.3 + dyingProg * 0.7) * raceMeta.scaleMult), 6);
+  }
+
+  // Phase 2 Fury pulsing aura under the boss
+  if (phase2 && dyingProg <= 0) {
+    ctx.save();
+    const pulse = 0.78 + Math.sin(idleT * 10) * 0.22;
+    const ar = e.width * 0.85 * pulse + 10;
+    const grad = ctx.createRadialGradient(0, -e.height * 0.45, 6, 0, -e.height * 0.45, e.height * 0.9);
+    grad.addColorStop(0, 'rgba(239,68,68,0.28)');
+    grad.addColorStop(0.65, 'rgba(249,115,22,0.14)');
+    grad.addColorStop(1, 'rgba(239,68,68,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, -e.height * 0.45, e.height * 0.9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ef4444';
+    ctx.globalAlpha = 0.5 + Math.sin(idleT * 12) * 0.25;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(0, -5, ar, ar * 0.24, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // Rising fury embers
+    for (let i = 0; i < 4; i++) {
+      const et = (idleT * 2.2 + i * 0.25) % 1;
+      const ex = Math.sin(idleT * 5 + i * 2.1) * (e.width * 0.5);
+      const ey = -8 - et * (e.height * 1.15);
+      ctx.fillStyle = i % 2 === 0 ? '#fde047' : '#ef4444';
+      ctx.globalAlpha = Math.max(0, 1 - et);
+      ctx.fillRect(Math.round(ex), Math.round(ey), 3, 5);
+    }
+    ctx.restore();
+  }
 
   // World-space Boss Haki / Devil Fruit ground aura ring (under feet)
   if (skillKind === 'haki_conq') {
@@ -1209,34 +1435,52 @@ export function drawEnemySprite(
     ctx.globalAlpha = 0.55 + Math.sin(idleT * 42) * 0.28;
   }
 
-  const scale = Math.max(0.88, e.height / 54);
-  // Subtle hit jitter offset
-  const jitterX = hitRecoil > 0 ? Math.round(Math.sin(idleT * 65) * 4 * hitRecoil) : 0;
+  const scale = Math.max(0.88, e.height / 54) * (e.isBoss ? 1 : raceMeta.scaleMult);
+  // Subtle hit jitter offset (amplified during boss death sequence!)
+  const deathJitter = dyingProg > 0 && dyingProg < 0.72 ? Math.round(Math.sin(idleT * 95) * 6 * (1 - dyingProg * 0.5)) : 0;
+  const jitterX = (hitRecoil > 0 ? Math.round(Math.sin(idleT * 65) * 4 * hitRecoil) : 0) + deathJitter;
+  const swimSubmergeY = isSwimming ? Math.round(24 * scale + Math.sin(swimPhase) * 3) : 0;
   const levitateY =
-    skillKind === 'goro_raigo'
-      ? Math.round(Math.sin(skillProg * Math.PI) * -18)
-      : skillKind === 'bara_split'
-        ? Math.round(Math.sin(skillProg * Math.PI * 3) * -6)
-        : 0;
+    swimSubmergeY +
+    (dyingProg > 0
+      ? Math.round(Math.max(0, dyingProg - 0.15) * 14)
+      : skillKind === 'goro_raigo'
+        ? Math.round(Math.sin(skillProg * Math.PI) * -18)
+        : skillKind === 'bara_split'
+          ? Math.round(Math.sin(skillProg * Math.PI * 3) * -6)
+          : 0);
   ctx.translate(jitterX, levitateY);
+
+  // Fade & flicker during dramatic boss collapse
+  if (dyingProg > 0) {
+    const flicker = dyingProg < 0.65 && Math.sin(idleT * 60) > 0.35 ? 0.45 : 1;
+    ctx.globalAlpha = Math.max(0, (1 - Math.max(0, dyingProg - 0.45) / 0.55) * flicker);
+  }
 
   // Squash & stretch on hit recoil or attack lunge!
   const sx = 1 + hitRecoil * 0.16 + (atk > 0 ? Math.sin(atkProg * Math.PI) * 0.1 : 0);
   const sy = 1 - hitRecoil * 0.12 - (atk > 0 ? Math.sin(atkProg * Math.PI) * 0.06 : 0);
   ctx.scale(facing * scale * sx, scale * sy);
 
-  // Recoil knockback lean or attack lunge lean
-  if (hitRecoil > 0) ctx.rotate(-0.22 * hitRecoil);
+  // Recoil knockback lean, guard brace, attack lunge, freestyle swimming lean, or death tilt!
+  if (dyingProg > 0) {
+    const fallT = Math.max(0, Math.min(1, (dyingProg - 0.12) / 0.62));
+    const eased = fallT * fallT * (3 - 2 * fallT);
+    ctx.rotate(-eased * (Math.PI * 0.48));
+  } else if (isSwimming) {
+    ctx.rotate(0.28 + Math.sin(swimPhase * 0.9) * 0.06);
+  } else if (hitRecoil > 0) ctx.rotate(-0.22 * hitRecoil);
+  else if (guardTimer > 0) ctx.rotate(-0.08);
   else if (atk > 0) ctx.rotate(atkProg < 0.35 ? -0.14 : 0.18 * (1 - atkProg * 0.6));
   else if (skillKind !== 'none') ctx.rotate(Math.sin(skillProg * Math.PI) * -0.08);
 
   const step = Math.floor(walkPhase * 1.3) & 3;
   const legOff = [2, 0, -2, 0][step];
   const idleBreath = Math.floor((Math.sin(idleT * 3.8 + e.level) + 1) * 0.5);
-  const bob = [0, -1, 0, -1][step] + (walkPhase === 0 ? idleBreath : 0);
-  const flash = hitFlash > 0;
-  const skin = flash ? '#ffffff' : e.hat === 'dugong' ? '#4ade80' : '#eac19b';
-  const skinSh = flash ? '#e2e8f0' : e.hat === 'dugong' ? '#16a34a' : '#c08e68';
+  const bob = dyingProg > 0 ? 0 : [0, -1, 0, -1][step] + (walkPhase === 0 ? idleBreath : 0);
+  const flash = hitFlash > 0 || (dyingProg > 0 && dyingProg < 0.55 && Math.sin(idleT * 48) > 0.6);
+  const skin = flash ? '#ffffff' : e.hat === 'dugong' ? '#4ade80' : race !== 'humano' ? raceMeta.skin : '#eac19b';
+  const skinSh = flash ? '#e2e8f0' : e.hat === 'dugong' ? '#16a34a' : race !== 'humano' ? raceMeta.skinSh : '#c08e68';
   const bodyCol = flash ? '#ffffff' : e.color;
   const bodySh = flash ? '#e2e8f0' : shadeHex(e.color, -32);
 
@@ -1287,6 +1531,32 @@ export function drawEnemySprite(
     }
   }
 
+  // === ONE PIECE RACE BACK APPENDAGES (Wings, Back Flame, Dorsal Fin, Tail!) ===
+  if (race === 'skypiean' && !flash) {
+    const wf = Math.round(Math.sin(idleT * 4.2 + e.level) * 1.5);
+    pxBox(ctx, -12, -23 + bob + wf, 7, 8, '#f8fafc', '#94a3b8', '#e2e8f0');
+    pxBox(ctx, -15, -20 + bob + wf, 4, 6, '#e2e8f0', '#94a3b8');
+    px(ctx, -11, -21 + bob + wf, 3, 2, '#ffffff');
+  } else if (race === 'lunarian' && !flash) {
+    const wf = Math.round(Math.sin(idleT * 4.8 + e.level) * 2);
+    // Black feathered wings
+    pxBox(ctx, -14, -25 + bob + wf, 9, 10, '#18181b', '#09090b', '#27272a');
+    pxBox(ctx, -18, -22 + bob + wf, 5, 7, '#09090b', '#27272a');
+    // Blazing Lunarian flame on back!
+    const fl = Math.round(Math.sin(idleT * 14 + e.level) * 1.5);
+    pxBox(ctx, -9, -29 + bob + fl, 5, 6, '#f97316', '#fde047');
+    px(ctx, -8, -28 + bob + fl, 3, 3, '#fef08a');
+    px(ctx, -7, -31 + bob - fl, 2, 3, '#ef4444');
+  } else if (race === 'gyojin' && !flash) {
+    // Shark dorsal fin on back
+    pxBox(ctx, -10, -20 + bob, 5, 7, '#0284c7', INK, '#0369a1');
+    px(ctx, -12, -19 + bob, 2, 4, '#38bdf8');
+  } else if (race === 'mink' && !flash) {
+    // Fluffy bushy animal tail
+    const tw = Math.round(Math.sin(idleT * 7 + e.level));
+    pxBox(ctx, -11, -13 + bob + tw, 6, 4, '#f8fafc', INK, '#cbd5e1');
+  }
+
   // Legs
   pxBox(ctx, -4 - legOff, -10 + bob, 4, 7, '#1f2937', INK);
   pxBox(ctx, -4 - legOff, -3 + bob, 5, 3, '#0f172a', INK);
@@ -1318,18 +1588,30 @@ export function drawEnemySprite(
     px(ctx, buggyTorsoX, ty - 3, 1, 3, '#38bdf8');
   }
 
-  // Arms (animated during attacks & skills!)
+  // Arms (animated during freestyle swimming, attacks & skills!)
   const armDist = e.id === 'boss_buggy' ? (isBuggySkill ? 14 : 9) : 6;
+  const swimArmBack = isSwimming ? Math.round(Math.sin(swimPhase) * -5) : 0;
+  const swimArmFront = isSwimming ? Math.round(Math.sin(swimPhase + Math.PI) * -6) : 0;
   const armSwing = atk > 0 ? Math.round(Math.sin(atkProg * Math.PI) * -4) : 0;
-  pxBox(ctx, -armDist - 2, ty + 1 + armSwing, 3, 6, bodySh, INK);
-  pxBox(ctx, -armDist - 2, ty + 6 + armSwing, 3, 3, skinSh, INK);
+  pxBox(ctx, -armDist - 2, ty + 1 + armSwing + swimArmBack, 3, 6, race === 'cyborg' ? '#64748b' : bodySh, INK);
+  pxBox(ctx, -armDist - 2, ty + 6 + armSwing + swimArmBack, 3, 3, race === 'cyborg' ? '#22d3ee' : skinSh, INK);
   if (e.hat !== 'crocodile') {
     const fArmLift =
       skillKind === 'goro_raigo' || skillKind === 'suna_sables' || skillKind === 'magu_meteor' || skillKind === 'axe_slam'
         ? -6
         : 0;
-    pxBox(ctx, armDist - 1, ty + 1 + fArmLift, 3, 6, bodyCol, INK);
-    pxBox(ctx, armDist - 1, ty + 6 + fArmLift, 3, 3, skin, INK);
+    pxBox(ctx, armDist - 1 + (isSwimming ? 3 : 0), ty + 1 + fArmLift + swimArmFront, 3, 6, race === 'cyborg' ? '#94a3b8' : bodyCol, INK);
+    pxBox(ctx, armDist - 1 + (isSwimming ? 3 : 0), ty + 6 + fArmLift + swimArmFront, 3, 3, race === 'cyborg' ? '#38bdf8' : skin, INK);
+  }
+  // Cyborg steel shoulder pauldrons
+  if (race === 'cyborg' && !flash) {
+    pxBox(ctx, -8, ty - 1, 4, 4, '#94a3b8', INK, '#475569');
+    pxBox(ctx, 4, ty - 1, 4, 4, '#94a3b8', INK, '#475569');
+  }
+  // Mink crackling Electro sparks around fists!
+  if (race === 'mink' && (atk > 0 || Math.sin(idleT * 10 + e.level) > 0.35)) {
+    drawPixelLightning(ctx, armDist + 1, ty + 2, armDist + 6, ty + 8, '#fde047', idleT * 12);
+    px(ctx, armDist + 2, ty + 4, 2, 2, '#e0f2fe');
   }
 
   // Head
@@ -1368,7 +1650,31 @@ export function drawEnemySprite(
     px(ctx, hx + 4, hy + 6, 3, 1, '#f8fafc');
   }
 
-  pxBox(ctx, hx - 1, hy - 2, 11, 3, e.hat === 'crocodile' ? '#0f172a' : e.hairColor, INK);
+  pxBox(ctx, hx - 1, hy - 2, 11, 3, race === 'lunarian' ? '#f8fafc' : e.hat === 'crocodile' ? '#0f172a' : e.hairColor, INK);
+
+  // === ONE PIECE RACE HEAD FEATURES ===
+  if (race === 'mink' && !flash) {
+    // Tall fluffy animal ears
+    pxBox(ctx, hx, hy - 7, 3, 5, '#f8fafc', INK, '#cbd5e1');
+    px(ctx, hx + 1, hy - 6, 1, 3, '#fda4af');
+    pxBox(ctx, hx + 6, hy - 7, 3, 5, '#f8fafc', INK, '#cbd5e1');
+    px(ctx, hx + 7, hy - 6, 1, 3, '#fda4af');
+  } else if (race === 'gyojin' && !flash) {
+    // Shark fin crest + gill slits on cheek
+    pxBox(ctx, hx + 3, hy - 6, 4, 4, '#0284c7', INK);
+    px(ctx, hx + 1, hy + 4, 1, 3, '#0c4a6e');
+    px(ctx, hx + 2, hy + 5, 1, 2, '#0c4a6e');
+  } else if (race === 'cyborg' && !flash) {
+    // Glowing cyan visor eye strip
+    pxBox(ctx, hx + 2, hy + 2, 7, 2, '#0f172a', '#334155');
+    px(ctx, hx + 3, hy + 2, 5, 1, '#22d3ee');
+  } else if (race === 'gigante' && !flash) {
+    // Curved Viking horns on giant head
+    pxBox(ctx, hx - 3, hy - 4, 3, 2, '#fef3c7', INK);
+    pxBox(ctx, hx - 4, hy - 6, 2, 2, '#fde68a', INK);
+    pxBox(ctx, hx + 9, hy - 4, 3, 2, '#fef3c7', INK);
+    pxBox(ctx, hx + 11, hy - 6, 2, 2, '#fde68a', INK);
+  }
 
   if (e.hat === 'payaso') {
     if (e.id === 'boss_buggy') {
@@ -1525,7 +1831,7 @@ export function drawEnemySprite(
   }
 
   // Frozen ice overlay
-  if (frozen > 0) {
+  if (frozen > 0 && dyingProg <= 0) {
     ctx.fillStyle = 'rgba(103, 232, 249, 0.45)';
     ctx.fillRect(-18, -68, 36, 68);
     ctx.strokeStyle = '#e0f2fe';
@@ -1533,22 +1839,94 @@ export function drawEnemySprite(
     ctx.strokeRect(-18, -68, 36, 68);
   }
 
+  // Boss Guard / Block stance energy barrier arc!
+  if (guardTimer > 0 && dyingProg <= 0) {
+    ctx.save();
+    const gPulse = 0.75 + Math.sin(idleT * 14) * 0.25;
+    ctx.globalAlpha = gPulse;
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(8, -18 + bob, 18, -Math.PI * 0.46, Math.PI * 0.46);
+    ctx.stroke();
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(10, -18 + bob, 15, -Math.PI * 0.4, Math.PI * 0.4);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(56,189,248,0.18)';
+    ctx.beginPath();
+    ctx.arc(6, -18 + bob, 17, -Math.PI * 0.44, Math.PI * 0.44);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
   ctx.restore();
 
+  // Close waterline clip & draw churning seafoam crest right across swimmer's torso!
+  if (isSwimming) {
+    ctx.restore();
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    const waveR = Math.round(e.width * 0.62 * raceMeta.scaleMult + Math.sin(swimPhase * 1.4) * 3);
+    ctx.strokeStyle = 'rgba(240,249,255,0.88)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, waveR, 5.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // Trailing wake chevron behind swimmer
+    const wk = -facing;
+    ctx.strokeStyle = 'rgba(186,230,253,0.72)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(wk * 12, 3);
+    ctx.lineTo(wk * (24 + Math.sin(swimPhase) * 4), 7);
+    ctx.moveTo(wk * 12, 5);
+    ctx.lineTo(wk * (26 + Math.cos(swimPhase) * 4), 1);
+    ctx.stroke();
+    // Splashing droplets kicked forward
+    for (let i = 0; i < 3; i++) {
+      const st = (swimPhase * 0.45 + i * 0.33) % 1;
+      const sxp = facing * (12 + st * 14);
+      const syp = -2 - Math.sin(st * Math.PI) * 9;
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(Math.round(sxp), Math.round(syp), 3, 3);
+    }
+    ctx.restore();
+  }
+
+  // Hide HP bar while boss performs final death collapse fade
+  if (dyingProg > 0.35) return;
+
   // Enemy HP Bar
+  const heightAdj = e.isBoss ? e.height : e.height * raceMeta.scaleMult;
+  const swimBarShift = isSwimming ? 16 : 0;
   const bw = e.isBoss ? 96 : 48;
-  const byBar = y - e.height - 26;
-  uiRoundRect(ctx, x - bw / 2, byBar, bw, e.isBoss ? 9 : 6, 2, 'rgba(9,21,34,0.9)', e.isBoss ? '#fbbf24' : 'rgba(255,255,255,0.2)', 1);
+  const byBar = y - heightAdj - 26 + swimBarShift;
+  const borderCol = guardTimer > 0 ? '#38bdf8' : phase2 ? '#ef4444' : e.isBoss ? '#fbbf24' : 'rgba(255,255,255,0.2)';
+  uiRoundRect(ctx, x - bw / 2, byBar, bw, e.isBoss ? 9 : 6, 2, 'rgba(9,21,34,0.9)', borderCol, guardTimer > 0 ? 1.8 : 1);
   const ratio = Math.max(0, hp / maxHp);
   if (ratio > 0) {
-    uiRoundRect(ctx, x - bw / 2 + 1, byBar + 1, Math.max(2, (bw - 2) * ratio), e.isBoss ? 7 : 4, 1, e.isBoss ? '#f59e0b' : e.isLogia ? '#c084fc' : '#ef4444');
+    uiRoundRect(ctx, x - bw / 2 + 1, byBar + 1, Math.max(2, (bw - 2) * ratio), e.isBoss ? 7 : 4, 1, guardTimer > 0 ? '#38bdf8' : phase2 ? '#dc2626' : e.isBoss ? '#f59e0b' : e.isLogia ? '#c084fc' : '#ef4444');
   }
   ctx.textAlign = 'center';
   ctx.font = e.isBoss ? 'bold 11.5px "Plus Jakarta Sans", sans-serif' : '10px "Plus Jakarta Sans", sans-serif';
+  const statusTag = guardTimer > 0 ? ' [BLOQUEO]' : phase2 ? ' [FURIA]' : '';
+  const nameTxt = `${e.name} Nv.${e.level}${e.isLogia ? ' [Logia]' : ''}${statusTag}`;
   ctx.fillStyle = '#091522';
-  ctx.fillText(`${e.name} Nv.${e.level}${e.isLogia ? ' [Logia]' : ''}`, x + 1, byBar - 4);
-  ctx.fillStyle = e.isBoss ? '#fde047' : '#f8fafc';
-  ctx.fillText(`${e.name} Nv.${e.level}${e.isLogia ? ' [Logia]' : ''}`, x, byBar - 5);
+  ctx.fillText(nameTxt, x + 1, byBar - 4);
+  ctx.fillStyle = guardTimer > 0 ? '#7dd3fc' : phase2 ? '#fca5a5' : e.isBoss ? '#fde047' : '#f8fafc';
+  ctx.fillText(nameTxt, x, byBar - 5);
+
+  // Subtle One Piece race tag above non-human enemies!
+  if (race !== 'humano' && !e.isBoss) {
+    ctx.font = 'bold 8.5px "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = '#091522';
+    ctx.fillText(raceMeta.label.toUpperCase(), x + 1, byBar - 15);
+    ctx.fillStyle = raceMeta.color;
+    ctx.fillText(raceMeta.label.toUpperCase(), x, byBar - 16);
+  }
 }
 
 export function drawNpcSprite(ctx: CanvasRenderingContext2D, n: NpcDef, marker: '!' | '?' | null, time: number) {
@@ -1593,6 +1971,49 @@ export function drawNpcSprite(ctx: CanvasRenderingContext2D, n: NpcDef, marker: 
     pxBox(ctx, 0, -39 + sway, 1, 9, '#cbd5e1', INK);
     pxBox(ctx, -3, -44 + sway, 7, 5, '#e11d48', '#881337');
     px(ctx, -1, -43 + sway + Math.round(Math.sin(time * 5)), 3, 2, '#67e8f9');
+  } else if (n.role === 'raid') {
+    // Portgas D. Ace (Raid NPC): fiery aura, black shorts, shirtless with flame fist, red bead necklace, orange hat!
+    const fPulse = Math.sin(time * 8) * 2;
+    ctx.save();
+    const g = ctx.createRadialGradient(0, -34, 4, 0, -34, 42 + fPulse);
+    g.addColorStop(0, 'rgba(251, 146, 60, 0.45)');
+    g.addColorStop(1, 'rgba(239, 68, 68, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, -34, 42 + fPulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Boots & shorts
+    pxBox(ctx, -4, -9, 3, 6, '#1e293b', INK);
+    pxBox(ctx, -4, -3, 4, 3, '#0f172a', INK);
+    pxBox(ctx, 1, -9, 3, 6, '#1e293b', INK);
+    pxBox(ctx, 1, -3, 4, 3, '#0f172a', INK);
+    pxBox(ctx, -5, -13 + sway, 10, 5, '#0f172a', INK);
+    px(ctx, -5, -13 + sway, 10, 1, '#f97316'); // orange belt
+    // Shirtless muscular torso + red bead necklace
+    pxBox(ctx, -5, -21 + sway, 10, 8, '#f0be96', INK, '#cc946a');
+    px(ctx, -3, -21 + sway, 1, 2, '#dc2626');
+    px(ctx, -1, -20 + sway, 2, 2, '#dc2626');
+    px(ctx, 2, -21 + sway, 1, 2, '#dc2626');
+    // Left arm & fiery raised right fist (Mera Mera!)
+    pxBox(ctx, -8, -20 + sway, 3, 7, '#f0be96', INK);
+    pxBox(ctx, 5, -22 + sway, 3, 6, '#f0be96', INK);
+    const fy = Math.round(Math.sin(time * 10) * 1.5);
+    pxBox(ctx, 6, -26 + sway + fy, 5, 5, '#f97316', '#fde047');
+    px(ctx, 7, -28 + sway + fy, 3, 3, '#ef4444');
+    px(ctx, 8, -25 + sway + fy, 2, 2, '#fef08a');
+    // Head + freckles + black spiky hair
+    pxBox(ctx, -4, -30 + sway, 9, 8, '#f0be96', INK, '#cc946a');
+    const aBlink = (time + n.x * 0.01) % 4.5 < 0.14;
+    drawAnimeEyes(ctx, -4, -30 + sway, '#111827', aBlink, false);
+    pxBox(ctx, -5, -32 + sway, 11, 3, '#111827', INK);
+    // Iconic orange hat with blue/red beads
+    pxBox(ctx, -8, -33 + sway, 17, 2, '#ea580c', INK);
+    pxBox(ctx, -5, -37 + sway, 11, 4, '#f97316', INK, '#c2410c');
+    px(ctx, -4, -34 + sway, 2, 1, '#ef4444');
+    px(ctx, -1, -34 + sway, 2, 1, '#fbbf24');
+    px(ctx, 2, -34 + sway, 2, 1, '#ef4444');
   } else {
     pxBox(ctx, -4, -9, 3, 6, '#1e293b', INK);
     pxBox(ctx, -4, -3, 4, 3, '#0f172a', INK);
@@ -1615,12 +2036,12 @@ export function drawNpcSprite(ctx: CanvasRenderingContext2D, n: NpcDef, marker: 
     }
   }
 
-  const labelY = n.role === 'vegapunk' ? -96 : -70;
+  const labelY = n.role === 'vegapunk' ? -96 : n.role === 'raid' ? -80 : -70;
   ctx.textAlign = 'center';
   ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#091522';
   ctx.fillText(n.name, 1, labelY + 1);
-  ctx.fillStyle = n.role === 'vegapunk' ? '#67e8f9' : '#fde68a';
+  ctx.fillStyle = n.role === 'vegapunk' ? '#67e8f9' : n.role === 'raid' ? '#fb923c' : '#fde68a';
   ctx.fillText(n.name, 0, labelY);
   ctx.font = '9.5px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#e2e8f0';

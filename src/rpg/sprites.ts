@@ -265,6 +265,7 @@ export function drawShipSprite(
   isEnemy = false,
   time = 0,
   speedRatio = 0,
+  enemyOpts?: { crewCount?: number; boarding?: boolean; isGhost?: boolean; muzzleFlash?: number },
 ) {
   const def = SHIP_TIERS[tier];
   const spd = Math.max(0, Math.min(1, speedRatio));
@@ -473,76 +474,341 @@ export function drawShipSprite(
     return;
   }
 
-  // ============ ENEMY PIRATE GALLEON ============
+  // ============ ENEMY PIRATE WAR GALLEON (Normal & Ghost Variant) ============
   if (isEnemy) {
-    const hw = 72;
-    const hullG = ctx.createLinearGradient(0, -22, 0, 18);
-    hullG.addColorStop(0, '#5c1414');
-    hullG.addColorStop(0.5, '#3b0a0a');
-    hullG.addColorStop(1, '#1a0404');
+    const isGhost = Boolean(enemyOpts?.isGhost);
+    const crewCount = Math.max(0, Math.min(4, enemyOpts?.crewCount ?? 2));
+    const boarding = Boolean(enemyOpts?.boarding);
+    const muzzleFlash = enemyOpts?.muzzleFlash ?? 0;
+    const hw = 96;
+
+    if (isGhost) {
+      ctx.globalAlpha = 0.86 + Math.sin(time * 3.4 + x * 0.01) * 0.08;
+      // Spectral emerald mist aura beneath ghost ship
+      const auraG = ctx.createRadialGradient(0, -34, 18, 0, -34, 138);
+      auraG.addColorStop(0, 'rgba(45,212,191,0.28)');
+      auraG.addColorStop(0.55, 'rgba(16,185,129,0.12)');
+      auraG.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = auraG;
+      ctx.beginPath();
+      ctx.arc(0, -34, 138, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // ---- Rear mizzen & main dark-oak masts (drawn behind deck/sails) ----
+    const drawRiggingRatlines = (mx: number, topY: number, baseX1: number, baseX2: number) => {
+      ctx.strokeStyle = isGhost ? 'rgba(94,234,212,0.38)' : 'rgba(226,232,240,0.28)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(mx, topY);
+      ctx.lineTo(baseX1, -18);
+      ctx.moveTo(mx, topY);
+      ctx.lineTo(baseX2, -18);
+      ctx.stroke();
+      for (let i = 1; i <= 5; i++) {
+        const t = i / 6;
+        const ry = topY + (-18 - topY) * t;
+        const lx = mx + (baseX1 - mx) * t;
+        const rx = mx + (baseX2 - mx) * t;
+        ctx.beginPath();
+        ctx.moveTo(lx, ry);
+        ctx.lineTo(rx, ry);
+        ctx.stroke();
+      }
+    };
+
+    // Main mast + Crow's nest
+    roundRect(ctx, -10, -142, 10, 126, 2, isGhost ? '#0f2f2b' : '#2a1810', '#09090b', 1.6);
+    roundRect(ctx, -18, -118, 26, 7, 2, isGhost ? '#115e59' : '#451a03', '#09090b', 1.3);
+    // Mizzen (rear) mast
+    roundRect(ctx, -64, -108, 8, 86, 2, isGhost ? '#0f2f2b' : '#26150e', '#09090b', 1.4);
+    // Foremast
+    roundRect(ctx, 44, -104, 7, 88, 2, isGhost ? '#0f2f2b' : '#26150e', '#09090b', 1.4);
+
+    // Rigging & ratlines
+    drawRiggingRatlines(-5, -134, -44, 34);
+    drawRiggingRatlines(-60, -102, -88, -32);
+    drawRiggingRatlines(47, -98, 22, 80);
+    // Forestay rope to bowsprit tip
+    ctx.strokeStyle = isGhost ? 'rgba(94,234,212,0.45)' : 'rgba(203,213,225,0.4)';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(47, -96);
+    ctx.lineTo(hw + 44, -38);
+    ctx.moveTo(-5, -130);
+    ctx.lineTo(47, -96);
+    ctx.moveTo(-5, -130);
+    ctx.lineTo(-60, -100);
+    ctx.stroke();
+
+    // ---- Tattered billowing dark sails ----
+    const sailWave = Math.sin(time * 4.5 + x * 0.015) * (3.5 + spd * 3);
+    const drawTatteredSail = (sx: number, topY: number, botY: number, belly: number, main: boolean) => {
+      const sg = ctx.createLinearGradient(sx, topY, sx + belly, botY);
+      if (isGhost) {
+        sg.addColorStop(0, '#5eead4');
+        sg.addColorStop(0.55, '#0f766e');
+        sg.addColorStop(1, '#042f2e');
+      } else {
+        sg.addColorStop(0, main ? '#991b1b' : '#7f1d1d');
+        sg.addColorStop(0.45, '#450a0a');
+        sg.addColorStop(1, '#180505');
+      }
+      // Horizontal yardarm beam
+      roundRect(ctx, sx - 16, topY - 3, belly * 0.85 + 22, 5, 2, isGhost ? '#134e4a' : '#3b1f14', '#09090b', 1.2);
+      ctx.fillStyle = sg;
+      ctx.strokeStyle = isGhost ? '#042f2e' : '#110202';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(sx, topY);
+      ctx.quadraticCurveTo(sx + belly + sailWave, (topY + botY) * 0.5, sx + 6, botY);
+      // Tattered notched lower edge
+      ctx.lineTo(sx + belly * 0.14, botY - 9);
+      ctx.lineTo(sx + belly * 0.25, botY - 1);
+      ctx.lineTo(sx + belly * 0.36, botY - 11);
+      ctx.lineTo(sx + belly * 0.48, botY - 3);
+      ctx.quadraticCurveTo(sx + belly * 0.22 + sailWave * 0.35, (topY + botY) * 0.52, sx, topY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Highlighted crimson/teal cloth stitch stripe
+      ctx.strokeStyle = isGhost ? 'rgba(204,251,241,0.35)' : 'rgba(248,113,113,0.35)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sx + 6, topY + 6);
+      ctx.quadraticCurveTo(sx + belly * 0.58 + sailWave * 0.6, (topY + botY) * 0.5, sx + 10, botY - 8);
+      ctx.stroke();
+    };
+
+    // Rear mizzen sail + fore jib sail + main war sail
+    drawTatteredSail(-60, -96, -34, 42, false);
+    drawTatteredSail(46, -92, -30, 38, false);
+    drawTatteredSail(-6, -126, -34, 62, true);
+
+    // Detailed Jolly Roger skull & crossbones emblem on main sail
+    const skX = 20 + sailWave * 0.45;
+    const skY = -80;
+    ctx.save();
+    ctx.strokeStyle = isGhost ? '#ccfbf1' : '#f8fafc';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(skX - 13, skY - 7);
+    ctx.lineTo(skX + 13, skY + 12);
+    ctx.moveTo(skX + 13, skY - 7);
+    ctx.lineTo(skX - 13, skY + 12);
+    ctx.stroke();
+    // Cranium + jaw
+    ctx.fillStyle = isGhost ? '#ccfbf1' : '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(skX, skY, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(skX - 5.5, skY + 5, 11, 5.5);
+    // Eye sockets & nose
+    ctx.fillStyle = isGhost ? '#042f2e' : '#1c0404';
+    ctx.beginPath();
+    ctx.arc(skX - 3.6, skY - 0.5, 2.3, 0, Math.PI * 2);
+    ctx.arc(skX + 3.6, skY - 0.5, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(skX - 1, skY + 2.5, 2, 2.5);
+    // Teeth gaps
+    ctx.fillRect(skX - 3.5, skY + 7.5, 1.3, 3);
+    ctx.fillRect(skX - 0.6, skY + 7.5, 1.3, 3);
+    ctx.fillRect(skX + 2.2, skY + 7.5, 1.3, 3);
+    // Crimson bandana accent on skull
+    ctx.fillStyle = isGhost ? '#2dd4bf' : '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(skX - 9.5, skY - 4);
+    ctx.quadraticCurveTo(skX, skY - 12, skX + 9.5, skY - 4);
+    ctx.lineTo(skX + 9.5, skY - 2);
+    ctx.quadraticCurveTo(skX, skY - 7, skX - 9.5, skY - 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // ---- Visible Pirate Crew Silhouettes standing on deck ----
+    const crewXs = [-32, -8, 18, 38];
+    for (let i = 0; i < crewCount; i++) {
+      const cx = crewXs[i];
+      const bobC = Math.sin(time * 4.2 + i * 1.4 + x * 0.02) * 1.6;
+      const cy = -20 + bobC;
+      // Cloak/torso
+      ctx.fillStyle = isGhost ? '#0f766e' : i % 2 === 0 ? '#7f1d1d' : '#1e293b';
+      ctx.fillRect(cx - 4.5, cy - 13, 9, 13);
+      // Head
+      ctx.fillStyle = isGhost ? '#99f6e4' : '#f1c27d';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 17, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      // Bandana / tricorn hat
+      ctx.fillStyle = isGhost ? '#134e4a' : i === 0 ? '#0f172a' : '#b91c1c';
+      ctx.beginPath();
+      ctx.moveTo(cx - 5.5, cy - 18.5);
+      ctx.lineTo(cx + 5.5, cy - 18.5);
+      ctx.lineTo(cx + (i === 0 ? 4 : 3), cy - 23);
+      ctx.lineTo(cx - (i === 0 ? 4 : 3), cy - 22.5);
+      ctx.closePath();
+      ctx.fill();
+      // Raised cutlass gleaming in their hand
+      ctx.strokeStyle = isGhost ? '#5eead4' : '#e2e8f0';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx + 4, cy - 9);
+      ctx.lineTo(cx + 11, cy - 19 - Math.sin(time * 5 + i) * 3);
+      ctx.stroke();
+    }
+
+    // ---- Raised Stern Captain's Cabin (Quarterdeck) ----
+    const cabinG = ctx.createLinearGradient(-hw, -48, -hw + 52, -16);
+    if (isGhost) {
+      cabinG.addColorStop(0, '#134e4a');
+      cabinG.addColorStop(1, '#042f2e');
+    } else {
+      cabinG.addColorStop(0, '#451a03');
+      cabinG.addColorStop(0.5, '#2b0f0a');
+      cabinG.addColorStop(1, '#120504');
+    }
+    ctx.fillStyle = cabinG;
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-hw + 4, -44);
+    ctx.lineTo(-hw + 48, -36);
+    ctx.lineTo(-hw + 54, -18);
+    ctx.lineTo(-hw, -18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Ornate roof trim & glowing stern windows
+    ctx.fillStyle = isGhost ? '#2dd4bf' : '#b45309';
+    ctx.fillRect(-hw + 2, -46, 48, 3.5);
+    for (let wi = 0; wi < 3; wi++) {
+      const wx = -hw + 12 + wi * 11;
+      const wy = -33 + wi * 1.5;
+      ctx.fillStyle = isGhost ? '#5eead4' : '#fb923c';
+      ctx.fillRect(wx, wy, 7, 8);
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(wx, wy, 7, 8);
+    }
+
+    // ---- Bowsprit & Carved Skeleton Figurehead ----
+    ctx.strokeStyle = isGhost ? '#115e59' : '#3b1f14';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(hw - 12, -20);
+    ctx.lineTo(hw + 46, -40);
+    ctx.stroke();
+    // Carved bone figurehead on prow
+    ctx.fillStyle = isGhost ? '#99f6e4' : '#e5e7eb';
+    ctx.beginPath();
+    ctx.arc(hw + 16, -21, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = isGhost ? '#042f2e' : '#7f1d1d';
+    ctx.fillRect(hw + 14, -22, 2, 2);
+    ctx.fillRect(hw + 18, -22, 2, 2);
+    // Sharp iron ram blade below prow
+    ctx.fillStyle = isGhost ? '#14b8a6' : '#475569';
+    ctx.beginPath();
+    ctx.moveTo(hw + 2, -6);
+    ctx.lineTo(hw + 28, -2);
+    ctx.lineTo(hw + 6, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // ---- Main Armored Dark-Oak Galleon Hull ----
+    const hullG = ctx.createLinearGradient(0, -24, 0, 20);
+    if (isGhost) {
+      hullG.addColorStop(0, '#115e59');
+      hullG.addColorStop(0.45, '#0f2f2b');
+      hullG.addColorStop(1, '#042f2e');
+    } else {
+      hullG.addColorStop(0, '#5a2315');
+      hullG.addColorStop(0.42, '#34110b');
+      hullG.addColorStop(1, '#140605');
+    }
     ctx.fillStyle = hullG;
     ctx.beginPath();
     ctx.moveTo(-hw, -22);
-    ctx.lineTo(-hw + 18, -16);
-    ctx.lineTo(hw - 6, -16);
-    ctx.lineTo(hw + 22, -26); // sharp iron ram bow
-    ctx.quadraticCurveTo(hw + 8, 4, hw - 16, 18);
-    ctx.lineTo(-hw + 14, 18);
-    ctx.quadraticCurveTo(-hw - 2, 4, -hw, -22);
+    ctx.lineTo(-hw + 48, -18);
+    ctx.lineTo(hw - 4, -20);
+    ctx.lineTo(hw + 14, -26);
+    ctx.quadraticCurveTo(hw + 10, 4, hw - 18, 19);
+    ctx.lineTo(-hw + 16, 19);
+    ctx.quadraticCurveTo(-hw - 4, 5, -hw, -22);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#090202';
+    ctx.strokeStyle = isGhost ? '#5eead4' : '#090202';
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    // Trim & plank seams
-    ctx.fillStyle = '#991b1b';
-    ctx.fillRect(-hw + 8, -17, hw * 2 - 12, 4);
-    ctx.fillStyle = '#1f2937';
-    for (let cx = -30; cx <= 38; cx += 22) {
-      ctx.fillRect(cx - 4, -7, 8, 6);
-      ctx.fillStyle = '#fb923c';
-      ctx.fillRect(cx - 1.5, -5, 3, 2);
-      ctx.fillStyle = '#1f2937';
+    // Horizontal wood plank lines & iron rivets
+    ctx.strokeStyle = isGhost ? 'rgba(94,234,212,0.22)' : 'rgba(12,6,4,0.6)';
+    ctx.lineWidth = 1.2;
+    for (const py of [-11, -2, 7]) {
+      ctx.beginPath();
+      ctx.moveTo(-hw + 8, py);
+      ctx.lineTo(hw - 6, py);
+      ctx.stroke();
+    }
+    // Iron-clad armor belt & upper gunwale rail
+    ctx.fillStyle = isGhost ? '#0d9488' : '#334155';
+    ctx.fillRect(-hw + 10, -20, hw * 2 - 8, 4.5);
+    ctx.fillStyle = isGhost ? '#ccfbf1' : '#94a3b8';
+    for (let rx = -hw + 18; rx <= hw - 8; rx += 20) {
+      ctx.fillRect(rx, -18.5, 2, 2);
     }
 
-    // Mast, rigging & tattered crimson sail
-    roundRect(ctx, -4, -108, 8, 92, 2, '#2b1810', '#090202', 1.4);
-    ctx.strokeStyle = 'rgba(203,213,225,0.38)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(0, -100);
-    ctx.lineTo(hw + 10, -16);
-    ctx.moveTo(0, -100);
-    ctx.lineTo(-hw + 6, -16);
-    ctx.stroke();
+    // 3 Heavy Cannon Ports with glowing ember + optional muzzle blast
+    for (let ci = 0; ci < 3; ci++) {
+      const cx = -34 + ci * 36;
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(cx - 5.5, -8, 11, 8);
+      ctx.fillStyle = isGhost ? '#5eead4' : '#fb923c';
+      ctx.fillRect(cx - 2.5, -5, 5, 3);
+      // Iron cannon barrel peeking out
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(cx + 2, -6.5, 6, 4.5);
+    }
+    if (muzzleFlash > 0) {
+      const mf = Math.min(1, muzzleFlash / 0.22);
+      const mg = ctx.createRadialGradient(hw + 6, -5, 2, hw + 6, -5, 30 * mf);
+      mg.addColorStop(0, '#ffffff');
+      mg.addColorStop(0.35, isGhost ? '#5eead4' : '#fde047');
+      mg.addColorStop(0.7, isGhost ? '#0d9488' : '#f97316');
+      mg.addColorStop(1, 'rgba(249,115,22,0)');
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.arc(hw + 6, -5, 30 * mf, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    const sGrad = ctx.createLinearGradient(0, -96, 56, -24);
-    sGrad.addColorStop(0, '#dc2626');
-    sGrad.addColorStop(1, '#450a0a');
-    ctx.fillStyle = sGrad;
+    // Dynamic Wooden Boarding Plank jutting forward during "¡ABORDAJE!"
+    if (boarding) {
+      ctx.save();
+      ctx.translate(hw - 12, -16);
+      ctx.rotate(0.28);
+      roundRect(ctx, 0, -3, 46, 7, 1, isGhost ? '#115e59' : '#78350f', '#09090b', 1.4);
+      ctx.fillStyle = isGhost ? '#5eead4' : '#d97706';
+      for (let bx = 8; bx < 42; bx += 9) ctx.fillRect(bx, -2, 2, 5);
+      ctx.restore();
+    }
+
+    // Glowing Stern Lantern & Mast Pennant
+    drawSternLantern(-hw + 3, -49, isGhost ? '#5eead4' : '#f97316', 28);
+    drawPennant(-5, -146, isGhost ? '#0f766e' : '#09090b', isGhost ? '#5eead4' : '#ef4444', 30);
+
+    // Bow foam splash
+    ctx.fillStyle = 'rgba(240,249,255,0.72)';
     ctx.beginPath();
-    ctx.moveTo(0, -96);
-    ctx.quadraticCurveTo(54 + spd * 8, -62, 2, -24);
-    ctx.quadraticCurveTo(18, -58, 0, -96);
-    ctx.closePath();
+    ctx.ellipse(hw + 4, 15, 20 + spd * 10, 5.5, -0.18, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#1c0404';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
 
-    // Glowing yellow skull emblem
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.arc(20, -60, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#450a0a';
-    ctx.fillRect(16.5, -62, 2.5, 2.5);
-    ctx.fillRect(21, -62, 2.5, 2.5);
-
-    drawSternLantern(-hw + 4, -28, '#f97316', 24);
-    drawPennant(0, -110, '#111827', '#ef4444', 24);
-    roundRect(ctx, hw - 18, -9, 20, 7, 2, '#0f172a', '#ef4444', 1.2);
     ctx.restore();
     return;
   }
@@ -2364,5 +2630,468 @@ export function drawWildFruitTree(
   ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#f8fafc';
   ctx.fillText('¡Acércate para recoger!', 0, -150);
+  ctx.restore();
+}
+
+/**
+ * Floating shipwreck barrel or treasure chest on sea routes.
+ */
+export function drawSeaCrate(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  kind: 'barrel' | 'chest',
+  time: number,
+  seed = 0,
+) {
+  const bob = Math.sin(time * 3.1 + seed) * 3.5;
+  const tilt = Math.sin(time * 2.2 + seed * 1.4) * 0.09;
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y + bob));
+
+  // Waterline ripple ring
+  ctx.strokeStyle = 'rgba(224,242,254,0.45)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(0, 7, 22 + Math.sin(time * 3 + seed) * 3, 5.5, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.rotate(tilt);
+
+  if (kind === 'chest') {
+    // Golden shimmer beacon
+    const glow = ctx.createRadialGradient(0, -10, 4, 0, -10, 32);
+    glow.addColorStop(0, 'rgba(253,224,71,0.42)');
+    glow.addColorStop(1, 'rgba(253,224,71,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, -10, 32, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wooden chest body
+    roundRect(ctx, -15, -14, 30, 18, 3, '#78350f', '#1c0e06', 1.8);
+    // Curved lid
+    ctx.fillStyle = '#92400e';
+    ctx.strokeStyle = '#1c0e06';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-15, -12);
+    ctx.quadraticCurveTo(0, -24, 15, -12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Gold straps & clasp
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(-11, -18, 4, 22);
+    ctx.fillRect(7, -18, 4, 22);
+    ctx.fillRect(-15, -11, 30, 3);
+    roundRect(ctx, -4, -12, 8, 7, 1.5, '#fde047', '#713f12', 1.2);
+  } else {
+    // Shipwreck oak barrel
+    roundRect(ctx, -12, -16, 24, 22, 6, '#854d0e', '#271406', 1.8);
+    ctx.fillStyle = '#a16207';
+    ctx.fillRect(-7, -14, 4, 18);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-12, -11, 24, 3.2);
+    ctx.fillRect(-12, -1, 24, 3.2);
+  }
+  ctx.restore();
+}
+
+/**
+ * Colossal Abyssal Kraken World Sea Boss — anatomical mantle, undulating fins,
+ * fierce amber slit eyes, and 6 articulated Bézier tentacles with suction cups.
+ */
+export function drawKraken(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  hp: number,
+  maxHp: number,
+  time: number,
+  opts?: {
+    aggro?: boolean;
+    hitFlash?: boolean;
+    enraged?: boolean;
+    dir?: number;
+    attackAnim?: 'idle' | 'slam' | 'ink' | 'whirlpool';
+  },
+) {
+  const aggro = Boolean(opts?.aggro);
+  const hitFlash = Boolean(opts?.hitFlash);
+  const enraged = Boolean(opts?.enraged || hp / Math.max(1, maxHp) < 0.5);
+  const dir = opts?.dir && opts.dir < 0 ? -1 : 1;
+  const atk = opts?.attackAnim || 'idle';
+  const spd = enraged && aggro ? 4.4 : aggro ? 3.0 : 1.7;
+  const breathe = Math.sin(time * spd);
+  const headBob = breathe * (aggro ? 7 : 4.5) + (atk === 'slam' ? -16 : atk === 'ink' ? 8 : 0);
+
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y));
+
+  // Subsurface ink shadow & churning whirlpool base rings
+  const poolR = atk === 'whirlpool' ? 215 : 155;
+  const poolG = ctx.createRadialGradient(0, 12, 16, 0, 12, poolR);
+  poolG.addColorStop(0, enraged ? 'rgba(88,28,135,0.68)' : 'rgba(15,23,42,0.72)');
+  poolG.addColorStop(0.55, atk === 'whirlpool' ? 'rgba(107,33,168,0.34)' : 'rgba(30,41,59,0.32)');
+  poolG.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = poolG;
+  ctx.beginPath();
+  ctx.ellipse(0, 14, poolR, 28, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (atk === 'whirlpool') {
+    ctx.strokeStyle = enraged ? 'rgba(232,121,249,0.62)' : 'rgba(186,230,253,0.58)';
+    ctx.lineWidth = 2.6;
+    for (let r = 0; r < 3; r++) {
+      const ang = time * (4 + r) + r * 2.1;
+      ctx.beginPath();
+      ctx.ellipse(0, 12, 65 + r * 48, 12 + r * 5, 0, ang, ang + Math.PI * 1.15);
+      ctx.stroke();
+    }
+  }
+
+  // Deep abyssal bioluminescent aura
+  const auraG = ctx.createRadialGradient(0, -108, 22, 0, -108, enraged ? 200 : 155);
+  if (enraged && aggro) {
+    auraG.addColorStop(0, 'rgba(217,70,239,0.32)');
+    auraG.addColorStop(0.5, 'rgba(126,34,206,0.16)');
+    auraG.addColorStop(1, 'rgba(0,0,0,0)');
+  } else {
+    auraG.addColorStop(0, 'rgba(168,85,247,0.2)');
+    auraG.addColorStop(1, 'rgba(0,0,0,0)');
+  }
+  ctx.fillStyle = auraG;
+  ctx.beginPath();
+  ctx.arc(0, -108, enraged ? 200 : 155, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Helper: articulated tentacle with shaded dorsal ridge + individual suction cups
+  const drawTentacle = (
+    bx: number,
+    by: number,
+    cx1: number,
+    cy1: number,
+    cx2: number,
+    cy2: number,
+    tx: number,
+    ty: number,
+    baseThick: number,
+    backLayer: boolean,
+  ) => {
+    const samples = 14;
+    const pts: Array<{ x: number; y: number; nx: number; ny: number; w: number }> = [];
+    for (let i = 0; i <= samples; i++) {
+      const t = i / samples;
+      const it = 1 - t;
+      const px = it * it * it * bx + 3 * it * it * t * cx1 + 3 * it * t * t * cx2 + t * t * t * tx;
+      const py = it * it * it * by + 3 * it * it * t * cy1 + 3 * it * t * t * cy2 + t * t * t * ty;
+      const dx = 3 * it * it * (cx1 - bx) + 6 * it * t * (cx2 - cx1) + 3 * t * t * (tx - cx2);
+      const dy = 3 * it * it * (cy1 - by) + 6 * it * t * (cy2 - cy1) + 3 * t * t * (ty - cy2);
+      const len = Math.max(0.001, Math.hypot(dx, dy));
+      const w = baseThick * (1 - t * 0.84) + 1.8;
+      pts.push({ x: px, y: py, nx: -dy / len, ny: dx / len, w });
+    }
+
+    const grad = ctx.createLinearGradient(bx, by, tx, ty);
+    if (hitFlash) {
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(1, '#f3e8ff');
+    } else if (backLayer) {
+      grad.addColorStop(0, '#2e1036');
+      grad.addColorStop(0.55, '#4a1d4f');
+      grad.addColorStop(1, '#1e0b24');
+    } else if (enraged && aggro) {
+      grad.addColorStop(0, '#6b1348');
+      grad.addColorStop(0.45, '#9d174d');
+      grad.addColorStop(1, '#3b0764');
+    } else {
+      grad.addColorStop(0, '#581c4f');
+      grad.addColorStop(0.45, '#862e59');
+      grad.addColorStop(1, '#3b1033');
+    }
+
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = 'rgba(12,4,18,0.86)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x + pts[0].nx * pts[0].w, pts[0].y + pts[0].ny * pts[0].w);
+    for (let i = 1; i <= samples; i++) {
+      ctx.lineTo(pts[i].x + pts[i].nx * pts[i].w, pts[i].y + pts[i].ny * pts[i].w);
+    }
+    for (let i = samples; i >= 0; i--) {
+      ctx.lineTo(pts[i].x - pts[i].nx * pts[i].w, pts[i].y - pts[i].ny * pts[i].w);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glossy wet skin specular highlight along dorsal curve
+    if (!backLayer && !hitFlash) {
+      ctx.strokeStyle = enraged ? 'rgba(244,114,182,0.45)' : 'rgba(251,207,232,0.28)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < samples - 1; i++) {
+        const p = pts[i];
+        const hx = p.x + p.nx * (p.w * 0.42);
+        const hy = p.y + p.ny * (p.w * 0.42);
+        if (i === 0) ctx.moveTo(hx, hy);
+        else ctx.lineTo(hx, hy);
+      }
+      ctx.stroke();
+    }
+
+    // Individual pale anatomical suction cups along the inner curve
+    if (!hitFlash) {
+      for (let i = 2; i <= samples - 1; i++) {
+        const p = pts[i];
+        const r = Math.max(2.1, p.w * 0.46);
+        const sx = p.x - p.nx * (p.w * 0.56);
+        const sy = p.y - p.ny * (p.w * 0.56);
+        ctx.fillStyle = backLayer ? '#9d768d' : '#f5d0c5';
+        ctx.strokeStyle = '#3b0724';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = backLayer ? '#4a1d4f' : '#831843';
+        ctx.beginPath();
+        ctx.arc(sx, sy, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  };
+
+  const w1 = Math.sin(time * spd) * 18;
+  const w2 = Math.cos(time * spd * 1.1 + 1.2) * 20;
+  const slamReach = atk === 'slam' ? 54 * dir : 0;
+  const slamDrop = atk === 'slam' ? 68 : 0;
+
+  // Back pair of soaring tentacles
+  drawTentacle(
+    -52, 8, -125 + w1, -65, -172 + w2, -162, -128 + w1 * 0.8, -210 + Math.abs(w2) * 0.3, 18, true,
+  );
+  drawTentacle(
+    52, 8, 128 - w2, -62, 178 - w1, -158, 134 - w2 * 0.7, -206 + Math.abs(w1) * 0.3, 18, true,
+  );
+
+  // ---- Main Mantle & Head (Flipped smoothly by dir) ----
+  ctx.save();
+  ctx.scale(dir, 1);
+  ctx.translate(0, headBob);
+
+  // Lateral undulating muscular squid fins behind the mantle crown
+  const finFlap = Math.sin(time * spd * 1.3) * 12;
+  const finG = ctx.createLinearGradient(-115, -185, 115, -145);
+  if (hitFlash) {
+    finG.addColorStop(0, '#ffffff');
+    finG.addColorStop(1, '#e9d5ff');
+  } else {
+    finG.addColorStop(0, enraged ? '#be185d' : '#6d214f');
+    finG.addColorStop(0.5, enraged ? '#701a75' : '#4a154b');
+    finG.addColorStop(1, '#2c0b30');
+  }
+  ctx.fillStyle = finG;
+  ctx.strokeStyle = '#14051a';
+  ctx.lineWidth = 2;
+  // Left wing fin
+  ctx.beginPath();
+  ctx.moveTo(-26, -184);
+  ctx.quadraticCurveTo(-84, -210 + finFlap, -96, -162 + finFlap * 0.7);
+  ctx.quadraticCurveTo(-68, -138, -38, -132);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Right wing fin
+  ctx.beginPath();
+  ctx.moveTo(26, -184);
+  ctx.quadraticCurveTo(84, -210 - finFlap, 96, -162 - finFlap * 0.7);
+  ctx.quadraticCurveTo(68, -138, 38, -132);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Bulbous anatomical Kraken mantle dome
+  const mantleG = ctx.createRadialGradient(-16, -162, 12, 0, -132, 92);
+  if (hitFlash) {
+    mantleG.addColorStop(0, '#ffffff');
+    mantleG.addColorStop(1, '#f3e8ff');
+  } else if (enraged && aggro) {
+    mantleG.addColorStop(0, '#e11d48');
+    mantleG.addColorStop(0.42, '#9d174d');
+    mantleG.addColorStop(0.82, '#4c1d95');
+    mantleG.addColorStop(1, '#1e0b24');
+  } else {
+    mantleG.addColorStop(0, '#be4b72');
+    mantleG.addColorStop(0.38, '#7e2256');
+    mantleG.addColorStop(0.8, '#41113b');
+    mantleG.addColorStop(1, '#1c0821');
+  }
+  ctx.fillStyle = mantleG;
+  ctx.strokeStyle = '#0d0312';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(-48, -28);
+  ctx.bezierCurveTo(-64, -92, -72, -164, -36, -206);
+  ctx.quadraticCurveTo(0, -236, 38, -204);
+  ctx.bezierCurveTo(72, -162, 66, -92, 50, -28);
+  ctx.quadraticCurveTo(0, -14, -48, -28);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Wet skin specular sheen on crown + mottled chromatophore speckles
+  if (!hitFlash) {
+    ctx.fillStyle = 'rgba(253,242,248,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(-18, -168, 22, 34, -0.22, 0, Math.PI * 2);
+    ctx.fill();
+
+    const speckles = [
+      [-32, -142, 4.5], [-12, -176, 3.8], [16, -182, 4.2], [32, -148, 3.6],
+      [-24, -112, 4], [24, -118, 4.6], [4, -146, 3.2], [40, -124, 3],
+      [-38, -166, 3.2], [20, -158, 2.8],
+    ];
+    for (let i = 0; i < speckles.length; i++) {
+      const [sx, sy, sr] = speckles[i];
+      const pulse = 0.55 + Math.sin(time * 3.8 + i * 1.1) * 0.35;
+      ctx.fillStyle = enraged
+        ? `rgba(244,114,182,${0.55 * pulse})`
+        : `rgba(251,191,36,${0.28 * pulse})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Thick angry brow ridges shadowing the abyssal eyes
+    ctx.strokeStyle = '#1a0621';
+    ctx.lineWidth = 6.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-40, -98);
+    ctx.quadraticCurveTo(-20, -82, -6, -86);
+    ctx.moveTo(42, -98);
+    ctx.quadraticCurveTo(22, -82, 8, -86);
+    ctx.stroke();
+
+    // Fierce gleaming cephalopod eyes with horizontal slit pupils
+    const drawKrakenEye = (ex: number, ey: number, side: number) => {
+      const eyeGlow = ctx.createRadialGradient(ex, ey, 2, ex, ey, 20);
+      eyeGlow.addColorStop(0, enraged ? 'rgba(244,63,94,0.8)' : 'rgba(251,191,36,0.65)');
+      eyeGlow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = eyeGlow;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 20, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = enraged ? '#fb7185' : '#fbbf24';
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, 11.5, 8.2, side * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Horizontal abyssal slit pupil
+      ctx.fillStyle = '#09020a';
+      ctx.beginPath();
+      ctx.ellipse(ex + side * -1, ey, 8.5, 2.3, side * 0.18, 0, Math.PI * 2);
+      ctx.fill();
+      // Pinpoint glossy catchlight
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(ex - 3.5, ey - 3, 2, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawKrakenEye(-22, -78, 1);
+    drawKrakenEye(24, -78, -1);
+
+    // Abyssal siphon/beak mouth cavity glowing when firing ink
+    if (atk === 'ink') {
+      const ig = ctx.createRadialGradient(4, -44, 3, 4, -44, 28);
+      ig.addColorStop(0, '#090212');
+      ig.addColorStop(0.55, '#581c87');
+      ig.addColorStop(1, 'rgba(168,85,247,0)');
+      ctx.fillStyle = ig;
+      ctx.beginPath();
+      ctx.arc(4, -44, 28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#14031c';
+    ctx.beginPath();
+    ctx.ellipse(2, -44, atk === 'ink' ? 14 : 9, atk === 'ink' ? 10 : 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Curved pale chitin beak
+    ctx.fillStyle = '#e7e5e4';
+    ctx.beginPath();
+    ctx.moveTo(-4, -48);
+    ctx.lineTo(2, -39);
+    ctx.lineTo(8, -48);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // ---- Front sweeping & slamming tentacles emerging from churning foam ----
+  drawTentacle(
+    -38, 12,
+    -116 + w2 * 0.7, -34,
+    -188 + w1 + (dir < 0 ? slamReach : 0), -104 + (dir < 0 ? slamDrop : 0),
+    -156 + w2 * 0.6 + (dir < 0 ? slamReach : 0), -18 + (dir < 0 ? slamDrop * 0.45 : 0),
+    20, false,
+  );
+  drawTentacle(
+    38, 12,
+    118 - w1 * 0.7, -34,
+    190 - w2 + (dir > 0 ? slamReach : 0), -104 + (dir > 0 ? slamDrop : 0),
+    158 - w1 * 0.6 + (dir > 0 ? slamReach : 0), -18 + (dir > 0 ? slamDrop * 0.45 : 0),
+    20, false,
+  );
+  // Inner foreground grasping pair
+  drawTentacle(
+    -16, 14,
+    -54 + w1 * 0.5, -24,
+    -102 - w2 * 0.6, -54,
+    -76 + w1 * 0.4, 2,
+    15, false,
+  );
+  drawTentacle(
+    16, 14,
+    56 - w2 * 0.5, -24,
+    104 + w1 * 0.6, -54,
+    78 - w2 * 0.4, 2,
+    15, false,
+  );
+
+  // Churning seafoam waterline splashes concealing tentacle roots
+  for (let i = -3; i <= 3; i++) {
+    const fx = i * 28 + Math.sin(time * 4 + i * 1.7) * 5;
+    const fr = 14 + Math.cos(time * 5 + i) * 3.5;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(240,249,255,0.78)' : 'rgba(186,230,253,0.58)';
+    ctx.beginPath();
+    ctx.ellipse(fx, 13, fr * 1.4, fr * 0.42, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Overhead Kraken Title + HP Bar
+  ctx.save();
+  const barW = 196;
+  const barY = -246;
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 12px "Cinzel", serif';
+  ctx.fillStyle = '#09090b';
+  ctx.fillText(enraged ? 'KRAKEN ABISAL · FASE II' : 'KRAKEN ABISAL', 1, barY - 6);
+  ctx.fillStyle = enraged ? '#f472b6' : '#d8b4fe';
+  ctx.fillText(enraged ? 'KRAKEN ABISAL · FASE II' : 'KRAKEN ABISAL', 0, barY - 7);
+  ctx.fillStyle = 'rgba(2,6,23,0.88)';
+  ctx.fillRect(-barW / 2 - 2, barY, barW + 4, 12);
+  const ratio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+  const hpG = ctx.createLinearGradient(-barW / 2, barY, barW / 2, barY);
+  hpG.addColorStop(0, enraged ? '#be123c' : '#7e22ce');
+  hpG.addColorStop(1, enraged ? '#f472b6' : '#c084fc');
+  ctx.fillStyle = hpG;
+  ctx.fillRect(-barW / 2, barY + 2, barW * ratio, 8);
+  ctx.restore();
+
   ctx.restore();
 }

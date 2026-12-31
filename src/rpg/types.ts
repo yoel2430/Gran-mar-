@@ -18,7 +18,14 @@ export type DevilFruitId =
   | 'ushi'
   | 'tori'
   | 'suna';
-export type Rarity = 'comun' | 'poco_comun' | 'raro' | 'epico' | 'legendario';
+export type Rarity =
+  | 'comun'
+  | 'poco_comun'
+  | 'raro'
+  | 'epico'
+  | 'legendario'
+  | 'mitico'
+  | 'tesoro_sagrado';
 export type EquipSlot = 'arma' | 'sombrero' | 'abrigo' | 'pantalon' | 'botas' | 'amuleto';
 export type ItemKind =
   | 'equipo'
@@ -36,6 +43,7 @@ export type ItemKind =
   | 'invocador_secreto'
   | 'brazalete_vinculo'
   | 'comida_grumete'
+  | 'material_raid'
   | 'fruta';
 export type ZoneId =
   | 'puerto_molino'
@@ -58,14 +66,15 @@ export type ZoneId =
   | 'mar_4'
   | 'mar_5'
   | 'mar_6'
-  | 'mar_abierto';
+  | 'mar_abierto'
+  | 'raid_marineford';
 export type ShipTier = 1 | 2 | 3 | 4; // 1 Bote Madera, 2 Carabela, 3 Bergantin Pirata, 4 Arca Maxim
 export type PetId = 'mono' | 'loro' | 'mini_rey';
 export type DiscipleClass = 'BRAWLER' | 'SWORDSMAN' | 'NAVIGATOR';
 export type DiscipleTier = 'NORMAL' | 'LEGENDARY_MYTHIC' | 'LEGENDARY_BERSERKER';
 export type DiscipleMode = 'FOLLOW' | 'PROTECT' | 'ATTACK' | 'HIDE';
 export type DiscipleEquipSlot = 'arma' | 'sombrero' | 'abrigo' | 'botas' | 'accesorio';
-export type NpcRole = 'misiones' | 'tablon' | 'herrero' | 'astillero' | 'tienda' | 'ray' | 'vegapunk';
+export type NpcRole = 'misiones' | 'tablon' | 'herrero' | 'astillero' | 'tienda' | 'ray' | 'vegapunk' | 'raid';
 
 export interface BaseStats {
   fuerza: number;
@@ -250,6 +259,7 @@ export interface ZoneDef {
   levelRange: string;
   isSafeZone: boolean;
   isSeaZone?: boolean;
+  isRaidZone?: boolean;
   theme: 'villa' | 'marina' | 'payaso' | 'baratie' | 'alabasta' | 'skypiea' | 'marineford' | 'mar';
   startX: number;
   endX: number;
@@ -284,6 +294,15 @@ export interface NpcDef {
   dialog: string;
 }
 
+export type RaceId =
+  | 'humano'
+  | 'gyojin'
+  | 'mink'
+  | 'skypiean'
+  | 'gigante'
+  | 'lunarian'
+  | 'cyborg';
+
 export interface EnemyDef {
   id: string;
   name: string;
@@ -294,6 +313,7 @@ export interface EnemyDef {
   isLogia?: boolean;
   hasObservation?: boolean;
   isRanged?: boolean;
+  race?: RaceId;
   maxHp: number;
   atk: number;
   def: number;
@@ -342,9 +362,12 @@ export interface QuestDef {
   zoneId: ZoneId;
   title: string;
   desc: string;
-  type: 'matar' | 'cofres' | 'jefe';
+  type: 'matar' | 'cofres' | 'jefe' | 'buscar';
   targetId: string;
   required: number;
+  questItemName?: string;
+  questItemIcon?: string;
+  dropChance?: number;
   exp: number;
   berries: number;
   rubies: number;
@@ -444,6 +467,7 @@ export interface PlayerData {
   awakenedFruits?: DevilFruitId[];
   skills?: Record<string, SkillProgress>;
   hakiUnlocked: boolean;
+  armaduraXp?: number;
   equipment: Partial<Record<EquipSlot, ItemInstance>>;
   inventory: ItemInstance[]; // max 30 slots
   shipTier: ShipTier;
@@ -461,6 +485,7 @@ export interface PlayerData {
   dailyProgress: number;
   dailyDone: boolean;
   questStates: Record<string, QuestState>;
+  storyQuestVersion?: string;
   chestsOpened: string[];
   dropHistory?: DropHistoryEntry[];
 }
@@ -486,6 +511,8 @@ export interface HudState {
   cooldowns: Record<string, number>;
   combo: number;
   armaduraActive: boolean;
+  armaduraStage?: number;
+  armaduraLevel?: number;
   observacionCharges: number;
   awakenedTime: number;
   fruitAwakened?: boolean;
@@ -500,9 +527,16 @@ export interface HudState {
   seaKingTimerSec: number;
   seaKingZoneId?: ZoneId;
   seaKingZoneName?: string;
+  krakenActive?: boolean;
+  krakenHp?: number;
+  krakenMaxHp?: number;
+  krakenTimerSec?: number;
+  krakenZoneId?: ZoneId;
+  krakenZoneName?: string;
+  seaStormActive?: boolean;
   bannerText: string | null;
   rareBanner: { title: string; subtitle: string; color: string } | null;
-  bossBar: { name: string; hp: number; maxHp: number; level: number } | null;
+  bossBar: { name: string; hp: number; maxHp: number; level: number; phase2?: boolean; guarding?: boolean; dying?: boolean } | null;
   bgmMode: 'pueblo' | 'mar' | 'jefe';
   enemyBoatsAlive: number;
   sandstormActive?: boolean;
@@ -541,6 +575,22 @@ export interface HudState {
     lastAutoStatNote?: string;
     phoenixActive?: boolean;
   } | null;
+  raid?: {
+    active: boolean;
+    wave: number;
+    maxWaves: number;
+    enemiesLeft: number;
+    nextWaveSec: number;
+    cleared: boolean;
+  } | null;
+}
+
+export interface MythicRecipeDef {
+  id: string;
+  resultTemplateId: string;
+  berries: number;
+  materials: { templateId: string; qty: number }[];
+  desc: string;
 }
 
 export type ModalTab =
@@ -554,6 +604,7 @@ export type ModalTab =
   | 'astillero'
   | 'mascotas'
   | 'grumete'
+  | 'raid'
   | 'mapa'
   | 'guardado';
 
@@ -590,6 +641,29 @@ export interface RemoteDiscipleState {
   phoenixActive?: boolean;
 }
 
+export interface RemoteSkillEvent {
+  playerId: string;
+  playerName: string;
+  zoneId: ZoneId;
+  skillId: string;
+  kind: string;
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  color: string;
+  secondaryColor?: string;
+  accentColor?: string;
+  radius: number;
+  label?: string;
+  masteryLevel?: number;
+  isAwk?: boolean;
+  isProjectile?: boolean;
+  multiHit?: number;
+  isRoom?: boolean;
+  isMeteors?: boolean;
+  isAoe?: boolean;
+}
+
 export interface RemotePlayerState {
   id: string;
   name: string;
@@ -605,6 +679,7 @@ export interface RemotePlayerState {
   moving: boolean;
   swinging: boolean;
   onShip: boolean;
+  shipTier?: number;
   shipColor: string;
   avatarStyle?: AvatarStyleId;
   hairColor: string;
@@ -613,6 +688,13 @@ export interface RemotePlayerState {
   disciple?: RemoteDiscipleState | null;
   isFused?: boolean;
   fusedTier?: DiscipleTier;
+  armaduraActive?: boolean;
+  armaduraStage?: number;
+  observacionActive?: boolean;
+  awakened?: boolean;
+  fruitAwakened?: boolean;
+  zActiveFruit?: DevilFruitId | null;
+  phoenixActive?: boolean;
   crewId: string | null;
   crewName: string | null;
   partyId: string | null;

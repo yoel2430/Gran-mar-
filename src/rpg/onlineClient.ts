@@ -5,6 +5,7 @@ import type {
   CrewSummary,
   PartyState,
   RemotePlayerState,
+  RemoteSkillEvent,
   TradeOfferPayload,
   WorldEventState,
   ZoneId,
@@ -23,6 +24,7 @@ export interface OnlineCallbacks {
   onPlayerUpdated: (player: RemotePlayerState) => void;
   onPlayerLeft: (id: string) => void;
   onPlayerEmote: (id: string, emote: string) => void;
+  onPlayerSkill?: (event: RemoteSkillEvent) => void;
   onChatMsg: (msg: ChatMessage) => void;
   onPartySync: (party: PartyState | null) => void;
   onPartyInvite: (data: { fromId: string; fromName: string; fromLevel: number }) => void;
@@ -48,7 +50,7 @@ export interface OnlineCallbacks {
   onCrewUpdate: (crew: CrewFull | null) => void;
   onDuelInvite: (data: { fromId: string; fromName: string; fromLevel: number }) => void;
   onDuelStart: (data: { opponentId: string; opponentName: string; opponentHp: number; opponentMaxHp: number }) => void;
-  onDuelDamage: (data: { amount: number; fromName: string }) => void;
+  onDuelDamage: (data: { fromId?: string; amount: number; fromName: string; skillLabel?: string }) => void;
   onDuelEnded: (data: { winnerName: string; won: boolean }) => void;
   onTradeInvite: (data: { fromId: string; fromName: string }) => void;
   onTradeOpen: (data: { tradeId: string; partnerId: string; partnerName: string; myOffer: TradeOfferPayload; partnerOffer: TradeOfferPayload }) => void;
@@ -170,6 +172,9 @@ export class OnlineClient {
       case 'player:emote':
         if (msg.id && msg.emote) this.cb.onPlayerEmote(String(msg.id), String(msg.emote));
         break;
+      case 'player:skill':
+        if (msg.event) this.cb.onPlayerSkill?.(msg.event as RemoteSkillEvent);
+        break;
       case 'chat:msg':
         if (msg.msg) this.cb.onChatMsg(msg.msg as ChatMessage);
         break;
@@ -230,8 +235,10 @@ export class OnlineClient {
         break;
       case 'duel:damage':
         this.cb.onDuelDamage({
+          fromId: msg.fromId ? String(msg.fromId) : undefined,
           amount: Number(msg.amount || 0),
           fromName: String(msg.fromName || 'Rival'),
+          skillLabel: msg.skillLabel ? String(msg.skillLabel) : undefined,
         });
         break;
       case 'duel:ended':
@@ -290,6 +297,10 @@ export class OnlineClient {
     this.send({ type: 'player:emote', emote });
   }
 
+  public sendSkill(skill: Omit<RemoteSkillEvent, 'playerId' | 'playerName' | 'zoneId'>) {
+    this.send({ type: 'player:skill', skill });
+  }
+
   public inviteParty(targetId: string) {
     this.send({ type: 'party:invite', targetId });
   }
@@ -318,8 +329,8 @@ export class OnlineClient {
     this.send({ type: 'duel:respond', fromId, accept });
   }
 
-  public duelHit(damage: number) {
-    this.send({ type: 'duel:hit', damage });
+  public duelHit(damage: number, skillLabel?: string) {
+    this.send({ type: 'duel:hit', damage, skillLabel });
   }
 
   public duelEnd() {

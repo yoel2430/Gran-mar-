@@ -65,6 +65,7 @@ interface ConnectedClient {
     moving: boolean;
     swinging: boolean;
     onShip: boolean;
+    shipTier: number;
     shipColor: string;
     avatarStyle?: string;
     hairColor: string;
@@ -87,6 +88,13 @@ interface ConnectedClient {
     } | null;
     isFused: boolean;
     fusedTier?: 'NORMAL' | 'LEGENDARY_MYTHIC' | 'LEGENDARY_BERSERKER';
+    armaduraActive: boolean;
+    armaduraStage: number;
+    observacionActive: boolean;
+    awakened: boolean;
+    fruitAwakened: boolean;
+    zActiveFruit: string | null;
+    phoenixActive: boolean;
     crewId: string | null;
     crewName: string | null;
     partyId: string | null;
@@ -95,6 +103,8 @@ interface ConnectedClient {
     inDuelWith: string | null;
     lastSeen: number;
   };
+  lastSkillAt: number;
+  isAlive: boolean;
 }
 
 function sanitizeDiscipleEquipment(
@@ -517,8 +527,79 @@ async function start() {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
 
+  // Heartbeat to remove dead/ghost connections cleanly
+  const heartbeatInterval = setInterval(() => {
+    for (const [id, c] of clients) {
+      if (!c.isAlive) {
+        try {
+          c.ws.terminate();
+        } catch {
+          // ignore
+        }
+        cleanupClient(id, c.ws);
+        continue;
+      }
+      c.isAlive = false;
+      try {
+        c.ws.ping();
+      } catch {
+        cleanupClient(id, c.ws);
+      }
+    }
+  }, 20000);
+  wss.on('close', () => clearInterval(heartbeatInterval));
+
+  function cancelTradesForPlayer(pid: string) {
+    for (const [tid, trade] of trades) {
+      if (trade.aId === pid || trade.bId === pid) {
+        const aC = clients.get(trade.aId);
+        const bC = clients.get(trade.bId);
+        sendJson(aC?.ws, { type: 'trade:cancelled', tradeId: tid });
+        sendJson(bC?.ws, { type: 'trade:cancelled', tradeId: tid });
+        trades.delete(tid);
+      }
+    }
+  }
+
+  function endDuelForPlayer(pid: string, winnerIsOther = true) {
+    const leaving = clients.get(pid);
+    const oppId = leaving?.player.inDuelWith;
+    if (leaving) leaving.player.inDuelWith = null;
+    if (!oppId) return;
+    const key = [pid, oppId].sort().join(':');
+    activeDuels.delete(key);
+    const opp = clients.get(oppId);
+    if (opp) {
+      opp.player.inDuelWith = null;
+      sendJson(opp.ws, {
+        type: 'duel:ended',
+        winnerName: winnerIsOther ? opp.player.name : leaving?.player.name || 'Rival',
+        won: winnerIsOther,
+      });
+      broadcast({ type: 'player:updated', player: opp.player });
+    }
+  }
+
+  function cleanupClient(pid: string, socket: WebSocket) {
+    const current = clients.get(pid);
+    // Crucial guard: never wipe a newer live connection when an older stale socket closes!
+    if (!current || current.ws !== socket) return;
+    removeFromParty(pid);
+    cancelTradesForPlayer(pid);
+    endDuelForPlayer(pid, true);
+    clients.delete(pid);
+    broadcast({ type: 'player:left', id: pid });
+  }
+
   wss.on('connection', (ws) => {
     let playerId: string | null = null;
+
+    ws.on('pong', () => {
+      if (playerId) {
+        const c = clients.get(playerId);
+        if (c && c.ws === ws) c.isAlive = true;
+      }
+    });
 
     ws.on('message', (raw) => {
       let msg: Record<string, unknown>;
@@ -534,12 +615,27 @@ async function start() {
         const p = (msg.player || {}) as Record<string, unknown>;
         const id = safeText(p.id, 48);
         if (!id) return;
+
+        // If the same clientId reconnects before the old socket closed, close the old socket safely
+        const prev = clients.get(id);
+        let keptPartyId: string | null = null;
+        if (prev && prev.ws !== ws) {
+          keptPartyId = prev.player.partyId;
+          try {
+            prev.ws.close(4000, 'replaced');
+          } catch {
+            // ignore
+          }
+        }
+
         playerId = id;
-        const crewId = typeof p.crewId === 'string' && crews.has(p.crewId) ? p.crewId : null;
+        const crewId = typeof p.crewId === 'string' && crews.has(p.crewId) ? p.crewId : prev?.player.crewId || null;
         const crew = crewId ? crews.get(crewId) || null : null;
 
         const record: ConnectedClient = {
           ws,
+          lastSkillAt: 0,
+          isAlive: true,
           player: {
             id,
             name: safeText(p.name, 24) || 'Pirata',
@@ -555,6 +651,7 @@ async function start() {
             moving: Boolean(p.moving),
             swinging: Boolean(p.swinging),
             onShip: Boolean(p.onShip),
+            shipTier: safeNum(p.shipTier, 1, 1, 6),
             shipColor: safeText(p.shipColor, 16) || '#2563eb',
             avatarStyle: p.avatarStyle ? safeText(p.avatarStyle, 32) : undefined,
             hairColor: safeText(p.hairColor, 16) || '#0f172a',
@@ -563,9 +660,16 @@ async function start() {
             disciple: Boolean(p.isFused) ? null : sanitizeDisciplePayload(p.disciple),
             isFused: Boolean(p.isFused),
             fusedTier: p.isFused ? sanitizeTier(p.fusedTier) : undefined,
+            armaduraActive: Boolean(p.armaduraActive),
+            armaduraStage: safeNum(p.armaduraStage, 1, 1, 5),
+            observacionActive: Boolean(p.observacionActive),
+            awakened: Boolean(p.awakened),
+            fruitAwakened: Boolean(p.fruitAwakened),
+            zActiveFruit: p.zActiveFruit ? safeText(p.zActiveFruit, 24) : null,
+            phoenixActive: Boolean(p.phoenixActive),
             crewId: crew ? crew.id : null,
             crewName: crew ? crew.name : null,
-            partyId: null,
+            partyId: keptPartyId && parties.has(keptPartyId) ? keptPartyId : null,
             emote: null,
             emoteUntil: 0,
             inDuelWith: null,
@@ -577,6 +681,7 @@ async function start() {
         const others = Array.from(clients.values())
           .filter((c) => c.player.id !== id)
           .map((c) => c.player);
+        const myParty = record.player.partyId ? serializeParty(parties.get(record.player.partyId) || null) : null;
 
         sendJson(ws, {
           type: 'world:init',
@@ -585,7 +690,7 @@ async function start() {
           myCrew: crew,
           events: getSerializedEvents(),
           chatHistory: chatHistory.slice(-40),
-          myParty: null,
+          myParty,
         });
 
         broadcast({ type: 'player:updated', player: record.player }, id);
@@ -594,11 +699,13 @@ async function start() {
 
       if (!playerId) return;
       const client = clients.get(playerId);
-      if (!client) return;
+      if (!client || client.ws !== ws) return;
+      client.isAlive = true;
 
       if (type === 'player:state') {
         const s = (msg.state || {}) as Record<string, unknown>;
         const p = client.player;
+        const prevZone = p.zoneId;
         if (s.name !== undefined) p.name = safeText(s.name, 24) || p.name;
         if (s.classId !== undefined) p.classId = safeText(s.classId, 20) || p.classId;
         if (s.level !== undefined) p.level = safeNum(s.level, p.level, 1, 999);
@@ -612,10 +719,18 @@ async function start() {
         if (s.moving !== undefined) p.moving = Boolean(s.moving);
         if (s.swinging !== undefined) p.swinging = Boolean(s.swinging);
         if (s.onShip !== undefined) p.onShip = Boolean(s.onShip);
+        if (s.shipTier !== undefined) p.shipTier = safeNum(s.shipTier, p.shipTier, 1, 6);
         if (s.shipColor !== undefined) p.shipColor = safeText(s.shipColor, 16) || p.shipColor;
         if (s.avatarStyle !== undefined) p.avatarStyle = safeText(s.avatarStyle, 32) || undefined;
         if (s.hairColor !== undefined) p.hairColor = safeText(s.hairColor, 16) || p.hairColor;
         if (s.devilFruit !== undefined) p.devilFruit = s.devilFruit ? safeText(s.devilFruit, 24) : null;
+        if (s.armaduraActive !== undefined) p.armaduraActive = Boolean(s.armaduraActive);
+        if (s.armaduraStage !== undefined) p.armaduraStage = safeNum(s.armaduraStage, p.armaduraStage, 1, 5);
+        if (s.observacionActive !== undefined) p.observacionActive = Boolean(s.observacionActive);
+        if (s.awakened !== undefined) p.awakened = Boolean(s.awakened);
+        if (s.fruitAwakened !== undefined) p.fruitAwakened = Boolean(s.fruitAwakened);
+        if (s.zActiveFruit !== undefined) p.zActiveFruit = s.zActiveFruit ? safeText(s.zActiveFruit, 24) : null;
+        if (s.phoenixActive !== undefined) p.phoenixActive = Boolean(s.phoenixActive);
         if (s.equipment && typeof s.equipment === 'object') {
           p.equipment = s.equipment as Record<string, unknown>;
         }
@@ -629,7 +744,49 @@ async function start() {
           p.disciple = null;
         }
         p.lastSeen = Date.now();
+        // End active duel cleanly if a duelist flees to another zone
+        if (prevZone !== p.zoneId && p.inDuelWith) {
+          endDuelForPlayer(playerId, true);
+        }
         broadcast({ type: 'player:updated', player: p }, playerId);
+        return;
+      }
+
+      // Live real-time ability / Devil Fruit / Haki VFX relay to players in the SAME zone!
+      if (type === 'player:skill') {
+        const now = Date.now();
+        if (now - client.lastSkillAt < 110) return;
+        client.lastSkillAt = now;
+        const sk = (msg.skill || {}) as Record<string, unknown>;
+        const zoneId = client.player.zoneId;
+        const ev = {
+          playerId,
+          playerName: client.player.name,
+          zoneId,
+          skillId: safeText(sk.skillId, 40) || 'skill',
+          kind: safeText(sk.kind, 32) || 'air_slash',
+          x: safeNum(sk.x, client.player.x, -200, 8000),
+          y: safeNum(sk.y, client.player.y, -200, 2000),
+          facing: Number(sk.facing) === -1 ? -1 : 1,
+          color: safeText(sk.color, 20) || '#38bdf8',
+          secondaryColor: sk.secondaryColor ? safeText(sk.secondaryColor, 20) : undefined,
+          accentColor: sk.accentColor ? safeText(sk.accentColor, 20) : undefined,
+          radius: safeNum(sk.radius, 110, 20, 480),
+          label: sk.label ? safeText(sk.label, 36) : undefined,
+          masteryLevel: sk.masteryLevel !== undefined ? safeNum(sk.masteryLevel, 1, 1, 20) : 1,
+          isAwk: Boolean(sk.isAwk),
+          isProjectile: Boolean(sk.isProjectile),
+          multiHit: sk.multiHit !== undefined ? safeNum(sk.multiHit, 1, 1, 6) : 1,
+          isRoom: Boolean(sk.isRoom),
+          isMeteors: Boolean(sk.isMeteors),
+          isAoe: Boolean(sk.isAoe),
+        };
+        for (const [cid, c] of clients) {
+          if (cid === playerId) continue;
+          if (c.player.zoneId === zoneId && c.ws.readyState === WebSocket.OPEN) {
+            sendJson(c.ws, { type: 'player:skill', event: ev });
+          }
+        }
         return;
       }
 
@@ -958,12 +1115,21 @@ async function start() {
         const targetId = safeText(msg.targetId, 48);
         const target = clients.get(targetId);
         if (!target || targetId === playerId) return;
+        if (client.player.zoneId !== target.player.zoneId) {
+          sendJson(ws, { type: 'server:notice', text: `Debes estar en la misma zona que ${target.player.name} para retarlo a duelo.` });
+          return;
+        }
+        if (client.player.inDuelWith || target.player.inDuelWith) {
+          sendJson(ws, { type: 'server:notice', text: 'Uno de los dos ya está en un duelo activo.' });
+          return;
+        }
         sendJson(target.ws, {
           type: 'duel:invite',
           fromId: playerId,
           fromName: client.player.name,
           fromLevel: client.player.level,
         });
+        sendJson(ws, { type: 'server:notice', text: `Reto de duelo enviado a ${target.player.name}.` });
         return;
       }
 
@@ -976,6 +1142,11 @@ async function start() {
           sendJson(challenger.ws, { type: 'server:notice', text: `${client.player.name} rechazó tu reto de duelo.` });
           return;
         }
+        if (challenger.player.zoneId !== client.player.zoneId) {
+          sendJson(ws, { type: 'server:notice', text: 'Ya no están en la misma zona para iniciar el duelo.' });
+          return;
+        }
+        if (challenger.player.inDuelWith || client.player.inDuelWith) return;
         const key = [fromId, playerId].sort().join(':');
         activeDuels.set(key, { aId: fromId, bId: playerId });
         challenger.player.inDuelWith = playerId;
@@ -994,6 +1165,8 @@ async function start() {
           opponentHp: challenger.player.hp,
           opponentMaxHp: challenger.player.maxHp,
         });
+        broadcast({ type: 'player:updated', player: challenger.player });
+        broadcast({ type: 'player:updated', player: client.player });
         return;
       }
 
@@ -1001,25 +1174,22 @@ async function start() {
         const targetId = client.player.inDuelWith;
         if (!targetId) return;
         const target = clients.get(targetId);
-        if (!target) return;
-        const dmg = Math.round(safeNum(msg.damage, 10, 1, 5000));
-        sendJson(target.ws, { type: 'duel:damage', amount: dmg, fromName: client.player.name });
+        if (!target || target.player.zoneId !== client.player.zoneId) return;
+        const dmg = Math.round(safeNum(msg.damage, 10, 1, 8000));
+        const skillLabel = msg.skillLabel ? safeText(msg.skillLabel, 30) : undefined;
+        sendJson(target.ws, {
+          type: 'duel:damage',
+          fromId: playerId,
+          amount: dmg,
+          fromName: client.player.name,
+          skillLabel,
+        });
         return;
       }
 
       if (type === 'duel:end') {
-        const oppId = client.player.inDuelWith;
-        if (oppId) {
-          const key = [playerId, oppId].sort().join(':');
-          activeDuels.delete(key);
-          const opp = clients.get(oppId);
-          client.player.inDuelWith = null;
-          if (opp) {
-            opp.player.inDuelWith = null;
-            sendJson(opp.ws, { type: 'duel:ended', winnerName: opp.player.name, won: true });
-          }
-          sendJson(ws, { type: 'duel:ended', winnerName: opp?.player.name || 'Rival', won: false });
-        }
+        endDuelForPlayer(playerId, true);
+        broadcast({ type: 'player:updated', player: client.player });
         return;
       }
 
@@ -1144,17 +1314,7 @@ async function start() {
 
     ws.on('close', () => {
       if (playerId) {
-        const leaving = clients.get(playerId);
-        removeFromParty(playerId);
-        if (leaving?.player.inDuelWith) {
-          const opp = clients.get(leaving.player.inDuelWith);
-          if (opp) {
-            opp.player.inDuelWith = null;
-            sendJson(opp.ws, { type: 'duel:ended', winnerName: opp.player.name, won: true });
-          }
-        }
-        clients.delete(playerId);
-        broadcast({ type: 'player:left', id: playerId });
+        cleanupClient(playerId, ws);
       }
     });
   });

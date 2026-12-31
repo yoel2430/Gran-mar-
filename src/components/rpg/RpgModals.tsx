@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ARMADURA_STAGES,
   AWAKENINGS,
   AWAKENING_REQ_BERRIES,
   AWAKENING_REQ_LEVEL,
@@ -50,6 +51,7 @@ import {
   discipleEquipSlotFromItemSlot,
   ENEMIES,
   formatPowerCompact,
+  getArmaduraProgress,
   getBountyRank,
   getDiscipleGearReqOk,
   getDiscipleUpgradeCost,
@@ -155,6 +157,7 @@ const DisciplePreviewCanvas: React.FC<{
 
 interface Props {
   tab: ModalTab;
+  activeNpcRole?: import('../../rpg/types').NpcDef['role'] | null;
   onChangeTab: (t: ModalTab) => void;
   onClose: () => void;
   player: PlayerData;
@@ -183,9 +186,6 @@ interface Props {
   onSelectPet: (id: PetId | null) => void;
   onUnlockHaki: () => void;
   onAwakenFruit: () => void;
-  onTravel: (zoneId: ZoneId) => void;
-  onSpawnSeaKing: () => void;
-  onSpawnWildFruit?: () => void;
   onSetDiscipleMode: (mode: DiscipleMode) => void;
   onUpgradeDiscipleStat: (stat: keyof DiscipleStats) => void;
   onFeedDisciple: (it: ItemInstance) => void;
@@ -249,7 +249,17 @@ export const RpgModals: React.FC<Props> = (props) => {
   const dropHistory = player.dropHistory || [];
   const isCurrentFruitAwakened = Boolean(player.devilFruit && player.awakenedFruits?.includes(player.devilFruit));
 
-  const tabs: { id: ModalTab; label: string; icon: React.ReactNode }[] = [
+  const isNpcRoleForTab = (id: ModalTab): boolean => {
+    const r = props.activeNpcRole;
+    if (id === 'misiones') return r === 'misiones' || r === 'tablon';
+    if (id === 'herrero') return r === 'herrero';
+    if (id === 'tienda') return r === 'tienda';
+    if (id === 'astillero') return r === 'astillero';
+    if (id === 'despertar') return r === 'vegapunk';
+    return true;
+  };
+
+  const allTabs: { id: ModalTab; label: string; icon: React.ReactNode }[] = [
     { id: 'inventario', label: 'Mochila (B)', icon: <Backpack className="w-3.5 h-3.5" /> },
     { id: 'stats', label: 'Stats (C)', icon: <Shield className="w-3.5 h-3.5" /> },
     { id: 'habilidades', label: 'Habilidades (V)', icon: <Swords className="w-3.5 h-3.5" /> },
@@ -263,6 +273,7 @@ export const RpgModals: React.FC<Props> = (props) => {
     { id: 'mapa', label: 'Mapa (M)', icon: <Map className="w-3.5 h-3.5" /> },
     { id: 'guardado', label: 'Guardado', icon: <Download className="w-3.5 h-3.5" /> },
   ];
+  const tabs = allTabs.filter((t) => isNpcRoleForTab(t.id));
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/68 p-3">
@@ -335,6 +346,9 @@ export const RpgModals: React.FC<Props> = (props) => {
                           </div>
                           {shortStats && (
                             <div className="text-[10.5px] font-mono-num text-[#4ade80] truncate">{shortStats}</div>
+                          )}
+                          {it && it.levelReq > player.level && (
+                            <div className="text-[10px] font-bold text-[#f87171]">Req. Nv.{it.levelReq}</div>
                           )}
                         </div>
                       </div>
@@ -412,6 +426,15 @@ export const RpgModals: React.FC<Props> = (props) => {
                                 {CLASSES[it.classReq].name}
                               </div>
                             )}
+                            {it.levelReq > 1 && (
+                              <div
+                                className={`text-[10.5px] font-mono-num font-bold mt-0.5 ${
+                                  player.level >= it.levelReq ? 'text-[#86efac]' : 'text-[#f87171]'
+                                }`}
+                              >
+                                Req. Nv.{it.levelReq}
+                              </div>
+                            )}
                             {shortStats && (
                               <div className="text-[10px] font-mono-num text-[#7dd3fc] truncate mt-0.5">
                                 {shortStats}
@@ -423,19 +446,32 @@ export const RpgModals: React.FC<Props> = (props) => {
                         </div>
                         <div className="flex flex-col gap-1">
                           {it.kind === 'equipo' && (() => {
+                            const tooLowLvl = Boolean(it.levelReq && player.level < it.levelReq);
                             const wrongClass = Boolean(it.slot === 'arma' && it.classReq && it.classReq !== player.classId);
+                            const blocked = tooLowLvl || wrongClass;
                             return (
                               <button
                                 type="button"
-                                disabled={wrongClass}
+                                disabled={blocked}
+                                title={
+                                  tooLowLvl
+                                    ? `Requiere Nivel ${it.levelReq} (eres Nv.${player.level})`
+                                    : wrongClass && it.classReq
+                                      ? `Exclusivo de ${CLASSES[it.classReq].name}`
+                                      : 'Equipar objeto'
+                                }
                                 onClick={() => props.onEquip(it)}
-                                className={`py-0.5 rounded text-[11.5px] font-bold ${
-                                  wrongClass
-                                    ? 'bg-white/10 text-[#f87171] cursor-not-allowed opacity-70'
+                                className={`py-0.5 rounded text-[11px] font-bold ${
+                                  blocked
+                                    ? 'bg-white/10 text-[#f87171] cursor-not-allowed opacity-75'
                                     : 'bg-[#d4a24c] text-[#091522] cursor-pointer'
                                 }`}
                               >
-                                {wrongClass && it.classReq ? `Solo ${CLASSES[it.classReq].name}` : 'Equipar'}
+                                {tooLowLvl
+                                  ? `Req. Nv.${it.levelReq}`
+                                  : wrongClass && it.classReq
+                                    ? `Solo ${CLASSES[it.classReq].name}`
+                                    : 'Equipar'}
                               </button>
                             );
                           })()}
@@ -477,27 +513,41 @@ export const RpgModals: React.FC<Props> = (props) => {
                             it.kind === 'contrato_legendario_haki' ||
                             it.kind === 'invocador_secreto' ||
                             it.kind === 'brazalete_vinculo' ||
-                            it.kind === 'comida_grumete') && (
-                            <button type="button" onClick={() => props.onUse(it)} className="py-0.5 rounded bg-[#0e7490] text-white text-[11.5px] font-bold cursor-pointer">
-                              {it.kind === 'fruta'
-                                ? 'Comer'
-                                : it.kind === 'plano_maxim'
-                                  ? 'Construir'
-                                  : it.kind === 'piedra_despertar'
-                                    ? 'Despertar'
-                                    : it.kind === 'contrato_grumete' ||
-                                        it.kind === 'contrato_legendario_d' ||
-                                        it.kind === 'contrato_legendario_haki'
-                                      ? 'Reclutar'
-                                      : it.kind === 'invocador_secreto'
-                                        ? 'Invocar Jefe'
-                                        : it.kind === 'brazalete_vinculo'
-                                          ? 'Fusionar'
-                                          : it.kind === 'comida_grumete'
-                                            ? 'Alimentar'
-                                            : 'Usar'}
-                            </button>
-                          )}
+                            it.kind === 'comida_grumete') && (() => {
+                              const tooLowLvl = Boolean(it.levelReq && player.level < it.levelReq);
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={tooLowLvl}
+                                  onClick={() => props.onUse(it)}
+                                  className={`py-0.5 rounded text-[11.5px] font-bold ${
+                                    tooLowLvl
+                                      ? 'bg-white/10 text-[#f87171] cursor-not-allowed opacity-75'
+                                      : 'bg-[#0e7490] text-white cursor-pointer'
+                                  }`}
+                                >
+                                  {tooLowLvl
+                                    ? `Req. Nv.${it.levelReq}`
+                                    : it.kind === 'fruta'
+                                      ? 'Comer'
+                                      : it.kind === 'plano_maxim'
+                                        ? 'Construir'
+                                        : it.kind === 'piedra_despertar'
+                                          ? 'Despertar'
+                                          : it.kind === 'contrato_grumete' ||
+                                              it.kind === 'contrato_legendario_d' ||
+                                              it.kind === 'contrato_legendario_haki'
+                                            ? 'Reclutar'
+                                            : it.kind === 'invocador_secreto'
+                                              ? 'Invocar Jefe'
+                                              : it.kind === 'brazalete_vinculo'
+                                                ? 'Fusionar'
+                                                : it.kind === 'comida_grumete'
+                                                  ? 'Alimentar'
+                                                  : 'Usar'}
+                                </button>
+                              );
+                            })()}
                           <button type="button" onClick={() => props.onSell(it)} className="py-0.5 rounded bg-white/10 text-[11.5px] text-[#cbd5e1] cursor-pointer">
                             Vender
                           </button>
@@ -597,28 +647,108 @@ export const RpgModals: React.FC<Props> = (props) => {
                 </div>
               </div>
               <div className="space-y-3">
-                <div className="rounded-lg border border-[#a855f7]/40 bg-[#0a1420] p-4 space-y-2">
-                  <div className="flex items-center gap-2 font-display font-bold text-[#c084fc]">
-                    <Sparkles className="w-4 h-4" />
-                    Haki (Maestro Ray · Nv. 25)
-                  </div>
-                  <p className="text-[13px] text-[#cbd5e1]">
-                    Armadura (H): +45% daño físico y golpea Logias.<br />
-                    Observación (G): Esquiva automáticamente 3 ataques.
-                  </p>
-                  {player.hakiUnlocked ? (
-                    <div className="text-[#4ade80] font-bold">Desbloqueado</div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={player.level < 25}
-                      onClick={props.onUnlockHaki}
-                      className="px-3 py-1.5 rounded bg-[#9333ea] text-white font-bold disabled:opacity-40 cursor-pointer"
-                    >
-                      {player.level >= 25 ? 'Entrenar con Maestro Ray' : `Requiere Nivel 25 (actual ${player.level})`}
-                    </button>
-                  )}
-                </div>
+                {(() => {
+                  const hProg = getArmaduraProgress(player.armaduraXp);
+                  const hDef = hProg.stageDef;
+                  return (
+                    <div className="rounded-lg border border-[#a855f7]/55 bg-gradient-to-br from-[#190a2b] via-[#0d0e1f] to-[#0a1420] p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 font-display font-bold text-[#d8b4fe]">
+                          <Sparkles className="w-4 h-4 text-[#c084fc]" />
+                          Haki (Maestro Ray · Nv. 25)
+                        </div>
+                        {player.hakiUnlocked && (
+                          <span className="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#581c87]/70 border border-[#c084fc]/60 text-[#f0abfc]">
+                            Etapa {hDef.roman} · Nv.{hProg.level}/100
+                          </span>
+                        )}
+                      </div>
+
+                      {player.hakiUnlocked ? (
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-[#e879f9]">
+                              Armadura (H): {hDef.name}
+                            </span>
+                            <span className="text-[#c084fc] font-semibold">
+                              {hDef.coverageLabel}
+                            </span>
+                          </div>
+                          <div className="space-y-1">
+                            <div className="h-2.5 w-full rounded-full bg-black/60 border border-[#a855f7]/35 overflow-hidden">
+                              <div
+                                className="h-full bg-gradient-to-r from-[#7e22ce] via-[#a855f7] to-[#e879f9] transition-all"
+                                style={{ width: `${hProg.pctToNextStage}%` }}
+                              />
+                            </div>
+                            <div className="flex justify-between text-[11px] font-mono-num text-[#cbd5e1]">
+                              <span>
+                                {hProg.isMaxLevel
+                                  ? '¡Maestría máxima alcanzada!'
+                                  : `XP etapa: ${hProg.xpInStage.toLocaleString('es-ES')} / ${hProg.xpForNextStage.toLocaleString('es-ES')}`}
+                              </span>
+                              <span className="text-[#e879f9] font-bold">{hProg.pctToNextStage}%</span>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5 text-[11.5px] bg-black/35 rounded p-2 border border-white/10">
+                            <span className="text-[#e9d5ff]">Daño: <strong className="text-[#fde047]">+{Math.round((hDef.dmgMult - 1) * 100)}%</strong></span>
+                            <span className="text-[#e9d5ff]">Defensa: <strong className="text-[#86efac]">-{Math.round(hDef.dmgReduction * 100)}% rec.</strong></span>
+                            <span className="text-[#e9d5ff]">Rompe Guardia: <strong className="text-[#7dd3fc]">x{hDef.guardBreakMult.toFixed(2)}</strong></span>
+                            <span className="text-[#e9d5ff]">Pen. Def: <strong className="text-[#f0abfc]">+{Math.round(hDef.defPen * 100)}%</strong></span>
+                          </div>
+                          <div className="space-y-1 pt-1 border-t border-white/10">
+                            <div className="text-[10.5px] uppercase tracking-wider text-[#94a3b8] font-bold">
+                              Evolución de Armadura (entrena peleando con H activo)
+                            </div>
+                            {ARMADURA_STAGES.map((st) => {
+                              const unlocked = hProg.stage >= st.stage;
+                              const isCurrent = hProg.stage === st.stage;
+                              return (
+                                <div
+                                  key={st.stage}
+                                  className={`flex items-center justify-between text-[11px] px-2 py-1 rounded ${
+                                    isCurrent
+                                      ? 'bg-[#581c87]/55 border border-[#c084fc]/60 text-white font-semibold'
+                                      : unlocked
+                                        ? 'text-[#d8b4fe]/90'
+                                        : 'text-[#64748b]'
+                                  }`}
+                                >
+                                  <span>{st.roman}. {st.name} · {st.coverageLabel}</span>
+                                  <span className="font-mono-num shrink-0 ml-2">+{Math.round((st.dmgMult - 1) * 100)}% / -{Math.round(st.dmgReduction * 100)}%</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          <p className="text-[11.5px] text-[#7dd3fc] pt-1 border-t border-white/10">
+                            Observación (G): Esquiva automáticamente 3 ataques.
+                          </p>
+                        </div>
+                      ) : (
+                        <>
+                          <p className="text-[13px] text-[#cbd5e1]">
+                            Armadura (H): Comienza imbuyendo solo tu arma (+12% daño, -5% daño rec.) y evoluciona entrenando hasta Cuerpo Completo (Koka) y Ryuo Púrpura.<br />
+                            Observación (G): Esquiva automáticamente 3 ataques.
+                          </p>
+                          {props.activeNpcRole === 'ray' ? (
+                            <button
+                              type="button"
+                              disabled={player.level < 25}
+                              onClick={props.onUnlockHaki}
+                              className="px-3 py-1.5 rounded bg-[#9333ea] text-white font-bold disabled:opacity-40 cursor-pointer"
+                            >
+                              {player.level >= 25 ? 'Entrenar con Maestro Ray' : `Requiere Nivel 25 (actual ${player.level})`}
+                            </button>
+                          ) : (
+                            <div className="rounded border border-[#a855f7]/35 bg-[#1e1033]/70 px-3 py-2 text-xs text-[#d8b4fe] font-semibold">
+                              Visita y habla [E] con <strong className="text-white">Maestro Ray</strong> en Villa Payaso · Puerto (Nv.25+) para desbloquear el Haki.
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
                 <div className="rounded-lg border border-white/10 bg-[#0a1420] p-4 space-y-1.5">
                   <div className="font-display font-bold text-[#fbbf24]">Rango Pirata (Bounty)</div>
                   {BOUNTY_RANKS.map((r) => (
@@ -944,9 +1074,29 @@ export const RpgModals: React.FC<Props> = (props) => {
                                 : 'bg-[#0a1420] border-white/10'
                         }`}
                       >
-                        <div className="flex-1 min-w-[200px] space-y-0.5">
+                        <div className="flex-1 min-w-[200px] space-y-1">
                           <div className="font-bold text-[#f5efe1] flex items-center gap-1.5 flex-wrap">
                             <span className="text-xs font-mono-num px-1.5 py-0.5 rounded bg-black/40 text-[#93c5fd]">Cap. {idx + 1}</span>
+                            {q.type === 'buscar' && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#064e3b] border border-[#34d399]/60 text-[#6ee7b7]">
+                                BÚSQUEDA
+                              </span>
+                            )}
+                            {q.type === 'cofres' && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#422006] border border-[#f59e0b]/50 text-[#fde68a]">
+                                COFRES
+                              </span>
+                            )}
+                            {q.type === 'jefe' && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#450a0a] border border-[#ef4444]/60 text-[#fca5a5]">
+                                JEFE
+                              </span>
+                            )}
+                            {q.type === 'matar' && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#1e293b] border border-white/20 text-[#cbd5e1]">
+                                CAZA
+                              </span>
+                            )}
                             <span>{q.title}</span>
                             <span className={`text-xs font-normal ${claimed ? 'text-[#4ade80]' : ready ? 'text-[#4ade80] font-semibold' : active ? 'text-[#fde047]' : 'text-[#94a3b8]'}`}>
                               · {claimed ? 'Completada' : ready ? 'Lista para entregar' : active ? `${st?.progress || 0}/${q.required}` : st?.progress ? `${st.progress}/${q.required}` : 'Disponible'}
@@ -954,6 +1104,19 @@ export const RpgModals: React.FC<Props> = (props) => {
                           </div>
                           {q.lore && <div className="text-xs italic text-[#94a3b8]">{q.lore}</div>}
                           <div className="text-[13px] text-[#cbd5e1]">{q.desc}</div>
+                          {q.type === 'buscar' && (
+                            <div className="text-xs text-[#6ee7b7] flex items-center gap-2 flex-wrap bg-[#06241d]/80 border border-[#34d399]/30 rounded px-2 py-1">
+                              <span>
+                                {q.questItemIcon || '✦'} Drop: <b>{q.questItemName || 'Objeto de misión'}</b> ({Math.round((q.dropChance ?? 0.55) * 100)}% prob.)
+                              </span>
+                              <span className="text-[#a7f3d0]/80">
+                                · Enemigo: {ENEMIES[q.targetId]?.name || q.targetId}
+                              </span>
+                              <span className="font-mono-num ml-auto text-[#34d399] font-bold">
+                                {st?.progress || 0}/{q.required}
+                              </span>
+                            </div>
+                          )}
                           <div className="text-xs text-[#fbbf24] font-mono-num">
                             +{q.exp.toLocaleString('es-ES')} EXP · ฿{q.berries.toLocaleString('es-ES')} · +{q.rubies} Rubíes · +{q.bounty.toLocaleString('es-ES')} Wanted
                           </div>
@@ -1255,7 +1418,7 @@ export const RpgModals: React.FC<Props> = (props) => {
                       <div className="rounded-lg border border-[#38bdf8]/45 bg-[#0a1420] p-3 space-y-1">
                         <div className="text-xs font-black text-[#bae6fd]">GRUMETE NORMAL</div>
                         <p className="text-xs text-[#94a3b8]">
-                          Cómpralo en la <strong className="text-white">Tienda</strong> (<span className="text-[#fde047]">Contrato de Grumete</span>) o consíguelo como drop (20%) al vencer Jefes de Isla.
+                          Se obtiene únicamente al derrotar a <strong className="text-white">Dios Enel</strong> en <span className="text-[#38bdf8]">Skypiea</span> (<strong className="text-[#fde047]">40% de probabilidad</strong> de soltar el <span className="text-[#fde047]">Contrato de Grumete</span>).
                         </p>
                       </div>
                       <div className="rounded-lg border border-[#fbbf24]/60 bg-[#261a08] p-3 space-y-1">
@@ -1274,10 +1437,10 @@ export const RpgModals: React.FC<Props> = (props) => {
                     <div className="flex flex-wrap gap-2 pt-2">
                       <button
                         type="button"
-                        onClick={() => onChangeTab('tienda')}
+                        onClick={() => onChangeTab('mapa')}
                         className="px-4 py-2 rounded-lg bg-[#d4a24c] text-[#091522] font-bold text-xs cursor-pointer hover:brightness-110"
                       >
-                        Ir a Tienda (Contrato y Comida)
+                        Ver Mapa (Skypiea · Enel)
                       </button>
                       <button
                         type="button"
@@ -1743,8 +1906,6 @@ export const RpgModals: React.FC<Props> = (props) => {
                 seaKingZoneId={props.seaKingZoneId}
                 wildFruitActive={props.wildFruitActive}
                 wildFruitZoneName={props.wildFruitZoneName}
-                onTravel={props.onTravel}
-                onClose={onClose}
               />
 
               {/* Grouped 7-Island Quest Progression Grid */}
@@ -1847,62 +2008,51 @@ export const RpgModals: React.FC<Props> = (props) => {
                         </div>
                       </div>
 
-                      {/* Quick travel buttons for Safe / Combat / Sea */}
+                      {/* Zone status badges (travel naturally via docks and portals!) */}
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
                         {safeZ && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              props.onTravel(safeZ.id);
-                              if (unlock.unlocked) onClose();
-                            }}
-                            className={`flex-1 min-w-[92px] px-2 py-1.5 rounded text-[11.5px] font-bold border transition cursor-pointer ${
+                          <span
+                            className={`flex-1 min-w-[92px] text-center px-2 py-1 rounded text-[11px] font-bold border ${
                               player.zoneId === safeZ.id
                                 ? 'bg-[#14532d] border-[#fde047] text-[#fef08a]'
                                 : unlock.unlocked
-                                  ? 'bg-[#0c2f24] hover:bg-[#14532d] border-[#4ade80]/45 text-[#86efac]'
-                                  : 'bg-[#111827] border-[#475569]/50 text-[#94a3b8]'
+                                  ? 'bg-[#0c2f24]/80 border-[#4ade80]/35 text-[#86efac]'
+                                  : 'bg-[#111827] border-[#475569]/40 text-[#64748b]'
                             }`}
                           >
-                            {unlock.unlocked ? '⚓ Puerto Segura' : '🔒 Puerto'}
-                          </button>
+                            {player.zoneId === safeZ.id ? '⚓ Aquí (Puerto)' : unlock.unlocked ? '⚓ Puerto' : '🔒 Puerto'}
+                          </span>
                         )}
                         {combatZ && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              props.onTravel(combatZ.id);
-                              if (unlock.unlocked) onClose();
-                            }}
-                            className={`flex-1 min-w-[92px] px-2 py-1.5 rounded text-[11.5px] font-bold border transition cursor-pointer ${
+                          <span
+                            className={`flex-1 min-w-[92px] text-center px-2 py-1 rounded text-[11px] font-bold border ${
                               player.zoneId === combatZ.id
                                 ? 'bg-[#7f1d1d] border-[#fde047] text-[#fef08a]'
                                 : unlock.unlocked
-                                  ? 'bg-[#2a161b] hover:bg-[#451a1f] border-[#fb923c]/50 text-[#fdba74]'
-                                  : 'bg-[#111827] border-[#475569]/50 text-[#94a3b8]'
+                                  ? 'bg-[#2a161b]/80 border-[#fb923c]/35 text-[#fdba74]'
+                                  : 'bg-[#111827] border-[#475569]/40 text-[#64748b]'
                             }`}
                           >
-                            {unlock.unlocked ? '⚔ Combate' : '🔒 Combate'}
-                          </button>
+                            {player.zoneId === combatZ.id ? '⚔ Aquí (Combate)' : unlock.unlocked ? '⚔ Combate' : '🔒 Combate'}
+                          </span>
                         )}
                         {seaZ && seaUnlock && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              props.onTravel(seaZ.id);
-                              if (seaUnlock.unlocked) onClose();
-                            }}
+                          <span
                             title={seaUnlock.unlocked ? seaZ.name : seaUnlock.message}
-                            className={`flex-1 min-w-[92px] px-2 py-1.5 rounded text-[11.5px] font-bold border transition cursor-pointer ${
+                            className={`flex-1 min-w-[92px] text-center px-2 py-1 rounded text-[11px] font-bold border ${
                               player.zoneId === seaZ.id || (seaZ.id === 'mar_1' && player.zoneId === 'mar_abierto')
                                 ? 'bg-[#075985] border-[#fde047] text-[#fef08a]'
                                 : seaUnlock.unlocked
-                                  ? 'bg-[#0c2a42] hover:bg-[#075985] border-[#38bdf8]/55 text-[#bae6fd]'
-                                  : 'bg-[#111827] border-[#475569]/50 text-[#94a3b8]'
+                                  ? 'bg-[#0c2a42]/80 border-[#38bdf8]/40 text-[#bae6fd]'
+                                  : 'bg-[#111827] border-[#475569]/40 text-[#64748b]'
                             }`}
                           >
-                            {seaUnlock.unlocked ? '🌊 Ruta Marina' : '🔒 Mar'}
-                          </button>
+                            {player.zoneId === seaZ.id || (seaZ.id === 'mar_1' && player.zoneId === 'mar_abierto')
+                              ? '🌊 Aquí (Mar)'
+                              : seaUnlock.unlocked
+                                ? '🌊 Ruta Marina'
+                                : '🔒 Mar'}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -1928,30 +2078,15 @@ export const RpgModals: React.FC<Props> = (props) => {
                             : `Próxima aparición en ${Math.floor(props.seaKingTimerSec / 60)}m ${props.seaKingTimerSec % 60}s`}
                         </div>
                       </div>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            props.onTravel(skTarget);
-                            if (skUnlock.unlocked) onClose();
-                          }}
-                          className={`px-3 py-1.5 rounded-lg text-[12px] font-bold transition cursor-pointer ${
-                            skUnlock.unlocked
-                              ? 'bg-[#0284c7] hover:bg-[#0369a1] text-white'
-                              : 'bg-[#334155] hover:bg-[#475569] text-[#cbd5e1]'
-                          }`}
-                          title={skUnlock.unlocked ? 'Zarpar hacia el Rey Marino' : skUnlock.message}
-                        >
-                          {skUnlock.unlocked ? 'Zarpar al Rey Marino' : '🔒 Ruta Bloqueada'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { props.onSpawnSeaKing(); onClose(); }}
-                          className="px-3 py-1.5 rounded-lg bg-[#b91c1c] hover:bg-[#991b1b] text-white text-[12px] font-bold cursor-pointer"
-                        >
-                          Invocar Ahora
-                        </button>
-                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded text-[11px] font-bold border shrink-0 ${
+                          props.seaKingActive
+                            ? 'bg-[#7f1d1d]/80 border-[#ef4444] text-[#fecaca]'
+                            : 'bg-[#0b1929] border-white/15 text-[#94a3b8]'
+                        }`}
+                      >
+                        {props.seaKingActive ? '¡Navega a buscarlo!' : 'En espera'}
+                      </span>
                     </div>
                   );
                 })()}
@@ -1964,17 +2099,19 @@ export const RpgModals: React.FC<Props> = (props) => {
                     </div>
                     <div className="text-[12.5px] text-[#cbd5e1] mt-0.5">
                       {props.wildFruitActive
-                        ? `¡Una fruta brotó en ${props.wildFruitZoneName || 'alguna isla'}! Búscala bajo el árbol brillante.`
+                        ? `¡Una fruta brotó en ${props.wildFruitZoneName || 'alguna isla'}! Navega y búscala bajo el árbol brillante.`
                         : `Próximo brote en ${Math.floor((props.wildFruitTimerSec ?? 600) / 60)}m ${(props.wildFruitTimerSec ?? 600) % 60}s`}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => { props.onSpawnWildFruit?.(); onClose(); }}
-                    className="px-3 py-1.5 rounded-lg bg-[#7c3aed] hover:bg-[#6d28d9] text-white text-[12px] font-bold cursor-pointer shrink-0"
+                  <span
+                    className={`px-2.5 py-1 rounded text-[11px] font-bold border shrink-0 ${
+                      props.wildFruitActive
+                        ? 'bg-[#4c1d95]/80 border-[#c084fc] text-[#f5d0fe]'
+                        : 'bg-[#0b1929] border-white/15 text-[#94a3b8]'
+                    }`}
                   >
-                    Hacer Brotar Fruta
-                  </button>
+                    {props.wildFruitActive ? '¡Disponible!' : 'En crecimiento'}
+                  </span>
                 </div>
               </div>
             </div>

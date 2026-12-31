@@ -14,8 +14,6 @@ interface WorldMapChartProps {
   seaKingZoneId?: ZoneId;
   wildFruitActive?: boolean;
   wildFruitZoneName?: string;
-  onTravel: (zoneId: ZoneId) => void;
-  onClose: () => void;
 }
 
 interface IslandNodePos {
@@ -705,8 +703,6 @@ export const WorldMapChart: React.FC<WorldMapChartProps> = ({
   seaKingZoneId,
   wildFruitActive,
   wildFruitZoneName,
-  onTravel,
-  onClose,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hover, setHover] = useState<HoverTarget | null>(null);
@@ -1171,21 +1167,13 @@ export const WorldMapChart: React.FC<WorldMapChartProps> = ({
     setHover(hitTest(e.clientX, e.clientY));
   };
 
-  const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const target = hitTest(e.clientX, e.clientY);
-    if (!target) return;
-    onTravel(target.zoneId);
-    if (target.unlocked) onClose();
-  };
-
   return (
     <div className="relative w-full overflow-hidden rounded-xl border-2 border-[#b45309]/80 bg-[#041a2b] shadow-[0_8px_32px_rgba(0,0,0,0.55)]">
       <canvas
         ref={canvasRef}
         onMouseMove={handleMouseMove}
         onMouseLeave={() => setHover(null)}
-        onClick={handleClick}
-        className={`block w-full h-auto ${hover ? 'cursor-pointer' : 'cursor-default'}`}
+        className={`block w-full h-auto ${hover ? 'cursor-help' : 'cursor-default'}`}
         style={{ aspectRatio: `${CHART_W} / ${CHART_H}` }}
       />
 
@@ -1251,8 +1239,8 @@ export const WorldMapChart: React.FC<WorldMapChartProps> = ({
             </div>
           )}
 
-          <div className={`mt-2 pt-1.5 border-t border-white/10 text-[11px] font-semibold ${hover.unlocked ? 'text-[#86efac]' : 'text-[#fca5a5]'}`}>
-            {hover.unlocked ? 'Clic para zarpar a esta zona' : hover.unlockMsg}
+          <div className={`mt-2 pt-1.5 border-t border-white/10 text-[11px] font-semibold ${hover.unlocked ? 'text-[#7dd3fc]' : 'text-[#fca5a5]'}`}>
+            {hover.unlocked ? 'Zarpa desde el muelle o usa portales para llegar' : hover.unlockMsg}
           </div>
         </div>
       )}

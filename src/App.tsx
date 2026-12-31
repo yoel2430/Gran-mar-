@@ -43,6 +43,7 @@ import {
   SKILL_REQ_LEVELS,
   ZONES,
   ZONE_MAP,
+  applyStoryQuestMigration,
   computeDerived,
   computeDiscipleDerived,
   computePower,
@@ -51,6 +52,7 @@ import {
   expForLevel,
   formatPowerCompact,
   generateDailyQuest,
+  getArmaduraProgress,
   getBountyRank,
   getDiscipleGearReqOk,
   getDiscipleUpgradeCost,
@@ -93,6 +95,7 @@ import {
   RemotePlayerState,
   ShipTier,
   TouchInputState,
+  TradeOfferPayload,
   WorldEventState,
   ZoneId,
 } from './rpg/types';
@@ -108,6 +111,8 @@ const LEGACY_QUEST_MAP: Record<string, string> = {
   q9_akainu: 'q7_akainu',
 };
 
+let pendingStoryRelocationBanner: string | null = null;
+
 function loadSaved(): PlayerData | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY_2D);
@@ -120,39 +125,37 @@ function loadSaved(): PlayerData | null {
     if (parsed.activeQuestId && LEGACY_QUEST_MAP[parsed.activeQuestId]) {
       parsed.activeQuestId = LEGACY_QUEST_MAP[parsed.activeQuestId];
     }
-    const invalidOrClaimed =
-      !parsed.activeQuestId ||
-      !QUESTS.some((q) => q.id === parsed.activeQuestId) ||
-      Boolean(parsed.questStates[parsed.activeQuestId]?.claimed);
-    if (invalidOrClaimed) {
-      const firstUnclaimed = QUESTS.find((q) => !parsed.questStates[q.id]?.claimed);
-      parsed.activeQuestId = firstUnclaimed ? firstUnclaimed.id : null;
-      if (firstUnclaimed && !parsed.questStates[firstUnclaimed.id]) {
-        parsed.questStates[firstUnclaimed.id] = { id: firstUnclaimed.id, progress: 0, done: false, claimed: false };
-      }
+    const migrated = applyStoryQuestMigration(parsed);
+    const next = migrated.player;
+    if (migrated.relocated) {
+      pendingStoryRelocationBanner =
+        migrated.reason === 'story_updated'
+          ? '¡Nuevas misiones de historia! Apareciste en Villa Molino para evitar bloqueos.'
+          : 'Tu zona anterior aún no está desbloqueada. Apareciste en Villa Molino.';
+      localStorage.setItem(SAVE_KEY_2D, JSON.stringify(next));
     }
-    const savedZone = ZONE_MAP[parsed.zoneId] || ZONES[0];
-    parsed.zoneId = savedZone.id;
-    if (!parsed.lastSafeZoneId || !ZONE_MAP[parsed.lastSafeZoneId]?.isSafeZone) {
-      parsed.lastSafeZoneId = getSafeZoneFor(savedZone.id);
+    const savedZone = ZONE_MAP[next.zoneId] || ZONES[0];
+    next.zoneId = savedZone.id;
+    if (!next.lastSafeZoneId || !ZONE_MAP[next.lastSafeZoneId]?.isSafeZone) {
+      next.lastSafeZoneId = getSafeZoneFor(savedZone.id);
     }
-    if (typeof parsed.x !== 'number' || parsed.x < savedZone.startX + 48 || parsed.x > savedZone.endX - 48) {
-      parsed.x = Math.round((savedZone.startX + savedZone.endX) / 2);
-      parsed.y = savedZone.groundY;
+    if (typeof next.x !== 'number' || next.x < savedZone.startX + 48 || next.x > savedZone.endX - 48) {
+      next.x = Math.round((savedZone.startX + savedZone.endX) / 2);
+      next.y = savedZone.groundY;
     }
-    if (parsed.disciple && typeof parsed.disciple === 'object') {
-      parsed.disciple = {
-        ...parsed.disciple,
-        tier: parsed.disciple.tier || 'NORMAL',
-        equipment: parsed.disciple.equipment || {},
-        autoStat: parsed.disciple.autoStat !== undefined ? parsed.disciple.autoStat : true,
-        devilFruit: parsed.disciple.devilFruit || null,
-        respawnUntil: typeof parsed.disciple.respawnUntil === 'number' ? parsed.disciple.respawnUntil : 0,
+    if (next.disciple && typeof next.disciple === 'object') {
+      next.disciple = {
+        ...next.disciple,
+        tier: next.disciple.tier || 'NORMAL',
+        equipment: next.disciple.equipment || {},
+        autoStat: next.disciple.autoStat !== undefined ? next.disciple.autoStat : true,
+        devilFruit: next.disciple.devilFruit || null,
+        respawnUntil: typeof next.disciple.respawnUntil === 'number' ? next.disciple.respawnUntil : 0,
       };
     } else {
-      parsed.disciple = null;
+      next.disciple = null;
     }
-    return parsed;
+    return next;
   } catch {
     return null;
   }
@@ -225,6 +228,11 @@ const DEFAULT_HUD: HudState = {
   seaKingHp: 18500,
   seaKingMaxHp: 18500,
   seaKingTimerSec: 300,
+  krakenActive: false,
+  krakenHp: 24000,
+  krakenMaxHp: 24000,
+  krakenTimerSec: 150,
+  seaStormActive: false,
   bannerText: null,
   rareBanner: null,
   bossBar: null,
@@ -247,6 +255,7 @@ export default function App() {
   const [player, setPlayer] = useState<PlayerData | null>(null);
   const [hud, setHud] = useState<HudState>(DEFAULT_HUD);
   const [modalTab, setModalTab] = useState<ModalTab | null>(null);
+  const [activeNpcRole, setActiveNpcRole] = useState<NpcDef['role'] | null>(null);
   const [zoneFade, setZoneFade] = useState(false);
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -268,6 +277,19 @@ export default function App() {
     | { kind: 'party' | 'duel' | 'trade'; fromId: string; fromName: string; fromLevel?: number }
     | null
   >(null);
+  const [activeDuel, setActiveDuel] = useState<{
+    opponentId: string;
+    opponentName: string;
+    opponentHp: number;
+    opponentMaxHp: number;
+  } | null>(null);
+  const [activeTrade, setActiveTrade] = useState<{
+    tradeId: string;
+    partnerId: string;
+    partnerName: string;
+    myOffer: TradeOfferPayload;
+    partnerOffer: TradeOfferPayload;
+  } | null>(null);
   const [pendingLegendContract, setPendingLegendContract] = useState<{
     item: ItemInstance;
     tier: DiscipleTier;
@@ -344,6 +366,7 @@ export default function App() {
       item?: ItemInstance;
       enemyKilledId?: string;
       chestId?: string;
+      questItemId?: string;
     }) => {
       setPlayer((prev) => {
         if (!prev) return prev;
@@ -398,14 +421,23 @@ export default function App() {
               qDef.type === 'cofres' &&
               Boolean(r.chestId) &&
               (!qDef.targetId || r.chestId!.startsWith(`${qDef.targetId}_chest_`));
-            if (matchKill || matchChest) {
+            const matchQuestItem =
+              qDef.type === 'buscar' &&
+              Boolean(r.questItemId) &&
+              r.questItemId === qDef.id;
+            if (matchKill || matchChest || matchQuestItem) {
               const p = Math.min(qDef.required, qState.progress + 1);
               next.questStates = {
                 ...next.questStates,
                 [qDef.id]: { ...qState, progress: p, done: p >= qDef.required },
               };
               if (p >= qDef.required) {
-                engineRef.current?.showBanner(`¡Misión lista para entregar: ${qDef.title}!`, 3.5);
+                engineRef.current?.showBanner(
+                  matchQuestItem
+                    ? `¡Reuniste ${qDef.required}x ${qDef.questItemName || 'objetos'}! Entrega en el NPC de Misiones.`
+                    : `¡Misión lista para entregar: ${qDef.title}!`,
+                  3.8,
+                );
               }
             }
           }
@@ -443,12 +475,37 @@ export default function App() {
   );
 
   const handleInteractNpc = useCallback((npc: NpcDef) => {
+    setActiveNpcRole(npc.role);
     if (npc.role === 'misiones' || npc.role === 'tablon') setModalTab('misiones');
     else if (npc.role === 'herrero') setModalTab('herrero');
     else if (npc.role === 'tienda') setModalTab('tienda');
     else if (npc.role === 'astillero') setModalTab('astillero');
     else if (npc.role === 'ray') setModalTab('stats');
     else if (npc.role === 'vegapunk') setModalTab('despertar');
+  }, []);
+
+  useEffect(() => {
+    if (!modalTab) setActiveNpcRole(null);
+  }, [modalTab]);
+
+  const handleGainArmaduraXp = useCallback((amount: number) => {
+    if (!amount || amount <= 0) return;
+    setPlayer((prev) => {
+      if (!prev || !prev.hakiUnlocked) return prev;
+      const before = getArmaduraProgress(prev.armaduraXp);
+      const nextXp = Math.min(36000, (prev.armaduraXp || 0) + Math.round(amount));
+      const after = getArmaduraProgress(nextXp);
+      if (after.stage > before.stage) {
+        engineRef.current?.triggerArmaduraEvolution(
+          after.stageDef.roman,
+          after.stageDef.name,
+          after.stageDef.coverageLabel,
+          after.stageDef.auraColor,
+          after.stageDef.auraSecondary,
+        );
+      }
+      return { ...prev, armaduraXp: nextXp };
+    });
   }, []);
 
   const handleGainSkillMastery = useCallback((skillId: string, amount: number) => {
@@ -470,6 +527,7 @@ export default function App() {
   }, []);
 
   const handleOpenModal = useCallback((tab: 'inventario' | 'mapa' | 'stats' | 'habilidades') => {
+    setActiveNpcRole(null);
     setModalTab((cur) => (cur === tab ? null : tab));
   }, []);
 
@@ -616,6 +674,7 @@ export default function App() {
       onHud: setHud,
       onGainReward: handleGainReward,
       onGainSkillMastery: handleGainSkillMastery,
+      onGainArmaduraXp: handleGainArmaduraXp,
       onDropHistory: handleDropHistory,
       onHpMpWillFury: handleHpMpWillFury,
       onInteractNpc: handleInteractNpc,
@@ -632,6 +691,15 @@ export default function App() {
       onSyncState: (s) => {
         onlineRef.current?.sendState(s);
       },
+      onCastSkill: (sk) => {
+        onlineRef.current?.sendSkill(sk);
+      },
+      onDuelHit: (dmg, skillLabel) => {
+        onlineRef.current?.duelHit(dmg, skillLabel);
+      },
+      onDuelDefeat: () => {
+        onlineRef.current?.duelEnd();
+      },
       onHitWorldEvent: (eventId, damage) => {
         onlineRef.current?.hitEvent(eventId, damage);
       },
@@ -641,11 +709,15 @@ export default function App() {
     });
     engineRef.current = engine;
     engine.setSettings(settings);
+    if (pendingStoryRelocationBanner) {
+      engine.showBanner(pendingStoryRelocationBanner, 5.5);
+      pendingStoryRelocationBanner = null;
+    }
     return () => {
       engine.dispose();
       engineRef.current = null;
     };
-  }, [isPlaying, handleGainReward, handleGainSkillMastery, handleDropHistory, handleHpMpWillFury, handleInteractNpc, handleOpenModal, handlePlayerDied, handleZoneChanged, handleDiscipleGain, handleDiscipleHpStamina, handleDiscipleModeChange, handleDiscipleAutoStat, handleDiscipleDied, handleDiscipleRespawned]);
+  }, [isPlaying, handleGainReward, handleGainSkillMastery, handleGainArmaduraXp, handleDropHistory, handleHpMpWillFury, handleInteractNpc, handleOpenModal, handlePlayerDied, handleZoneChanged, handleDiscipleGain, handleDiscipleHpStamina, handleDiscipleModeChange, handleDiscipleAutoStat, handleDiscipleDied, handleDiscipleRespawned]);
 
   // Connect real WebSocket multiplayer & server-authoritative combat-zone events
   useEffect(() => {
@@ -685,10 +757,16 @@ export default function App() {
           prev.map((x) => (x.id === id ? { ...x, emote, emoteUntil: Date.now() + 2800 } : x))
         );
       },
+      onPlayerSkill: (ev) => {
+        engineRef.current?.spawnRemoteSkillVfx(ev);
+      },
       onChatMsg: (msg) => {
         setChatMessages((prev) => [...prev.slice(-80), msg]);
       },
-      onPartySync: setParty,
+      onPartySync: (nextParty) => {
+        setParty(nextParty);
+        engineRef.current?.setMyPartyId(nextParty?.id || null);
+      },
       onPartyInvite: (data) => setPendingInvite({ kind: 'party', ...data }),
       onEventsUpdate: setWorldEvents,
       onEventCompleted: (data) => {
@@ -724,23 +802,53 @@ export default function App() {
       onCrewUpdate: setMyCrew,
       onDuelInvite: (data) => setPendingInvite({ kind: 'duel', ...data }),
       onDuelStart: (data) => {
+        setActiveDuel(data);
+        engineRef.current?.setDuelOpponent(data.opponentId);
         engineRef.current?.showBanner(`¡Duelo iniciado contra ${data.opponentName}!`, 3.5);
       },
       onDuelDamage: (data) => {
-        engineRef.current?.showBanner(`${data.fromName} te golpeó por ${data.amount} en duelo.`, 2.0);
+        engineRef.current?.receiveDuelDamage(data.amount, data.fromName, data.skillLabel);
       },
       onDuelEnded: (data) => {
-        engineRef.current?.showBanner(data.won ? `¡Ganaste el duelo!` : `Duelo finalizado. Ganador: ${data.winnerName}.`, 3.5);
+        setActiveDuel(null);
+        engineRef.current?.setDuelOpponent(null);
+        engineRef.current?.showBanner(data.won ? `¡Ganaste el duelo!` : `Duelo finalizado. Ganador: ${data.winnerName}.`, 3.8);
       },
       onTradeInvite: (data) => setPendingInvite({ kind: 'trade', ...data }),
       onTradeOpen: (data) => {
+        setActiveTrade(data);
         engineRef.current?.showBanner(`Intercambio abierto con ${data.partnerName}.`, 3);
       },
-      onTradeSync: () => {},
-      onTradeComplete: () => {
-        engineRef.current?.showBanner('¡Intercambio completado!', 3.2);
+      onTradeSync: (data) => {
+        setActiveTrade((prev) =>
+          prev && prev.tradeId === data.tradeId
+            ? { ...prev, myOffer: data.myOffer, partnerOffer: data.partnerOffer }
+            : prev
+        );
+      },
+      onTradeComplete: (data) => {
+        setActiveTrade(null);
+        setPlayer((prev) => {
+          if (!prev) return prev;
+          const giveBerries = Math.max(0, Math.round(Number(data.give?.berries || 0)));
+          const recvBerries = Math.max(0, Math.round(Number(data.receive?.berries || 0)));
+          const givenUids = new Set((data.give?.items || []).map((it) => it.uid).filter(Boolean));
+          const remaining = prev.inventory.filter((it) => !givenUids.has(it.uid));
+          const receivedItems = (data.receive?.items || []).map((it) => ({
+            ...it,
+            uid: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          }));
+          return {
+            ...prev,
+            berries: Math.max(0, prev.berries - giveBerries + recvBerries),
+            inventory: [...remaining, ...receivedItems].slice(0, INV_MAX),
+          };
+        });
+        retroAudio.levelUp();
+        engineRef.current?.showBanner('¡Intercambio completado con éxito!', 3.6);
       },
       onTradeCancelled: () => {
+        setActiveTrade(null);
         engineRef.current?.showBanner('Intercambio cancelado.', 2.5);
       },
       onNotice: (text) => engineRef.current?.showBanner(text, 3.2),
@@ -773,7 +881,17 @@ export default function App() {
   // Keep engine synced with latest online players & combat-zone world events
   useEffect(() => {
     engineRef.current?.setRemotePlayers(remotePlayers);
-  }, [remotePlayers]);
+    if (activeDuel) {
+      const opp = remotePlayers.find((p) => p.id === activeDuel.opponentId);
+      if (opp && (opp.hp !== activeDuel.opponentHp || opp.maxHp !== activeDuel.opponentMaxHp)) {
+        setActiveDuel((prev) =>
+          prev && prev.opponentId === opp.id
+            ? { ...prev, opponentHp: opp.hp, opponentMaxHp: opp.maxHp }
+            : prev
+        );
+      }
+    }
+  }, [remotePlayers, activeDuel]);
 
   useEffect(() => {
     engineRef.current?.setWorldEvents(worldEvents);
@@ -788,6 +906,15 @@ export default function App() {
   const handleContinue = () => {
     if (!savedPlayer) return;
     retroAudio.unlock();
+    const z = ZONE_MAP[savedPlayer.zoneId] || ZONES[0];
+    setHud((prev) => ({
+      ...prev,
+      zoneId: z.id,
+      zoneName: z.name,
+      isSafeZone: z.isSafeZone,
+      x: savedPlayer.x,
+      y: savedPlayer.y,
+    }));
     setPlayer({ ...savedPlayer });
     setModalTab(null);
   };
@@ -811,7 +938,7 @@ export default function App() {
         engineRef.current?.showBanner('JSON inválido.');
         return;
       }
-      const sanitized: PlayerData = {
+      const base: PlayerData = {
         ...parsed,
         disciple: parsed.disciple
           ? {
@@ -824,6 +951,23 @@ export default function App() {
             }
           : null,
       };
+      const migrated = applyStoryQuestMigration(base);
+      const sanitized = migrated.player;
+      if (migrated.relocated) {
+        pendingStoryRelocationBanner =
+          migrated.reason === 'story_updated'
+            ? '¡Nuevas misiones de historia! Apareciste en Villa Molino para evitar bloqueos.'
+            : 'Tu zona anterior aún no está desbloqueada. Apareciste en Villa Molino.';
+      }
+      const z = ZONE_MAP[sanitized.zoneId] || ZONES[0];
+      setHud((prev) => ({
+        ...prev,
+        zoneId: z.id,
+        zoneName: z.name,
+        isSafeZone: z.isSafeZone,
+        x: sanitized.x,
+        y: sanitized.y,
+      }));
       localStorage.setItem(SAVE_KEY_2D, JSON.stringify(sanitized));
       setSavedPlayer(sanitized);
       setPlayer(sanitized);
@@ -892,6 +1036,13 @@ export default function App() {
     if (!it.slot) return;
     setPlayer((prev) => {
       if (!prev) return prev;
+      if (it.levelReq && prev.level < it.levelReq) {
+        engineRef.current?.showBanner(
+          `Nivel insuficiente: ${it.name} requiere Nv.${it.levelReq} (eres Nv.${prev.level}).`,
+          3.4,
+        );
+        return prev;
+      }
       if (it.slot === 'arma' && it.classReq && it.classReq !== prev.classId) {
         engineRef.current?.showBanner(
           `Arma incompatible: ${it.name} solo puede ser usada por ${CLASSES[it.classReq].name}.`,
@@ -970,6 +1121,14 @@ export default function App() {
   };
 
   const useItem = (it: ItemInstance) => {
+    const curCheck = playerRef.current;
+    if (curCheck && it.levelReq && curCheck.level < it.levelReq) {
+      engineRef.current?.showBanner(
+        `Nivel insuficiente: ${it.name} requiere Nv.${it.levelReq} (eres Nv.${curCheck.level}).`,
+        3.4,
+      );
+      return;
+    }
     // Handle legendary contract replacement confirmation before consuming item
     if (it.kind === 'contrato_legendario_d' || it.kind === 'contrato_legendario_haki') {
       const targetTier: DiscipleTier =
@@ -1443,11 +1602,18 @@ export default function App() {
   };
 
   const unlockHaki = () => {
+    if (activeNpcRole !== 'ray') {
+      engineRef.current?.showBanner('Debes visitar y hablar con Maestro Ray en Villa Payaso · Puerto.', 3.4);
+      return;
+    }
     setPlayer((prev) => {
       if (!prev || prev.level < 25 || prev.hakiUnlocked) return prev;
       retroAudio.haki();
-      engineRef.current?.showBanner('¡Haki Desbloqueado! Usa [H] Armadura y [G] Observación.', 4);
-      return { ...prev, hakiUnlocked: true };
+      engineRef.current?.showBanner(
+        '¡Haki Desbloqueado! [H] Armadura I (solo arma) — Entrena peleando hasta Cuerpo Completo y Ryuo Púrpura.',
+        4.6,
+      );
+      return { ...prev, hakiUnlocked: true, armaduraXp: prev.armaduraXp || 0 };
     });
   };
 
@@ -1845,34 +2011,49 @@ export default function App() {
         {/* Quest Tracker */}
         <div className="w-full rounded-xl border border-[#d4a24c]/45 bg-[#0c1826]/95 p-3 text-xs leading-snug space-y-2 shadow-xl pointer-events-auto">
           {activeQuest && (
-            <button type="button" onClick={() => setModalTab('misiones')} className="w-full text-left cursor-pointer hover:opacity-90">
-              <div className="text-[#fbbf24] text-[13px] font-bold">! {activeQuest.title}</div>
-              <div className="text-[#e2e8f0] mt-0.5">
-                {activeQState?.done ? 'Lista para entregar (?)' : `${activeQState?.progress || 0}/${activeQuest.required} · ${activeQuest.desc}`}
+            <div className="w-full text-left">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {activeQuest.type === 'buscar' ? (
+                  <span className="px-1.5 py-0.5 rounded bg-[#064e3b] border border-[#34d399]/60 text-[#6ee7b7] text-[10px] font-bold tracking-wide">
+                    BÚSQUEDA
+                  </span>
+                ) : null}
+                <div className="text-[#fbbf24] text-[13px] font-bold">! {activeQuest.title}</div>
               </div>
-            </button>
+              <div className="text-[#e2e8f0] mt-0.5">
+                {activeQState?.done
+                  ? '¡Lista! Entrega en el NPC de Misiones (?)'
+                  : activeQuest.type === 'buscar'
+                    ? `${activeQuest.questItemIcon || '✦'} ${activeQState?.progress || 0}/${activeQuest.required} ${activeQuest.questItemName || 'Objeto'} · ${Math.round((activeQuest.dropChance ?? 0.55) * 100)}% drop`
+                    : `${activeQState?.progress || 0}/${activeQuest.required} · ${activeQuest.desc}`}
+              </div>
+            </div>
           )}
           {player.dailyQuest && (
-            <button type="button" onClick={() => setModalTab('misiones')} className="w-full text-left border-t border-white/15 pt-1.5 cursor-pointer hover:opacity-90">
+            <div className="w-full text-left border-t border-white/15 pt-1.5">
               <div className="text-[#38bdf8] font-bold">Diaria: {player.dailyQuest.title}</div>
               <div className="text-[#cbd5e1] mt-0.5">
-                {player.dailyDone ? '¡Completada! Cobrar' : `${player.dailyProgress}/${player.dailyQuest.required}`}
+                {player.dailyDone
+                  ? '¡Completada! Cobra en el Tablón/NPC'
+                  : `${player.dailyProgress}/${player.dailyQuest.required}`}
               </div>
-            </button>
+            </div>
           )}
           <div className="border-t border-white/15 pt-1.5 text-[#fca5a5] font-mono-num text-[11.5px] font-semibold">
-            {hud.seaKingActive ? (
-              <button
-                type="button"
-                onClick={() => engineRef.current?.teleportToZone(hud.seaKingZoneId || 'mar_1')}
-                className="w-full text-left text-[#fca5a5] hover:text-[#fde047] cursor-pointer underline decoration-[#fca5a5]/50"
-              >
-                ¡Rey Marino ACTIVO en {hud.seaKingZoneName || 'Mar del Este'}! (Zarpar)
-              </button>
-            ) : (
-              `Rey Marino en ${Math.floor(hud.seaKingTimerSec / 60)}m ${hud.seaKingTimerSec % 60}s`
-            )}
+            {hud.seaKingActive
+              ? `¡Rey Marino ACTIVO en ${hud.seaKingZoneName || 'Ruta Marina'}!`
+              : `Rey Marino en ${Math.floor(hud.seaKingTimerSec / 60)}m ${hud.seaKingTimerSec % 60}s`}
           </div>
+          <div className="border-t border-white/15 pt-1.5 text-[#e879f9] font-mono-num text-[11.5px] font-semibold">
+            {hud.krakenActive
+              ? `¡Kraken Abisal ACTIVO en ${hud.krakenZoneName || 'Ruta Marina'}!`
+              : `Kraken Abisal en ${Math.floor((hud.krakenTimerSec ?? 150) / 60)}m ${(hud.krakenTimerSec ?? 150) % 60}s`}
+          </div>
+          {hud.seaStormActive && (
+            <div className="border-t border-white/15 pt-1.5 text-[#7dd3fc] text-[11.5px] font-semibold">
+              ⛈ Tormenta marina activa
+            </div>
+          )}
           <div className="border-t border-white/15 pt-1.5 text-[#ddd6fe] font-mono-num text-[11.5px] font-semibold">
             {hud.wildFruitActive
               ? `¡Fruta Salvaje brotó en ${hud.wildFruitZoneName || 'alguna isla'}!`
@@ -1894,13 +2075,31 @@ export default function App() {
           </div>
         )}
         {hud.bossBar && (
-          <div className="w-full rounded-xl border border-[#fbbf24]/70 bg-[#0c1826]/95 px-3.5 py-2 shadow-xl">
-            <div className="flex justify-between text-xs font-bold text-[#fbbf24]">
-              <span>{hud.bossBar.name}</span>
-              <span className="font-mono-num">Nv.{hud.bossBar.level} · {Math.round(hud.bossBar.hp)}/{hud.bossBar.maxHp}</span>
+          <div className={`w-full rounded-xl border bg-[#0c1826]/95 px-3.5 py-2 shadow-xl ${
+            hud.bossBar.dying
+              ? 'border-[#f97316]/80'
+              : hud.bossBar.guarding
+                ? 'border-[#38bdf8]/85'
+                : hud.bossBar.phase2
+                  ? 'border-[#ef4444]/90'
+                  : 'border-[#fbbf24]/70'
+          }`}>
+            <div className="flex justify-between items-center text-xs font-bold text-[#fbbf24] gap-2">
+              <span className="truncate flex items-center gap-1.5">
+                {hud.bossBar.name}
+                {hud.bossBar.dying && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#f97316]/25 text-[#fed7aa] border border-[#f97316]/60">CAÍDO</span>}
+                {!hud.bossBar.dying && hud.bossBar.phase2 && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#dc2626]/30 text-[#fecaca] border border-[#ef4444]/60">FURIA II</span>}
+                {!hud.bossBar.dying && hud.bossBar.guarding && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#0284c7]/30 text-[#bae6fd] border border-[#38bdf8]/60">BLOQUEO</span>}
+              </span>
+              <span className="font-mono-num shrink-0">Nv.{hud.bossBar.level} · {Math.round(hud.bossBar.hp)}/{hud.bossBar.maxHp}</span>
             </div>
             <div className="h-3.5 mt-1.5 rounded bg-black/75 overflow-hidden border border-white/10">
-              <div className="h-full bg-[#ef4444]" style={{ width: `${Math.max(0, (hud.bossBar.hp / hud.bossBar.maxHp) * 100)}%` }} />
+              <div
+                className={`h-full transition-all duration-100 ${
+                  hud.bossBar.guarding ? 'bg-[#38bdf8]' : hud.bossBar.phase2 ? 'bg-[#dc2626]' : 'bg-[#ef4444]'
+                }`}
+                style={{ width: `${Math.max(0, (hud.bossBar.hp / hud.bossBar.maxHp) * 100)}%` }}
+              />
             </div>
           </div>
         )}
@@ -2004,13 +2203,9 @@ export default function App() {
                   [DESPERTADA] · {awk.tag}
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setModalTab('despertar')}
-                  className="text-[11px] text-[#fbbf24] underline cursor-pointer"
-                >
-                  Despertar con Vegapunk (Nv.80)
-                </button>
+                <div className="text-[11px] text-[#fbbf24]/90">
+                  Despertar con Sabio Vegapunk (Nv.80)
+                </div>
               )}
               <div className="text-[11px] text-[#cbd5e1] truncate max-w-[185px]">
                 Z: {awk.zName}
@@ -2133,14 +2328,12 @@ export default function App() {
             );
           })
         ) : (
-          <button
-            type="button"
-            onClick={() => setModalTab('tienda')}
-            title="Abrir Catálogo de Frutas del Diablo"
-            className="w-24 h-13 rounded-lg border border-dashed border-white/25 bg-white/5 text-[11px] font-bold leading-tight text-[#ddd6fe] px-1.5 shrink-0 cursor-pointer hover:border-[#a78bfa]"
+          <div
+            title="Visita a un Mercader o explora islas para obtener una Fruta del Diablo"
+            className="w-24 h-13 rounded-lg border border-dashed border-white/20 bg-white/5 text-[10.5px] font-semibold leading-tight text-[#94a3b8] px-1.5 shrink-0 flex flex-col items-center justify-center text-center"
           >
-            Frutas<br />Catálogo
-          </button>
+            Sin Fruta<br />(NPC Tienda)
+          </div>
         )}
 
         <div className="w-px h-9 bg-white/20 mx-0.5" />
@@ -2149,12 +2342,19 @@ export default function App() {
         <button
           type="button"
           onClick={() => engineRef.current?.activateArmadura()}
-          className={`w-11 h-13 rounded-lg border text-[11px] font-bold leading-tight shrink-0 cursor-pointer ${
-            hud.armaduraActive ? 'bg-[#6b21a8] border-[#e879f9] text-white' : 'bg-[#15283d] border-white/20 text-[#d8b4fe]'
+          className={`w-11 h-13 rounded-lg border text-[11px] font-bold leading-tight shrink-0 cursor-pointer transition ${
+            hud.armaduraActive
+              ? 'bg-[#6b21a8] border-[#f0abfc] text-white shadow-[0_0_12px_rgba(192,132,252,0.65)]'
+              : 'bg-[#15283d] border-white/20 text-[#d8b4fe]'
           }`}
-          title="Haki de Armadura (H)"
+          title={
+            player.hakiUnlocked
+              ? `Haki de Armadura ${(['I', 'II', 'III', 'IV', 'V'][(hud.armaduraStage || 1) - 1])} (Nv.${hud.armaduraLevel || 1}) — Tecla H`
+              : 'Haki de Armadura (H)'
+          }
         >
-          H<br />Arm
+          H<br />
+          {player.hakiUnlocked ? `Arm ${(['I', 'II', 'III', 'IV', 'V'][(hud.armaduraStage || 1) - 1])}` : 'Arm'}
         </button>
         <button
           type="button"
@@ -2233,9 +2433,6 @@ export default function App() {
               return sp.level < MAX_SKILL_LEVEL && sp.xp >= skillMasteryReq(sp.level);
             }),
           },
-          { id: 'herrero' as ModalTab, icon: <Hammer className="w-4 h-4" />, label: '+15', alert: false },
-          { id: 'misiones' as ModalTab, icon: <ScrollText className="w-4 h-4" />, label: 'Mis', alert: false },
-          { id: 'tienda' as ModalTab, icon: <ShoppingBag className="w-4 h-4" />, label: 'Tienda', alert: false },
           { id: 'mascotas' as ModalTab, icon: <PawPrint className="w-4 h-4" />, label: 'Masc', alert: false },
           {
             id: 'grumete' as ModalTab,
@@ -2248,7 +2445,10 @@ export default function App() {
           <button
             type="button"
             key={btn.id}
-            onClick={() => setModalTab(btn.id)}
+            onClick={() => {
+              setActiveNpcRole(null);
+              setModalTab(btn.id);
+            }}
             className={`relative w-12 h-13 rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold shrink-0 cursor-pointer ${
               modalTab === btn.id ? 'bg-[#d4a24c] text-[#091522] border-[#fbbf24]' : 'bg-[#15283d] border-white/20 text-[#f1f5f9] hover:border-[#d4a24c]'
             }`}
@@ -2279,8 +2479,30 @@ export default function App() {
       {modalTab && (
         <RpgModals
           tab={modalTab}
-          onChangeTab={setModalTab}
-          onClose={() => setModalTab(null)}
+          activeNpcRole={activeNpcRole}
+          onChangeTab={(nextTab) => {
+            const npcTabAllowed =
+              (nextTab === 'misiones' && (activeNpcRole === 'misiones' || activeNpcRole === 'tablon')) ||
+              (nextTab === 'herrero' && activeNpcRole === 'herrero') ||
+              (nextTab === 'tienda' && activeNpcRole === 'tienda') ||
+              (nextTab === 'astillero' && activeNpcRole === 'astillero') ||
+              (nextTab === 'despertar' && activeNpcRole === 'vegapunk');
+            const isNpcTab =
+              nextTab === 'misiones' ||
+              nextTab === 'herrero' ||
+              nextTab === 'tienda' ||
+              nextTab === 'astillero' ||
+              nextTab === 'despertar';
+            if (isNpcTab && !npcTabAllowed) {
+              engineRef.current?.showBanner('Debes acercarte e interactuar [E] con el NPC correspondiente.', 3.0);
+              return;
+            }
+            setModalTab(nextTab);
+          }}
+          onClose={() => {
+            setModalTab(null);
+            setActiveNpcRole(null);
+          }}
           player={player}
           playerX={hud.x}
           seaKingActive={hud.seaKingActive}
@@ -2307,9 +2529,6 @@ export default function App() {
           onSelectPet={(id) => setPlayer((p) => (p ? { ...p, activePet: id } : p))}
           onUnlockHaki={unlockHaki}
           onAwakenFruit={awakenCurrentFruit}
-          onTravel={(z: ZoneId) => engineRef.current?.teleportToZone(z)}
-          onSpawnSeaKing={() => engineRef.current?.spawnSeaKingNow()}
-          onSpawnWildFruit={() => engineRef.current?.spawnWildFruitNow()}
           onSetDiscipleMode={setDiscipleMode}
           onUpgradeDiscipleStat={upgradeDiscipleStat}
           onFeedDisciple={feedDisciple}
@@ -2479,6 +2698,206 @@ export default function App() {
         </div>
       )}
 
+      {/* Active PvP Duel HUD Bar */}
+      {activeDuel && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 w-[92vw] max-w-md rounded-xl border-2 border-[#ef4444]/85 bg-[#120b10]/92 px-3.5 py-2 shadow-2xl">
+          <div className="flex items-center justify-between text-xs font-bold mb-1.5 gap-2">
+            <span className="text-[#4ade80] truncate">
+              {player.name} · {Math.round(player.hp)}/{Math.round(hud.maxHp || player.hp)}
+            </span>
+            <span className="text-[#fde047] font-black shrink-0">⚔ DUELO ⚔</span>
+            <span className="text-[#f87171] truncate text-right">
+              {activeDuel.opponentName} · {Math.round(activeDuel.opponentHp)}/{Math.round(activeDuel.opponentMaxHp)}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 items-center">
+            <div className="h-2.5 rounded bg-black/75 overflow-hidden border border-white/10">
+              <div
+                className="h-full bg-[#22c55e] transition-all duration-100"
+                style={{ width: `${Math.max(0, Math.min(100, (player.hp / Math.max(1, hud.maxHp || player.hp)) * 100))}%` }}
+              />
+            </div>
+            <div className="h-2.5 rounded bg-black/75 overflow-hidden border border-white/10">
+              <div
+                className="h-full bg-[#ef4444] transition-all duration-100 ml-auto"
+                style={{ width: `${Math.max(0, Math.min(100, (activeDuel.opponentHp / Math.max(1, activeDuel.opponentMaxHp)) * 100))}%` }}
+              />
+            </div>
+          </div>
+          <div className="flex justify-center mt-1.5">
+            <button
+              type="button"
+              onClick={() => onlineRef.current?.duelEnd()}
+              className="px-2.5 py-0.5 rounded bg-[#7f1d1d]/90 hover:bg-[#991b1b] text-white text-[10.5px] font-bold cursor-pointer"
+            >
+              Rendirse
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Working 2-Player Secure Trade Modal */}
+      {activeTrade && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-3">
+          <div className="naval-card w-full max-w-2xl border-2 border-[#f59e0b]/80 p-4 space-y-3 text-white shadow-2xl max-h-[88vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <div>
+                <div className="font-display text-base font-bold text-[#fde047]">
+                  Intercambio con {activeTrade.partnerName}
+                </div>
+                <div className="text-[11px] text-[#94a3b8]">
+                  Bloquea tu oferta y luego confirma. Si alguien modifica su oferta, se desbloquea la confirmación.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onlineRef.current?.cancelTrade(activeTrade.tradeId)}
+                className="px-2.5 py-1 rounded bg-[#7f1d1d] hover:bg-[#991b1b] text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 overflow-y-auto hud-scroll">
+              {/* My Offer */}
+              <div className={`rounded-lg border p-3 space-y-2 ${activeTrade.myOffer.locked ? 'border-[#4ade80]/70 bg-[#071f14]/60' : 'border-white/15 bg-[#0a1420]'}`}>
+                <div className="flex justify-between items-center text-xs font-bold">
+                  <span className="text-[#4ade80]">Tu oferta</span>
+                  {activeTrade.myOffer.confirmed && <span className="text-[#fde047]">CONFIRMADO ✓</span>}
+                  {!activeTrade.myOffer.confirmed && activeTrade.myOffer.locked && <span className="text-[#4ade80]">BLOQUEADA</span>}
+                </div>
+                <label className="block text-[11px] text-[#cbd5e1]">
+                  Berries (disponible: ฿{player.berries.toLocaleString('es-ES')})
+                  <input
+                    type="number"
+                    min={0}
+                    max={player.berries}
+                    disabled={activeTrade.myOffer.locked}
+                    value={activeTrade.myOffer.berries}
+                    onChange={(e) => {
+                      const val = Math.max(0, Math.min(player.berries, Math.round(Number(e.target.value) || 0)));
+                      onlineRef.current?.updateTrade(activeTrade.tradeId, {
+                        ...activeTrade.myOffer,
+                        berries: val,
+                        locked: false,
+                        confirmed: false,
+                      });
+                    }}
+                    className="mt-1 w-full rounded border border-white/15 bg-[#060d16] px-2 py-1 text-xs text-[#fde047] font-mono-num"
+                  />
+                </label>
+                <div className="text-[11px] text-[#94a3b8]">Objetos ofrecidos ({activeTrade.myOffer.items.length}/6):</div>
+                <div className="flex flex-wrap gap-1 min-h-[28px]">
+                  {activeTrade.myOffer.items.map((it) => (
+                    <button
+                      key={it.uid}
+                      type="button"
+                      disabled={activeTrade.myOffer.locked}
+                      onClick={() => {
+                        onlineRef.current?.updateTrade(activeTrade.tradeId, {
+                          ...activeTrade.myOffer,
+                          items: activeTrade.myOffer.items.filter((x) => x.uid !== it.uid),
+                          locked: false,
+                          confirmed: false,
+                        });
+                      }}
+                      className="px-2 py-0.5 rounded bg-[#1e293b] border border-[#f59e0b]/50 text-[10.5px] text-white cursor-pointer"
+                      title="Quitar de la oferta"
+                    >
+                      {it.name} {it.qty > 1 ? `x${it.qty}` : ''} ✕
+                    </button>
+                  ))}
+                </div>
+                <div className="pt-1 border-t border-white/10">
+                  <div className="text-[10.5px] text-[#94a3b8] mb-1">Añadir desde tu mochila:</div>
+                  <div className="max-h-28 overflow-y-auto flex flex-wrap gap-1 hud-scroll">
+                    {player.inventory
+                      .filter((it) => !activeTrade.myOffer.items.some((x) => x.uid === it.uid))
+                      .slice(0, 24)
+                      .map((it) => (
+                        <button
+                          key={it.uid}
+                          type="button"
+                          disabled={activeTrade.myOffer.locked || activeTrade.myOffer.items.length >= 6}
+                          onClick={() => {
+                            onlineRef.current?.updateTrade(activeTrade.tradeId, {
+                              ...activeTrade.myOffer,
+                              items: [...activeTrade.myOffer.items, it].slice(0, 6),
+                              locked: false,
+                              confirmed: false,
+                            });
+                          }}
+                          className="px-2 py-0.5 rounded bg-[#0f172a] hover:bg-[#1e293b] border border-white/15 text-[10.5px] text-[#cbd5e1] cursor-pointer disabled:opacity-40"
+                        >
+                          + {it.name} {it.qty > 1 ? `x${it.qty}` : ''}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Partner Offer */}
+              <div className={`rounded-lg border p-3 space-y-2 ${activeTrade.partnerOffer.locked ? 'border-[#38bdf8]/70 bg-[#081c2c]/60' : 'border-white/15 bg-[#0a1420]'}`}>
+                <div className="flex justify-between items-center text-xs font-bold">
+                  <span className="text-[#38bdf8]">Oferta de {activeTrade.partnerName}</span>
+                  {activeTrade.partnerOffer.confirmed && <span className="text-[#fde047]">CONFIRMADO ✓</span>}
+                  {!activeTrade.partnerOffer.confirmed && activeTrade.partnerOffer.locked && <span className="text-[#38bdf8]">BLOQUEADA</span>}
+                </div>
+                <div className="text-sm font-mono-num font-bold text-[#fde047]">
+                  ฿ {Number(activeTrade.partnerOffer.berries || 0).toLocaleString('es-ES')} Berries
+                </div>
+                <div className="text-[11px] text-[#94a3b8]">Objetos ({activeTrade.partnerOffer.items.length}/6):</div>
+                <div className="flex flex-wrap gap-1 min-h-[28px]">
+                  {activeTrade.partnerOffer.items.length === 0 ? (
+                    <span className="text-[11px] text-[#64748b]">Sin objetos aún.</span>
+                  ) : (
+                    activeTrade.partnerOffer.items.map((it) => (
+                      <span
+                        key={it.uid}
+                        className="px-2 py-0.5 rounded bg-[#1e293b] border border-[#38bdf8]/50 text-[10.5px] text-white"
+                      >
+                        {it.name} {it.qty > 1 ? `x${it.qty}` : ''}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  onlineRef.current?.updateTrade(activeTrade.tradeId, {
+                    ...activeTrade.myOffer,
+                    locked: !activeTrade.myOffer.locked,
+                    confirmed: false,
+                  });
+                }}
+                className={`px-3.5 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                  activeTrade.myOffer.locked ? 'bg-[#334155] text-white' : 'bg-[#0284c7] text-white'
+                }`}
+              >
+                {activeTrade.myOffer.locked ? 'Desbloquear' : 'Bloquear oferta'}
+              </button>
+              <button
+                type="button"
+                disabled={!activeTrade.myOffer.locked || !activeTrade.partnerOffer.locked || activeTrade.myOffer.confirmed}
+                onClick={() => {
+                  onlineRef.current?.updateTrade(activeTrade.tradeId, {
+                    ...activeTrade.myOffer,
+                    confirmed: true,
+                  });
+                }}
+                className="px-4 py-1.5 rounded bg-[#16a34a] text-white text-xs font-black cursor-pointer disabled:opacity-40"
+              >
+                {activeTrade.myOffer.confirmed ? 'Esperando rival...' : 'Confirmar intercambio'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Online MMO Panel (Events, Chat, Players, Party, Crew) */}
       <OnlinePanel
         open={onlineOpen}
@@ -2505,7 +2924,6 @@ export default function App() {
         onLeaveParty={() => onlineRef.current?.leaveParty()}
         onRequestDuel={(id) => onlineRef.current?.requestDuel(id)}
         onRequestTrade={(id) => onlineRef.current?.requestTrade(id)}
-        onTravelEvent={(zoneId, x) => engineRef.current?.travelToEvent(zoneId, x)}
         onCreateCrew={(name, motto) =>
           onlineRef.current?.createCrew(name, motto, { bg: '#0f172a', symbol: 'calavera', border: '#eab308' })
         }

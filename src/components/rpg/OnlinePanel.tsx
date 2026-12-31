@@ -46,7 +46,6 @@ interface OnlinePanelProps {
   onLeaveParty: () => void;
   onRequestDuel: (targetId: string) => void;
   onRequestTrade: (targetId: string) => void;
-  onTravelEvent: (zoneId: ZoneId, x: number) => void;
   onCreateCrew: (name: string, motto: string) => void;
   onJoinCrew: (crewId: string) => void;
   onLeaveCrew: () => void;
@@ -206,16 +205,9 @@ export const OnlinePanel: React.FC<OnlinePanelProps> = (props) => {
                             </div>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            props.onTravelEvent(ev.zoneId, ev.x);
-                            onClose();
-                          }}
-                          className="px-3 py-1.5 rounded font-bold text-xs cursor-pointer bg-[#d4a24c] text-[#091522] hover:brightness-110 shrink-0"
-                        >
-                          {props.currentZoneId === ev.zoneId ? 'Ir allí' : 'Viajar al evento'}
-                        </button>
+                        <span className="px-2.5 py-1 rounded text-[11px] font-bold border border-[#d4a24c]/50 bg-[#0b1929] text-[#fde68a] shrink-0">
+                          {props.currentZoneId === ev.zoneId ? 'En tu zona' : `📍 ${ev.zoneName}`}
+                        </span>
                       </div>
 
                       {ev.kind !== 'excursion' && (
@@ -338,45 +330,58 @@ export const OnlinePanel: React.FC<OnlinePanelProps> = (props) => {
                   Aún no hay otros jugadores conectados. Comparte la URL del juego para jugar en grupo, comerciar y vencer Jefes Mundiales juntos.
                 </div>
               ) : (
-                props.remotePlayers.map((rp) => (
-                  <div
-                    key={rp.id}
-                    className="rounded border border-white/10 bg-[#0a1420] px-3 py-2 flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <div>
-                      <div className="font-bold text-white">
-                        {rp.name}{' '}
-                        {rp.crewName && <span className="text-xs text-[#fbbf24]">[{rp.crewName}]</span>}
+                props.remotePlayers.map((rp) => {
+                  const sameZone = rp.zoneId === props.currentZoneId;
+                  return (
+                    <div
+                      key={rp.id}
+                      className={`rounded border px-3 py-2 flex flex-wrap items-center justify-between gap-2 ${
+                        sameZone ? 'border-[#38bdf8]/45 bg-[#0b1f33]/70' : 'border-white/10 bg-[#0a1420]'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-bold text-white flex items-center gap-1.5">
+                          <span>{rp.name}</span>
+                          {rp.crewName && <span className="text-xs text-[#fbbf24]">[{rp.crewName}]</span>}
+                          {sameZone && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#0284c7]/30 text-[#7dd3fc] border border-[#38bdf8]/50">
+                              Misma zona
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-[#94a3b8]">
+                          Nv.{rp.level} · {CLASSES[rp.classId]?.name || rp.classId} · {ZONE_MAP[rp.zoneId]?.name || rp.zoneId}
+                        </div>
                       </div>
-                      <div className="text-xs text-[#94a3b8]">
-                        Nv.{rp.level} · {CLASSES[rp.classId]?.name || rp.classId} · {ZONE_MAP[rp.zoneId]?.name || rp.zoneId}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => props.onInviteParty(rp.id)}
+                          className="px-2.5 py-1 rounded bg-[#0284c7] text-white text-xs font-bold cursor-pointer"
+                        >
+                          Grupo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => props.onRequestDuel(rp.id)}
+                          title={sameZone ? 'Retar a duelo PvP' : 'Debes estar en la misma zona para duelar'}
+                          className={`px-2.5 py-1 rounded text-white text-xs font-bold cursor-pointer ${
+                            sameZone ? 'bg-[#dc2626]' : 'bg-[#7f1d1d]/60'
+                          }`}
+                        >
+                          Duelo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => props.onRequestTrade(rp.id)}
+                          className="px-2.5 py-1 rounded bg-[#d97706] text-white text-xs font-bold cursor-pointer"
+                        >
+                          Comerciar
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => props.onInviteParty(rp.id)}
-                        className="px-2.5 py-1 rounded bg-[#0284c7] text-white text-xs font-bold cursor-pointer"
-                      >
-                        Grupo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => props.onRequestDuel(rp.id)}
-                        className="px-2.5 py-1 rounded bg-[#dc2626] text-white text-xs font-bold cursor-pointer"
-                      >
-                        Duelo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => props.onRequestTrade(rp.id)}
-                        className="px-2.5 py-1 rounded bg-[#d97706] text-white text-xs font-bold cursor-pointer"
-                      >
-                        Comerciar
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}

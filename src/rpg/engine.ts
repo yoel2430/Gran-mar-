@@ -13,6 +13,8 @@ import {
   FRUIT_ORDER,
   ITEM_TEMPLATES,
   NPCS,
+  QUESTS,
+  RACE_META,
   RARITY_COLORS,
   SEA_MUELLE_LEFT_END,
   SEA_MUELLE_RIGHT_START,
@@ -25,12 +27,14 @@ import {
   computeDerived,
   computeDiscipleDerived,
   computePower,
+  getArmaduraProgress,
   getSafeZoneFor,
   getSkillMultipliers,
   getSkillProgress,
   getZoneUnlockStatus,
   isSeaZoneId,
   makeItem,
+  pickRaceForZone,
   pickRandomDevilFruitTemplate,
   rollBalancedBossGearDrop,
 } from './data';
@@ -41,9 +45,11 @@ import {
   drawEnemySprite,
   drawIslandBackdrop,
   drawKnockUpStream,
+  drawKraken,
   drawLootDrop,
   drawNpcSprite,
   drawPetSprite,
+  drawSeaCrate,
   drawSeaKing,
   drawShipSprite,
   drawWildFruitTree,
@@ -71,8 +77,11 @@ import {
   PlayerData,
   RemoteDiscipleState,
   PortalDef,
+  RaceId,
   RemoteEquipVisual,
   RemotePlayerState,
+  RemoteSkillEvent,
+  ShipTier,
   SkillDef,
   TouchInputState,
   WorldEventState,
@@ -123,6 +132,26 @@ interface EnemyInst {
   skillKind?: BossSkillKind;
   obsFlash?: number;
   logiaFlash?: number;
+  guardTimer?: number;
+  guardMax?: number;
+  guardHp?: number;
+  guardCd?: number;
+  dodgeCd?: number;
+  phase2?: boolean;
+  dyingTimer?: number;
+  dyingMax?: number;
+  deathSmokeCd?: number;
+  isBoarder?: boolean;
+  isRaidEnemy?: boolean;
+  isRaidBoss?: boolean;
+  race?: RaceId;
+  boatId?: string;
+  boatOffsetX?: number;
+  isSwimming?: boolean;
+  swimPhase?: number;
+  vy?: number;
+  onPlayerShip?: boolean;
+  seaPatrol?: boolean;
 }
 
 interface Projectile {
@@ -142,6 +171,7 @@ interface Projectile {
   enemySource?: string;
   isBossProj?: boolean;
   skillId?: string;
+  visualOnly?: boolean;
   kind?: 'sand_wave' | 'magma_fist' | 'laser' | 'slash_wave' | 'knife' | 'normal';
 }
 
@@ -175,18 +205,21 @@ interface DropItem {
   x: number;
   y: number;
   vy: number;
-  kind: 'berry' | 'ruby' | 'item';
+  kind: 'berry' | 'ruby' | 'item' | 'quest';
   amount?: number;
   qty?: number;
   templateId?: string;
   item?: ItemInstance;
+  questId?: string;
+  questItemName?: string;
+  questItemIcon?: string;
   visual?: 'bag' | 'chest';
   color: string;
   life: number;
 }
 
 interface GroundHazard {
-  kind: 'lava' | 'tornado' | 'raigo_warn' | 'meteor_warn' | 'player_magma';
+  kind: 'lava' | 'tornado' | 'raigo_warn' | 'meteor_warn' | 'player_magma' | 'boss_aoe_warn';
   x: number;
   y: number;
   r: number;
@@ -195,6 +228,9 @@ interface GroundHazard {
   dmg: number;
   tick: number;
   source: string;
+  color?: string;
+  label?: string;
+  knockback?: boolean;
 }
 
 interface EnemyBoat {
@@ -207,6 +243,20 @@ interface EnemyBoat {
   maxX: number;
   atkCd: number;
   respawn: number;
+  crewOnDeck: number;
+  maxCrew: number;
+  boarderCd: number;
+  boardingTimer: number;
+  muzzleFlash: number;
+  isGhost?: boolean;
+}
+
+interface SeaCrate {
+  id: string;
+  x: number;
+  hp: number;
+  kind: 'barrel' | 'chest';
+  bobSeed: number;
 }
 
 interface Afterimage {
@@ -269,12 +319,14 @@ interface SlashTrail {
   color: string;
   life: number;
   maxLife: number;
+  comboStep?: 1 | 2 | 3;
 }
 
 export interface EngineCallbacks {
   onHud: (h: HudState) => void;
-  onGainReward: (r: { exp?: number; berries?: number; rubies?: number; bounty?: number; itemTemplateId?: string; item?: ItemInstance; enemyKilledId?: string; chestId?: string }) => void;
+  onGainReward: (r: { exp?: number; berries?: number; rubies?: number; bounty?: number; itemTemplateId?: string; item?: ItemInstance; enemyKilledId?: string; chestId?: string; questItemId?: string }) => void;
   onGainSkillMastery?: (skillId: string, amount: number) => void;
+  onGainArmaduraXp?: (amount: number) => void;
   onDropHistory?: (entry: DropHistoryEntry) => void;
   onHpMpWillFury: (v: { hp: number; mp: number; will: number; fury: number }) => void;
   onInteractNpc: (npc: NpcDef) => void;
@@ -290,6 +342,7 @@ export interface EngineCallbacks {
     moving: boolean;
     swinging: boolean;
     onShip: boolean;
+    shipTier?: number;
     hp: number;
     maxHp: number;
     level: number;
@@ -303,7 +356,17 @@ export interface EngineCallbacks {
     disciple?: RemoteDiscipleState | null;
     isFused?: boolean;
     fusedTier?: DiscipleTier;
+    armaduraActive?: boolean;
+    armaduraStage?: number;
+    observacionActive?: boolean;
+    awakened?: boolean;
+    fruitAwakened?: boolean;
+    zActiveFruit?: DevilFruitId | null;
+    phoenixActive?: boolean;
   }) => void;
+  onCastSkill?: (skill: Omit<RemoteSkillEvent, 'playerId' | 'playerName' | 'zoneId'>) => void;
+  onDuelHit?: (damage: number, skillLabel?: string) => void;
+  onDuelDefeat?: () => void;
   onDiscipleGain?: (powerGain: number, potentialGain: number) => void;
   onDiscipleHpStamina?: (hp: number, stamina: number, forceMode?: DiscipleMode) => void;
   onDiscipleModeChange?: (mode: DiscipleMode) => void;
@@ -329,7 +392,15 @@ export class GranLineaEngine {
   private jumpsLeft = 2;
   private walkPhase = 0;
   private swingTimer = 0;
+  private swingDuration = 0.24;
   private combo = 0;
+  private raid = {
+    active: false,
+    wave: 0,
+    maxWaves: 5,
+    nextWaveTimer: 0,
+    cleared: false,
+  };
   private comboReset = 0;
   private atkCd = 0;
   private invuln = 0;
@@ -345,9 +416,10 @@ export class GranLineaEngine {
   private phoenixAuraTick = 0;
   private fruitAuraTick = 0;
   private roomEffect: { x: number; y: number; r: number; life: number; maxLife: number } | null = null;
-  private meteors: { x: number; y: number; vy: number; r: number; dmg: number; crit: boolean; color: string; skillId?: string }[] = [];
+  private meteors: { x: number; y: number; vy: number; r: number; dmg: number; crit: boolean; color: string; skillId?: string; visualOnly?: boolean }[] = [];
 
   private armaduraActive = false;
+  private armaduraDefXpCd = 0;
   private observacionCharges = 0;
   private awakenedTime = 0;
   private cooldowns = new Map<string, number>();
@@ -454,6 +526,10 @@ export class GranLineaEngine {
   private discSyncCd = 0;
   private secretBossTimer = 720; // 12 min periodic Secret Boss spawn
   private remoteDisciplePos = new Map<string, { x: number; y: number; atkVfxCd: number; swingPhase: number }>();
+  private remotePlayerPos = new Map<string, { x: number; y: number; swingTimer: number }>();
+  private duelOpponentId: string | null = null;
+  private duelHitCd = 0;
+  private myPartyId: string | null = null;
   private currentZone: ZoneDef = ZONES[0];
   private portalCooldown = 0;
   private portalWarnCooldown = 0;
@@ -478,6 +554,30 @@ export class GranLineaEngine {
     attackAnim: 'idle' as 'idle' | 'roar' | 'bite' | 'wave',
     animTimer: 0,
   };
+  // World Boss Kraken Abisal (spawns on sea routes every 150s; passive until attacked or very close!)
+  private kraken = {
+    active: false,
+    zoneId: 'mar_1' as ZoneId,
+    x: 2400,
+    homeX: 2400,
+    hp: 24000,
+    maxHp: 24000,
+    timerSec: 150,
+    atkCd: 1.9,
+    aggro: false,
+    hitFlash: 0,
+    atkCount: 0,
+    dir: 1,
+    attackAnim: 'idle' as 'idle' | 'slam' | 'ink' | 'whirlpool',
+    animTimer: 0,
+  };
+  private seaCrates: SeaCrate[] = [];
+  private seaStorm = {
+    active: false,
+    timerSec: 55,
+    duration: 0,
+    dir: 1 as 1 | -1,
+  };
   // Wild Devil Fruit Tree event (spawns every 600s = 10 min)
   private wildFruit = { active: false, fruitId: 'gomu' as DevilFruitId, zoneId: 'isla_inicio' as ZoneId, x: 1100, y: 500, timerSec: 600 };
   private lastZoneId: ZoneId | null = null;
@@ -496,6 +596,7 @@ export class GranLineaEngine {
   // Physical Ship & Water Mechanics (Sea Zones mar_1..mar_6)
   private shipX = 320;
   private shipVx = 0;
+  private lastShipDeltaX = 0;
   private shipDir: 1 | -1 = 1;
   private pilotingShip = false;
   private onShipDeck = false;
@@ -661,6 +762,131 @@ export class GranLineaEngine {
 
   public setRemotePlayers(players: RemotePlayerState[]) {
     this.remotePlayers = players;
+    const aliveIds = new Set(players.map((p) => p.id));
+    for (const id of this.remotePlayerPos.keys()) {
+      if (!aliveIds.has(id)) this.remotePlayerPos.delete(id);
+    }
+    for (const id of this.remoteDisciplePos.keys()) {
+      if (!aliveIds.has(id)) this.remoteDisciplePos.delete(id);
+    }
+  }
+
+  public setDuelOpponent(opponentId: string | null) {
+    this.duelOpponentId = opponentId;
+    this.duelHitCd = 0;
+  }
+
+  public setMyPartyId(partyId: string | null) {
+    this.myPartyId = partyId;
+  }
+
+  public receiveDuelDamage(amount: number, fromName: string, skillLabel?: string) {
+    if (!this.duelOpponentId || this.invuln > 0) return;
+    if (this.observacionCharges > 0) {
+      this.observacionCharges--;
+      this.afterimages.push({ x: this.px, y: this.py, life: 0.4 });
+      this.addText('Esquiva (Haki)', this.px, this.py - 60, '#38bdf8', false);
+      return;
+    }
+    const d = computeDerived(this.player);
+    const dmg = Math.max(1, Math.round(amount));
+    this.invuln = 0.28;
+    this.combatRegenDelay = 3.5;
+    this.triggerShake(0.16, 5);
+    this.spawnBurst(this.px, this.py - 28, '#ef4444', 10, 160);
+    this.addText(`-${dmg}${skillLabel ? ` (${skillLabel})` : ''}`, this.px, this.py - 62, '#f87171', true);
+    const nhp = Math.max(0, this.player.hp - dmg);
+    if (nhp <= 0) {
+      // Friendly PvP duel defeat: keep alive with 35% HP & notify server!
+      const safeHp = Math.max(1, Math.round(d.maxHp * 0.35));
+      this.cb.onHpMpWillFury({ hp: safeHp, mp: this.player.mp, will: this.player.will, fury: this.player.fury });
+      this.showBanner(`Duelo finalizado — ${fromName} te venció.`, 3.8);
+      this.duelOpponentId = null;
+      this.cb.onDuelDefeat?.();
+    } else {
+      this.cb.onHpMpWillFury({ hp: nhp, mp: this.player.mp, will: this.player.will, fury: this.player.fury });
+    }
+  }
+
+  public spawnRemoteSkillVfx(ev: RemoteSkillEvent) {
+    if (ev.zoneId !== this.currentZone.id || !this.settings.showOtherPlayers) return;
+    if (ev.x < this.camX - 420 || ev.x > this.camX + this.canvas.width + 420) return;
+
+    const rPos = this.remotePlayerPos.get(ev.playerId);
+    if (rPos) rPos.swingTimer = 0.34;
+
+    this.activeVfx.push({
+      id: this.vfxIdSeq++,
+      kind: (ev.kind || 'air_slash') as SkillVfxKind,
+      x: ev.x,
+      y: ev.y,
+      facing: ev.facing,
+      color: ev.color,
+      secondaryColor: ev.secondaryColor || ev.color,
+      accentColor: ev.accentColor || '#ffffff',
+      masteryLevel: ev.masteryLevel || 1,
+      radius: ev.radius || 110,
+      life: ev.kind === 'z_ultimate' ? 0.92 : 0.48,
+      maxLife: ev.kind === 'z_ultimate' ? 0.92 : 0.48,
+      isAwk: Boolean(ev.isAwk),
+    });
+
+    const burstX = ev.x + (ev.isAoe ? 0 : ev.facing * 40);
+    this.spawnRichBurst(burstX, ev.y - 28, ev.color, ev.secondaryColor || '#ffffff', ev.kind === 'z_ultimate' ? 32 : 16, 220);
+
+    if (ev.label) {
+      this.addText(ev.label, ev.x, ev.y - 90, ev.color, true);
+    }
+
+    if (ev.kind !== 'haki_armadura' && ev.kind !== 'haki_observacion') {
+      this.slashTrails.push({
+        x: ev.x + ev.facing * 14,
+        y: ev.y - 26,
+        facing: ev.facing,
+        r: Math.min(82, (ev.radius || 90) * 0.45),
+        color: ev.color,
+        life: 0.32,
+        maxLife: 0.32,
+      });
+    }
+
+    if (ev.isRoom) {
+      this.roomEffect = { x: ev.x, y: ev.y - 24, r: Math.min(340, ev.radius || 220), life: 2.6, maxLife: 2.6 };
+    }
+    if (ev.isMeteors) {
+      for (let i = 0; i < 4; i++) {
+        this.meteors.push({
+          x: ev.x + ev.facing * (48 + i * 52),
+          y: ev.y - 280 - i * 40,
+          vy: 560,
+          r: 18,
+          dmg: 0,
+          crit: false,
+          color: ev.color,
+          visualOnly: true,
+        });
+      }
+    }
+    if (ev.isProjectile) {
+      const count = Math.min(3, ev.multiHit || 1);
+      for (let i = 0; i < count; i++) {
+        this.projectiles.push({
+          x: ev.x + ev.facing * (28 + i * 24),
+          y: ev.y - 28 + (count > 1 ? (i - 1) * 14 : 0),
+          vx: ev.facing * 600,
+          vy: 0,
+          r: ev.isAoe ? 16 : 10,
+          color: ev.color,
+          dmg: 0,
+          crit: false,
+          isAoe: Boolean(ev.isAoe),
+          isFreeze: false,
+          isCannon: false,
+          life: 0.8,
+          visualOnly: true,
+        });
+      }
+    }
   }
 
   public setWorldEvents(events: WorldEventState[]) {
@@ -699,6 +925,22 @@ export class GranLineaEngine {
     this.showBanner(`¡LEVEL UP! Nivel ${newLevel} · +5 Puntos de Stat (Tecla C)`, 3.5);
   }
 
+  public triggerArmaduraEvolution(
+    roman: string,
+    name: string,
+    coverage: string,
+    color: string,
+    secondary: string,
+  ) {
+    this.triggerShake(0.45, 9);
+    this.spawnRichBurst(this.px, this.py - 32, color, secondary, 38, 290);
+    this.triggerFlash(secondary, 0.22);
+    retroAudio.haki();
+    retroAudio.levelUp();
+    this.addText(`¡HAKI ${roman}!`, this.px, this.py - 90, secondary, true);
+    this.showBanner(`¡EVOLUCIÓN DE HAKI! Etapa ${roman}: ${name} (${coverage})`, 4.8);
+  }
+
   /**
    * Destroys all entities from the previous zone and loads only the NPCs (if safe zone)
    * or enemies/boss (if combat zone) belonging to the destination zone.
@@ -711,6 +953,7 @@ export class GranLineaEngine {
     this.enemies = [];
     this.npcs = [];
     this.boats = [];
+    this.seaCrates = [];
     this.projectiles = [];
     this.hazards = [];
     this.meteors = [];
@@ -724,9 +967,12 @@ export class GranLineaEngine {
     this.roomEffect = null;
     this.castState = null;
     this.eventRuntime.clear();
-    // Reset Sea King aggro when switching zones so returning feels fair
+    // Reset Sea King / Kraken aggro when switching zones so returning feels fair
     if (this.seaKing.zoneId !== z.id) {
       this.seaKing.aggro = false;
+    }
+    if (this.kraken.zoneId !== z.id) {
+      this.kraken.aggro = false;
     }
     this.knockUpActive = false;
     this.sandstormActive = false;
@@ -786,11 +1032,57 @@ export class GranLineaEngine {
       this.npcs = [];
       this.enemies = [];
       const seaIdx = Math.max(1, Number(z.id.replace('mar_', '')) || 1);
-      const baseHp = 260 + seaIdx * 160;
-      this.boats = [
-        { id: `${z.id}_b1`, x: 780, hp: baseHp, maxHp: baseHp, dir: 1, minX: 480, maxX: 1120, atkCd: 2.3, respawn: 0 },
-        { id: `${z.id}_b2`, x: 1580, hp: Math.round(baseHp * 1.25), maxHp: Math.round(baseHp * 1.25), dir: -1, minX: 1220, maxX: 1920, atkCd: 2.5, respawn: 0 },
-      ];
+      const baseHp = 340 + seaIdx * 210;
+      const boatCount = seaIdx >= 3 ? 5 : 4;
+      const usableSpan = Math.max(1200, z.endX - 960);
+      this.boats = Array.from({ length: boatCount }, (_, i) => {
+        const segW = usableSpan / boatCount;
+        const minX = Math.round(460 + i * segW);
+        const maxX = Math.round(minX + segW - 110);
+        const isGhost = seaIdx >= 2 && i === Math.floor(boatCount / 2);
+        const hp = Math.round(baseHp * (isGhost ? 1.55 : 0.95 + i * 0.14));
+        const maxCrew = isGhost ? 3 : 2;
+        return {
+          id: `${z.id}_b${i + 1}`,
+          x: Math.round((minX + maxX) * 0.5),
+          hp,
+          maxHp: hp,
+          dir: (i % 2 === 0 ? 1 : -1) as 1 | -1,
+          minX,
+          maxX,
+          atkCd: 2.0 + (i % 3) * 0.45,
+          respawn: 0,
+          crewOnDeck: maxCrew,
+          maxCrew,
+          boarderCd: 1.5,
+          boardingTimer: 0,
+          muzzleFlash: 0,
+          isGhost,
+        };
+      });
+      // Mount REAL animated One Piece race crews onto every enemy galleon deck!
+      for (const b of this.boats) {
+        this.spawnCrewOnBoat(b);
+      }
+      // Spawn wild swimming One Piece sea raiders (mostly Gyojin & Minks!) patrolling open sea
+      const swimmerCount = seaIdx >= 3 ? 4 : 3;
+      for (let i = 0; i < swimmerCount; i++) {
+        const sx = Math.round(700 + (i + 0.5) * ((z.endX - 1400) / swimmerCount) + (Math.random() - 0.5) * 180);
+        this.spawnSeaSwimmer(sx);
+      }
+      // Spawn floating shipwreck treasure barrels & golden chests along the wide sea route
+      const crateCount = 8;
+      this.seaCrates = Array.from({ length: crateCount }, (_, i) => {
+        const cx = Math.round(520 + (i + 0.5) * ((z.endX - 1040) / crateCount) + (Math.random() - 0.5) * 140);
+        const isChest = i === 2 || i === 5 || Math.random() < 0.28;
+        return {
+          id: `${z.id}_crate_${i}`,
+          x: cx,
+          hp: isChest ? 60 : 30,
+          kind: isChest ? 'chest' : 'barrel',
+          bobSeed: i * 1.7 + Math.random() * 2,
+        };
+      });
     } else {
       this.npcs = [];
       this.spawnZoneEnemies(z);
@@ -876,15 +1168,191 @@ export class GranLineaEngine {
   }
 
   private guardCombatAllowed(): boolean {
-    if (this.currentZone.isSafeZone) {
+    if (this.currentZone.isSafeZone && !this.duelOpponentId) {
       if (this.safeWarnCooldown <= 0) {
         this.safeWarnCooldown = 1.4;
         this.addText('Zona Segura', this.px, this.py - 64, '#4ade80', false);
-        this.showBanner('Zona Segura — Ataques y habilidades desactivados.', 2.0);
+        this.showBanner('Zona Segura — Ataques y habilidades desactivados (acepta un Duelo para pelear).', 2.2);
       }
       return false;
     }
     return true;
+  }
+
+  public enterRaidMarineford() {
+    this.raid = {
+      active: true,
+      wave: 0,
+      maxWaves: 5,
+      nextWaveTimer: 1.5,
+      cleared: false,
+    };
+    this.loadZone('raid_marineford', { x: 260, y: 500 }, true);
+    this.raid.active = true;
+    this.showBanner('¡RAID DE MARINEFORD! Prepárate: Oleada 1/5 en breve...', 3.8);
+    retroAudio.boom();
+  }
+
+  public leaveRaidMarineford() {
+    this.raid.active = false;
+    this.raid.cleared = false;
+    this.loadZone('marineford_puerto', { x: 1080, y: 500 }, false);
+  }
+
+  private spawnRaidWave(wave: number) {
+    const z = this.currentZone;
+    const plan: { defId: string; isBoss?: boolean }[] =
+      wave === 1
+        ? [
+            { defId: 'vicealmirante' },
+            { defId: 'vicealmirante' },
+            { defId: 'vicealmirante' },
+            { defId: 'vicealmirante' },
+          ]
+        : wave === 2
+          ? [
+              { defId: 'vicealmirante' },
+              { defId: 'vicealmirante' },
+              { defId: 'pacifista' },
+              { defId: 'pacifista' },
+              { defId: 'vicealmirante' },
+            ]
+          : wave === 3
+            ? [
+                { defId: 'pacifista' },
+                { defId: 'pacifista' },
+                { defId: 'pacifista' },
+                { defId: 'vicealmirante' },
+                { defId: 'vicealmirante' },
+                { defId: 'pacifista' },
+              ]
+            : wave === 4
+              ? [
+                  { defId: 'vicealmirante' },
+                  { defId: 'vicealmirante' },
+                  { defId: 'pacifista' },
+                  { defId: 'pacifista' },
+                  { defId: 'vicealmirante' },
+                  { defId: 'pacifista' },
+                  { defId: 'vicealmirante' },
+                ]
+              : [
+                  { defId: 'vicealmirante' },
+                  { defId: 'pacifista' },
+                  { defId: 'boss_akainu', isBoss: true },
+                  { defId: 'pacifista' },
+                  { defId: 'vicealmirante' },
+                ];
+
+    this.enemies = [];
+    plan.forEach((entry, i) => {
+      const def = ENEMIES[entry.defId];
+      if (!def) return;
+      const sx = Math.round(380 + (i / Math.max(1, plan.length - 1)) * (z.endX - 660));
+      const hpScale = entry.isBoss ? 1.15 : 0.85 + wave * 0.14;
+      const hp = Math.round(def.maxHp * hpScale);
+      this.enemies.push({
+        id: `raid_w${wave}_${i}_${Date.now()}`,
+        defId: def.id,
+        homeX: sx,
+        x: sx,
+        y: z.groundY,
+        vx: 0,
+        facing: sx > this.px ? -1 : 1,
+        hp,
+        maxHp: hp,
+        alive: true,
+        respawn: 99999,
+        atkCd: 1.0 + Math.random() * 0.6,
+        walkPhase: Math.random() * 6,
+        frozen: 0,
+        hitFlash: 0,
+        specialCd: 2.2 + Math.random() * 1.4,
+        obsCd: 0,
+        poisonTimer: 0,
+        poisonTick: 0,
+        poisonDmg: 0,
+        isRaidEnemy: true,
+        isRaidBoss: Boolean(entry.isBoss),
+        race: entry.isBoss ? 'humano' : pickRaceForZone(z.id, i + wave),
+      });
+      this.spawnBurst(sx, z.groundY - 26, entry.isBoss ? '#ef4444' : '#fb923c', 14, 160);
+    });
+    retroAudio.boom();
+    this.triggerShake(0.32, 7);
+    this.showBanner(
+      wave === this.raid.maxWaves
+        ? `¡OLEADA FINAL ${wave}/${this.raid.maxWaves}! Derrota al Comandante y su élite.`
+        : `¡OLEADA ${wave}/${this.raid.maxWaves}! ¡Enemigos entrando a la arena!`,
+      3.5,
+    );
+  }
+
+  private updateRaid(dt: number) {
+    if (!this.currentZone.isRaidZone || !this.raid.active || this.raid.cleared) return;
+    const alive = this.enemies.filter((e) => e.alive || (e.dyingTimer && e.dyingTimer > 0)).length;
+    if (alive > 0) return;
+
+    if (this.raid.nextWaveTimer > 0) {
+      this.raid.nextWaveTimer -= dt;
+      return;
+    }
+
+    if (this.raid.wave >= this.raid.maxWaves) {
+      this.raid.cleared = true;
+      retroAudio.levelUp();
+      this.triggerShake(0.45, 9);
+      this.spawnRichBurst(this.px, this.py - 32, '#fb7185', '#fde047', 42, 300);
+      this.drops.push(
+        {
+          id: `raid_c_el_${Date.now()}`,
+          x: this.px - 28,
+          y: this.py - 20,
+          vy: -220,
+          kind: 'item',
+          templateId: 'esencia_llamas',
+          qty: 3,
+          visual: 'chest',
+          color: RARITY_COLORS.epico,
+          life: 60,
+        },
+        {
+          id: `raid_c_ng_${Date.now()}`,
+          x: this.px,
+          y: this.py - 24,
+          vy: -240,
+          kind: 'item',
+          templateId: 'nucleo_guerra',
+          qty: 2,
+          visual: 'chest',
+          color: RARITY_COLORS.legendario,
+          life: 60,
+        },
+        {
+          id: `raid_c_fm_${Date.now()}`,
+          x: this.px + 28,
+          y: this.py - 22,
+          vy: -260,
+          kind: 'item',
+          templateId: 'fragmento_mitico',
+          qty: 2,
+          visual: 'chest',
+          color: RARITY_COLORS.mitico,
+          life: 60,
+        },
+      );
+      this.cb.onGainReward({
+        berries: 28000,
+        rubies: 30,
+        exp: 72000,
+        bounty: 2500000,
+      });
+      this.showBanner('¡RAID COMPLETADA! Recoge tus materiales Míticos y sal por el portal izquierdo.', 6.0);
+      return;
+    }
+
+    this.raid.wave += 1;
+    this.spawnRaidWave(this.raid.wave);
   }
 
   public spawnSeaKingNow() {
@@ -909,6 +1377,37 @@ export class GranLineaEngine {
     this.seaKing.animTimer = 0;
     this.showBanner(
       `¡ALERTA MUNDIAL! Un Rey Marino apareció en ${targetSea.name}. ¡Pacífico hasta que lo ataques!`,
+      5.5
+    );
+    retroAudio.boom();
+  }
+
+  public spawnKrakenNow() {
+    const unlockedSeas = SEA_ZONES.filter((sz) => getZoneUnlockStatus(this.player, sz.id).unlocked);
+    const targetSea = this.currentZone.isSeaZone
+      ? this.currentZone
+      : unlockedSeas[unlockedSeas.length - 1] || SEA_ZONES[0];
+    // Place Kraken off-center from the Sea King so both colossal bosses have room!
+    const offset = this.seaKing.active && this.seaKing.zoneId === targetSea.id ? 920 : 0;
+    const center = Math.min(targetSea.endX - 580, Math.round(targetSea.endX * 0.5 + offset));
+    const seaIdx = Math.max(1, Number(targetSea.id.replace('mar_', '')) || 1);
+    const maxHp = 18000 + seaIdx * 4200;
+    this.kraken.active = true;
+    this.kraken.zoneId = targetSea.id;
+    this.kraken.maxHp = maxHp;
+    this.kraken.hp = maxHp;
+    this.kraken.homeX = center;
+    this.kraken.x = center;
+    this.kraken.timerSec = 180;
+    this.kraken.aggro = false;
+    this.kraken.atkCd = 1.9;
+    this.kraken.atkCount = 0;
+    this.kraken.hitFlash = 0;
+    this.kraken.dir = 1;
+    this.kraken.attackAnim = 'idle';
+    this.kraken.animTimer = 0;
+    this.showBanner(
+      `¡TENTÁCULOS EN ${targetSea.name.toUpperCase()}! Un Kraken Abisal emergió de las profundidades.`,
       5.5
     );
     retroAudio.boom();
@@ -995,9 +1494,32 @@ export class GranLineaEngine {
       return;
     }
     this.armaduraActive = !this.armaduraActive;
+    const hProg = getArmaduraProgress(this.player.armaduraXp);
+    const hDef = hProg.stageDef;
     retroAudio.haki();
-    this.spawnRichBurst(this.px, this.py - 28, '#c026d3', '#f5d0fe', 24, 210);
-    this.showBanner(this.armaduraActive ? 'Haki de Armadura activado (+45% daño, golpea Logias)' : 'Haki de Armadura desactivado', 2.2);
+    this.spawnRichBurst(this.px, this.py - 28, hDef.auraColor, hDef.auraSecondary, 18 + hDef.stage * 5, 185 + hDef.stage * 18);
+    if (this.armaduraActive) {
+      this.cb.onCastSkill?.({
+        skillId: 'haki_armadura',
+        kind: 'shockwave',
+        x: Math.round(this.px),
+        y: Math.round(this.py),
+        facing: this.facing,
+        color: hDef.auraColor,
+        secondaryColor: hDef.auraSecondary,
+        radius: 80 + hDef.stage * 12,
+        label: `Haki Armadura ${hDef.roman}`,
+        isAoe: true,
+      });
+    }
+    const dmgPct = Math.round((hDef.dmgMult - 1) * 100);
+    const defPct = Math.round(hDef.dmgReduction * 100);
+    this.showBanner(
+      this.armaduraActive
+        ? `Haki de Armadura ${hDef.roman} (${hDef.coverageLabel}) · +${dmgPct}% Daño · -${defPct}% Daño rec. · Golpea Logias`
+        : 'Haki de Armadura desactivado',
+      2.6,
+    );
   }
 
   public activateObservacion() {
@@ -1014,6 +1536,18 @@ export class GranLineaEngine {
     this.cb.onHpMpWillFury({ hp: this.player.hp, mp: this.player.mp, will: this.player.will - 25, fury: this.player.fury });
     retroAudio.haki();
     this.spawnRichBurst(this.px, this.py - 28, '#38bdf8', '#e0f2fe', 20, 190);
+    this.cb.onCastSkill?.({
+      skillId: 'haki_observacion',
+      kind: 'shockwave',
+      x: Math.round(this.px),
+      y: Math.round(this.py),
+      facing: this.facing,
+      color: '#38bdf8',
+      secondaryColor: '#e0f2fe',
+      radius: 95,
+      label: 'Haki Observación',
+      isAoe: true,
+    });
     this.showBanner('Haki de Observación: esquivarás los próximos 3 ataques.', 2.6);
   }
 
@@ -1118,12 +1652,28 @@ export class GranLineaEngine {
       maxLife: 0.9 + avgMastery * 0.03,
       isAwk: true,
     });
+    this.cb.onCastSkill?.({
+      skillId: `z_${fid}`,
+      kind: 'z_ultimate',
+      x: Math.round(this.px),
+      y: Math.round(this.py),
+      facing: this.facing,
+      color: zPal.primary,
+      secondaryColor: zPal.secondary,
+      accentColor: zPal.accent,
+      radius: 320,
+      label: awk.zName,
+      masteryLevel: avgMastery,
+      isAwk: true,
+      isAoe: true,
+    });
 
     if (fid === 'gomu') {
       this.vy = -280;
     } else if (fid === 'ope') {
       this.punctureTimer = 1.15;
-      const dmg = Math.round(d.magAtk * 7.8 * (this.armaduraActive ? 1.45 : 1));
+      const hMult = this.armaduraActive ? getArmaduraProgress(this.player.armaduraXp).stageDef.dmgMult : 1;
+      const dmg = Math.round(d.magAtk * 7.8 * hMult);
       for (const en of this.enemies) {
         if (en.alive && en.x >= this.camX - 80 && en.x <= this.camX + this.canvas.width + 80) {
           this.damageEnemy(en, dmg, true, '#38bdf8', false, false, true);
@@ -1131,7 +1681,8 @@ export class GranLineaEngine {
       }
     } else if (fid === 'gura') {
       this.worldTiltTimer = 2.6;
-      const dmg = Math.round((d.physAtk + d.magAtk) * 4.2 * (this.armaduraActive ? 1.45 : 1));
+      const hMult = this.armaduraActive ? getArmaduraProgress(this.player.armaduraXp).stageDef.dmgMult : 1;
+      const dmg = Math.round((d.physAtk + d.magAtk) * 4.2 * hMult);
       for (const en of this.enemies) {
         if (en.alive && en.x >= this.camX - 80 && en.x <= this.camX + this.canvas.width + 80) {
           this.damageEnemy(en, dmg, true, '#f8fafc', false, false, true);
@@ -1158,7 +1709,8 @@ export class GranLineaEngine {
         }
       }
     } else if (fid === 'magu') {
-      const dmg = Math.round(d.magAtk * 6.4 * (this.armaduraActive ? 1.45 : 1));
+      const hMult = this.armaduraActive ? getArmaduraProgress(this.player.armaduraXp).stageDef.dmgMult : 1;
+      const dmg = Math.round(d.magAtk * 6.4 * hMult);
       for (const en of this.enemies) {
         if (en.alive && en.x >= this.camX - 40 && en.x <= this.camX + this.canvas.width + 40) {
           this.volcanoes.push({ x: en.x, y: en.y, life: 1.5, maxLife: 1.5 });
@@ -1211,15 +1763,17 @@ export class GranLineaEngine {
     const d = computeDerived(this.player);
     const isOverload = this.zActiveTimer > 0 && (this.zActiveFruit === 'bara' || this.zActiveFruit === 'ushi' || this.zActiveFruit === 'suna');
     const spdMult = (this.awakenedTime > 0 ? 1.45 : 1) * (isOverload ? 2.0 : 1);
-    this.atkCd = Math.max(0.11, 0.42 / (d.attackSpeed * spdMult));
-    this.swingTimer = 0.24;
-    this.squashX = 1.18;
-    this.squashY = 0.86;
     this.combo = (this.combo % 3) + 1;
-    this.comboReset = 1.4;
+    const step: 1 | 2 | 3 = this.combo === 3 ? 3 : this.combo === 2 ? 2 : 1;
+    this.comboReset = 1.45;
+    this.swingDuration = step === 3 ? 0.34 : step === 2 ? 0.24 : 0.22;
+    this.swingTimer = this.swingDuration;
+    this.atkCd = Math.max(0.11, (step === 3 ? 0.5 : 0.4) / (d.attackSpeed * spdMult));
+    this.squashX = step === 3 ? 1.26 : step === 2 ? 1.15 : 1.18;
+    this.squashY = step === 3 ? 0.8 : 0.88;
 
-    const cMult = this.combo === 3 ? 1.4 : this.combo === 2 ? 1.15 : 1;
-    const hakiMult = this.armaduraActive ? 1.45 : 1;
+    const cMult = step === 3 ? 1.42 : step === 2 ? 1.18 : 1;
+    const hakiMult = this.armaduraActive ? getArmaduraProgress(this.player.armaduraXp).stageDef.dmgMult : 1;
     const awkMult = this.awakenedTime > 0 ? 1.4 : 1;
     const crit = Math.random() < d.critChance;
     const base = cls.id === 'navegante' ? d.magAtk : d.physAtk;
@@ -1228,35 +1782,100 @@ export class GranLineaEngine {
 
     if (cls.isRanged) {
       retroAudio.shot();
-      this.projectiles.push({
-        x: this.px + this.facing * 24,
-        y: this.py - 28,
-        vx: this.facing * 590,
-        vy: 0,
-        r: cls.id === 'navegante' ? 9 : 5,
-        color: col,
-        dmg,
-        crit,
-        isAoe: false,
-        isFreeze: this.player.devilFruit === 'hie',
-        isCannon: false,
-        life: 0.78,
-      });
+      if (cls.id === 'tirador') {
+        if (step === 1) {
+          this.projectiles.push({
+            x: this.px + this.facing * 24,
+            y: this.py - 28,
+            vx: this.facing * 620,
+            vy: 0,
+            r: 5,
+            color: col,
+            dmg,
+            crit,
+            isAoe: false,
+            isFreeze: this.player.devilFruit === 'hie',
+            isCannon: false,
+            life: 0.78,
+          });
+        } else if (step === 2) {
+          for (const dy of [-5, 5]) {
+            this.projectiles.push({
+              x: this.px + this.facing * 26,
+              y: this.py - 28 + dy,
+              vx: this.facing * 650,
+              vy: dy * 4,
+              r: 5,
+              color: col,
+              dmg: Math.round(dmg * 0.68),
+              crit,
+              isAoe: false,
+              isFreeze: this.player.devilFruit === 'hie',
+              isCannon: false,
+              life: 0.78,
+            });
+          }
+        } else {
+          this.triggerShake(0.12, 3.5);
+          for (const vy of [-70, 0, 70]) {
+            this.projectiles.push({
+              x: this.px + this.facing * 28,
+              y: this.py - 28,
+              vx: this.facing * 690,
+              vy,
+              r: vy === 0 ? 7 : 5,
+              color: vy === 0 ? '#fde047' : col,
+              dmg: Math.round(dmg * (vy === 0 ? 0.8 : 0.5)),
+              crit,
+              isAoe: vy === 0,
+              isFreeze: this.player.devilFruit === 'hie',
+              isCannon: false,
+              life: 0.82,
+            });
+          }
+        }
+      } else {
+        // Navegante 3-hit weather orb combo
+        if (step === 3) this.triggerShake(0.14, 4);
+        this.projectiles.push({
+          x: this.px + this.facing * 26,
+          y: this.py - (step === 2 ? 34 : 28),
+          vx: this.facing * (step === 3 ? 640 : 590),
+          vy: 0,
+          r: step === 3 ? 15 : step === 2 ? 11 : 9,
+          color: step === 3 ? '#fde047' : col,
+          dmg,
+          crit,
+          isAoe: step === 3,
+          isFreeze: this.player.devilFruit === 'hie',
+          isCannon: false,
+          life: 0.84,
+        });
+      }
     } else {
       retroAudio.sword();
+      // Subtle forward momentum lunge per combo hit (no teleporting, pure combat feel!)
+      if (!this.onShipDeck && !this.pilotingShip) {
+        this.vx += this.facing * (step === 3 ? 145 : step === 2 ? 75 : 48);
+      }
       const isGura = this.player.devilFruit === 'gura';
-      const range = isGura ? Math.max(cls.attackRange, 130) : cls.attackRange;
+      const baseRange = isGura ? Math.max(cls.attackRange, 130) : cls.attackRange;
+      const range = step === 3 ? Math.round(baseRange * 1.28) : step === 2 ? Math.round(baseRange * 1.08) : baseRange;
       this.slashTrails.push({
-        x: this.px + this.facing * 12,
+        x: this.px + this.facing * (step === 3 ? 18 : 12),
         y: this.py - 24,
         facing: this.facing,
-        r: 42 + this.combo * 8,
-        color: this.armaduraActive ? '#c026d3' : col,
-        life: 0.22,
-        maxLife: 0.22,
+        r: 40 + step * 11,
+        color: this.armaduraActive ? '#c026d3' : step === 3 ? '#fde047' : col,
+        life: step === 3 ? 0.3 : 0.22,
+        maxLife: step === 3 ? 0.3 : 0.22,
+        comboStep: step,
       });
-      this.hitArea(this.px + this.facing * (range * 0.55), this.py - 24, range * 0.78, dmg, crit, col, false, true);
-      if (isGura) {
+      this.hitArea(this.px + this.facing * (range * 0.56), this.py - 24, range * 0.82, dmg, crit, col, false, true);
+      if (step === 3) {
+        this.triggerShake(0.14, 4.5);
+        this.spawnRichBurst(this.px + this.facing * 54, this.py - 24, col, '#fde047', 14, 190);
+      } else if (isGura) {
         this.triggerShake(0.14, 5);
         this.spawnRichBurst(this.px + this.facing * 52, this.py - 24, '#f8fafc', '#bae6fd', 14, 180);
       }
@@ -1404,6 +2023,25 @@ export class GranLineaEngine {
       maxLife: Math.max(0.38, castMeta.release + 0.14 + (mLvl - 1) * 0.025),
       isAwk,
     });
+    this.cb.onCastSkill?.({
+      skillId: skill.id,
+      kind: castMeta.vfxKind,
+      x: Math.round(this.px),
+      y: Math.round(this.py),
+      facing: this.facing,
+      color: skColor,
+      secondaryColor: castMeta.secondary,
+      accentColor: castMeta.accent,
+      radius: Math.round(castMeta.radius),
+      label: skill.name,
+      masteryLevel: mLvl,
+      isAwk,
+      isProjectile: Boolean(skill.isProjectile),
+      multiHit: skill.multiHit || 1,
+      isRoom: Boolean(skill.isRoom),
+      isMeteors: Boolean(skill.isMeteors),
+      isAoe: Boolean(skill.isAoe),
+    });
 
     // Primary + Mastery-scaled secondary particle bursts!
     const burstX = this.px + (skill.isAoe ? 0 : this.facing * 42);
@@ -1426,7 +2064,7 @@ export class GranLineaEngine {
 
     if (skill.damageMult <= 0) return;
 
-    const hakiMult = this.armaduraActive ? 1.45 : 1;
+    const hakiMult = this.armaduraActive ? getArmaduraProgress(this.player.armaduraXp).stageDef.dmgMult : 1;
     const furyMult = this.awakenedTime > 0 ? 1.45 : 1;
     const crit = Math.random() < Math.min(0.9, d.critChance + 0.14);
     const dmg = Math.round(
@@ -1593,6 +2231,8 @@ export class GranLineaEngine {
       const tpl = ENEMIES[defId];
       if (!tpl) continue;
       const ex = minSpawn + (i / Math.max(1, count - 1)) * span;
+      const race = tpl.race || pickRaceForZone(z.id, 'island');
+      const scaledHp = Math.round(tpl.maxHp * RACE_META[race].hpMult);
       this.enemies.push({
         id: `${z.id}_e_${i}`,
         defId: tpl.id,
@@ -1601,8 +2241,8 @@ export class GranLineaEngine {
         y: z.groundY,
         vx: 0,
         facing: -1,
-        hp: tpl.maxHp,
-        maxHp: tpl.maxHp,
+        hp: scaledHp,
+        maxHp: scaledHp,
         alive: true,
         respawn: 0,
         atkCd: 1,
@@ -1614,6 +2254,7 @@ export class GranLineaEngine {
         poisonTimer: 0,
         poisonTick: 0,
         poisonDmg: 0,
+        race,
       });
     }
     if (z.bossId && ENEMIES[z.bossId]) {
@@ -1775,6 +2416,7 @@ export class GranLineaEngine {
     if (this.atkCd > 0) this.atkCd -= dt;
     if (this.swingTimer > 0) this.swingTimer -= dt;
     if (this.invuln > 0) this.invuln -= dt;
+    if (this.duelHitCd > 0) this.duelHitCd = Math.max(0, this.duelHitCd - dt);
     if (this.stretchVisual > 0) this.stretchVisual -= dt;
     if (this.separateTimer > 0) this.separateTimer -= dt;
     if (this.shakeTimer > 0) this.shakeTimer -= dt;
@@ -1898,6 +2540,11 @@ export class GranLineaEngine {
       this.seaKing.timerSec -= dt;
       if (this.seaKing.timerSec <= 0) this.spawnSeaKingNow();
     }
+    // Kraken Abisal timer (spawns across progressive sea routes!)
+    if (!this.kraken.active) {
+      this.kraken.timerSec -= dt;
+      if (this.kraken.timerSec <= 0) this.spawnKrakenNow();
+    }
 
     // Periodic Secret Boss spawn (if player is in a combat island)
     if (!curZone.isSafeZone && !curZone.isSeaZone) {
@@ -1928,9 +2575,11 @@ export class GranLineaEngine {
       this.showBanner(`¡Encontraste una ${fDef.name} salvaje! Guardada en tu Mochila.`, 5.2);
     }
 
-    // Haki Willpower drain / regen
+    // Haki Willpower drain / regen (scales with Armament Haki mastery stage!)
+    if (this.armaduraDefXpCd > 0) this.armaduraDefXpCd = Math.max(0, this.armaduraDefXpCd - dt);
     if (this.armaduraActive && this.player.will > 0) {
-      const w = Math.max(0, this.player.will - dt * 5.5);
+      const drain = getArmaduraProgress(this.player.armaduraXp).stageDef.willDrainPerSec;
+      const w = Math.max(0, this.player.will - dt * drain);
       if (w === 0) this.armaduraActive = false;
       this.player.will = w;
     } else if (!this.armaduraActive && this.player.will < 100) {
@@ -1985,6 +2634,7 @@ export class GranLineaEngine {
         this.shipVx = 0;
       }
       const shipDeltaX = this.shipX - prevShipX;
+      this.lastShipDeltaX = shipDeltaX;
 
       // Rich foam wake & bow spray particles when ship glides through waves
       if (Math.abs(this.shipVx) > 28) {
@@ -2443,9 +3093,11 @@ export class GranLineaEngine {
       m.y += m.vy * dt;
       const ground = this.currentZone.groundY;
       if (m.y >= ground - 8) {
-        this.spawnBurst(m.x, ground - 10, '#ef4444', 14, 190);
-        this.triggerShake(0.18, 6);
-        this.hitArea(m.x, ground - 24, 120, m.dmg, m.crit, m.color, false, true, m.skillId);
+        this.spawnBurst(m.x, ground - 10, m.color || '#ef4444', 14, 190);
+        if (!m.visualOnly) {
+          this.triggerShake(0.18, 6);
+          this.hitArea(m.x, ground - 24, 120, m.dmg, m.crit, m.color, false, true, m.skillId);
+        }
         this.meteors.splice(i, 1);
       }
     }
@@ -2453,6 +3105,13 @@ export class GranLineaEngine {
     if (this.currentZone.isSeaZone) {
       this.updateBoats(dt);
       this.updateSeaKing(dt);
+      this.updateKraken(dt);
+      this.updateSeaStorm(dt);
+      this.updateSeaCrates(dt);
+      if (this.enemies.length > 0) this.updateEnemies(dt);
+    } else if (this.currentZone.isRaidZone) {
+      this.updateEnemies(dt);
+      this.updateRaid(dt);
     } else if (!this.currentZone.isSafeZone) {
       this.updateEnemies(dt);
       this.updateWorldEvents(dt);
@@ -2542,6 +3201,7 @@ export class GranLineaEngine {
         moving: Math.abs(this.vx) > 25,
         swinging: this.swingTimer > 0,
         onShip: this.onShip,
+        shipTier: this.player.shipTier,
         hp: this.player.hp,
         maxHp: d.maxHp,
         level: this.player.level,
@@ -2555,6 +3215,13 @@ export class GranLineaEngine {
         disciple: discPayload,
         isFused,
         fusedTier: isFused && disc ? disc.tier || 'NORMAL' : undefined,
+        armaduraActive: this.armaduraActive,
+        armaduraStage: getArmaduraProgress(this.player.armaduraXp).stage,
+        observacionActive: this.observacionCharges > 0,
+        awakened: this.awakenedTime > 0,
+        fruitAwakened: this.isFruitAwakened(),
+        zActiveFruit: this.zActiveFruit,
+        phoenixActive: this.phoenixFormTimer > 0,
       });
     }
 
@@ -2597,6 +3264,8 @@ export class GranLineaEngine {
         cooldowns: cdObj,
         combo: this.combo,
         armaduraActive: this.armaduraActive,
+        armaduraStage: getArmaduraProgress(this.player.armaduraXp).stage,
+        armaduraLevel: getArmaduraProgress(this.player.armaduraXp).level,
         observacionCharges: this.observacionCharges,
         awakenedTime: this.awakenedTime,
         fruitAwakened: this.isFruitAwakened(),
@@ -2611,12 +3280,27 @@ export class GranLineaEngine {
         seaKingTimerSec: Math.max(0, Math.ceil(this.seaKing.timerSec)),
         seaKingZoneId: this.seaKing.zoneId,
         seaKingZoneName: ZONE_MAP[this.seaKing.zoneId]?.name,
+        krakenActive: this.kraken.active,
+        krakenHp: this.kraken.hp,
+        krakenMaxHp: this.kraken.maxHp,
+        krakenTimerSec: Math.max(0, Math.ceil(this.kraken.timerSec)),
+        krakenZoneId: this.kraken.zoneId,
+        krakenZoneName: ZONE_MAP[this.kraken.zoneId]?.name,
+        seaStormActive: this.seaStorm.active && this.currentZone.isSeaZone,
         bannerText: this.bannerText,
         rareBanner: this.rareBanner,
         bossBar: nearEvBoss
           ? { name: nearEvBoss.title, hp: nearEvBoss.hp, maxHp: nearEvBoss.maxHp, level: nearEvBoss.level }
           : boss
-            ? { name: ENEMIES[boss.defId].name, hp: boss.hp, maxHp: boss.maxHp, level: ENEMIES[boss.defId].level }
+            ? {
+                name: ENEMIES[boss.defId].name,
+                hp: boss.hp,
+                maxHp: boss.maxHp,
+                level: ENEMIES[boss.defId].level,
+                phase2: Boolean(boss.phase2),
+                guarding: Boolean(boss.guardTimer && boss.guardTimer > 0),
+                dying: Boolean(boss.dyingTimer && boss.dyingTimer > 0),
+              }
             : null,
         bgmMode: mode,
         enemyBoatsAlive: this.boats.filter((b) => b.hp > 0).length,
@@ -2723,6 +3407,25 @@ export class GranLineaEngine {
           tick: 0.4,
           source: hz.source,
         });
+      } else if (hz.kind === 'boss_aoe_warn' && hz.life <= 0) {
+        const col = hz.color || '#ef4444';
+        this.triggerShake(0.32, 9);
+        this.spawnBurst(hz.x, hz.y - 24, col, 26, 250);
+        this.spawnBurst(hz.x, hz.y - 16, '#fef08a', 12, 180);
+        retroAudio.boom();
+        if (Math.abs(this.px - hz.x) < hz.r && Math.abs(this.py - hz.y) < 110) {
+          this.damagePlayer(hz.dmg, hz.source, 'other', true);
+          if (hz.knockback) {
+            const kdir = this.px >= hz.x ? 1 : -1;
+            const z = this.currentZone;
+            this.px = Math.max(z.startX + 40, Math.min(z.endX - 40, this.px + kdir * 52));
+            this.vy = Math.min(this.vy, -210);
+          }
+        }
+        // Disciple can also feel AoE impact if right in the blast zone
+        if (this.player.disciple && Math.abs(this.discX - hz.x) < hz.r) {
+          this.damageDisciple(Math.round(hz.dmg * 0.45), hz.source, 'other', true);
+        }
       } else if (hz.kind === 'player_magma') {
         if (hz.tick <= 0) {
           hz.tick = 0.7;
@@ -2742,12 +3445,15 @@ export class GranLineaEngine {
     for (const en of this.enemies) {
       const def = ENEMIES[en.defId];
       if (!en.alive) {
+        if (en.isBoarder) continue;
         en.respawn -= dt;
         if (en.respawn <= 0) {
           en.alive = true;
           en.hp = en.maxHp;
           en.x = en.homeX;
-          en.y = this.currentZone.groundY;
+          en.y = en.seaPatrol && this.currentZone.isSeaZone ? SEA_Y + 6 : this.currentZone.groundY;
+          en.isSwimming = Boolean(en.seaPatrol && this.currentZone.isSeaZone);
+          en.vy = 0;
           en.frozen = 0;
           en.poisonTimer = 0;
           en.burnTimer = 0;
@@ -2757,9 +3463,160 @@ export class GranLineaEngine {
           en.shockTimer = 0;
           en.armorBreakTimer = 0;
           en.defZeroTimer = 0;
+          en.guardTimer = 0;
+          en.guardHp = 0;
+          en.guardCd = 0;
+          en.dodgeCd = 0;
+          en.phase2 = false;
+          en.dyingTimer = 0;
+          en.dyingMax = 0;
+          en.deathSmokeCd = 0;
           if (BOSS_DROP_TABLES[def.id]) {
             this.showBanner(`¡${def.name} ha reaparecido en su altar!`, 3.2);
           }
+        }
+        continue;
+      }
+      if (this.currentZone.isSeaZone) {
+        const boatBob = (bx: number, spdR: number) =>
+          Math.sin(this.time * (2.8 + spdR * 1.4) + bx * 0.012) * (3.8 + spdR * 1.8);
+        const deckHW = this.getShipDeckHalfW();
+        const playerShipSpdR = Math.min(1, Math.abs(this.shipVx) / 420);
+        const playerDeckY = SEA_Y - 14 + boatBob(this.shipX, playerShipSpdR);
+
+        // State A: Mounted physically ON an enemy galleon deck (moves & bobs with the ship!)
+        if (en.boatId) {
+          const host = this.boats.find((b) => b.id === en.boatId && b.hp > 0);
+          if (!host) {
+            // Host galleon sank -> launch crew into the air to splash & swim!
+            en.boatId = undefined;
+            en.onPlayerShip = false;
+            en.isSwimming = false;
+            en.vy = -210;
+            en.vx = (Math.random() - 0.5) * 140;
+          } else {
+            const off = en.boatOffsetX ?? 0;
+            en.x = host.x + off * host.dir;
+            en.y = SEA_Y - 19 + boatBob(host.x, 0.55);
+            en.vy = 0;
+            en.vx = 0;
+            en.isSwimming = false;
+            en.onPlayerShip = false;
+            en.facing = this.px >= en.x ? 1 : -1;
+            en.idleTime = (en.idleTime || 0) + dt;
+            // Tick status timers & cooldowns so crew mounted on boats take damage & animate properly!
+            if (en.hitFlash > 0) en.hitFlash = Math.max(0, en.hitFlash - dt);
+            if (en.hitRecoil && en.hitRecoil > 0) en.hitRecoil = Math.max(0, en.hitRecoil - dt * 5.2);
+            if (en.attackAnim && en.attackAnim > 0) en.attackAnim = Math.max(0, en.attackAnim - dt);
+            // If close to player ship, occasionally leap off the galleon deck toward player!
+            if (Math.abs(this.px - host.x) < 330 && host.boarderCd <= 0 && en.frozen <= 0) {
+              en.boatId = undefined;
+              en.isSwimming = false;
+              en.vy = -380;
+              en.vx = (this.px >= en.x ? 1 : -1) * Math.min(270, Math.max(150, Math.abs(this.px - en.x) * 1.15));
+              host.boardingTimer = 1.6;
+              host.boarderCd = host.isGhost ? 4.4 : 5.4;
+              host.crewOnDeck = Math.max(0, this.enemies.filter((e) => e.alive && e.boatId === host.id).length);
+              this.spawnRichBurst(en.x, en.y - 12, host.isGhost ? '#2dd4bf' : '#bae6fd', '#f8fafc', 12, 165);
+              this.addText(
+                host.isGhost ? '¡ESPECTRO AL ABORDAJE!' : '¡AL ABORDAJE!',
+                en.x,
+                en.y - 46,
+                host.isGhost ? '#5eead4' : '#fca5a5',
+                true,
+              );
+              retroAudio.hit(true);
+            }
+            continue;
+          }
+        }
+
+        // State B: Airborne jump arc (leaping off enemy boat OR climbing from ocean onto player ship!)
+        const isAirborne = (en.vy ?? 0) !== 0;
+        if (isAirborne) {
+          en.vy = (en.vy ?? 0) + 980 * dt;
+          en.x = Math.max(this.currentZone.startX + 60, Math.min(this.currentZone.endX - 60, en.x + en.vx * dt));
+          en.y += en.vy * dt;
+          en.idleTime = (en.idleTime || 0) + dt;
+          if (en.hitFlash > 0) en.hitFlash = Math.max(0, en.hitFlash - dt);
+          if (en.attackAnim && en.attackAnim > 0) en.attackAnim = Math.max(0, en.attackAnim - dt);
+
+          const overPlayerDeck = Math.abs(en.x - this.shipX) <= deckHW - 8;
+          if (en.vy >= 0 && overPlayerDeck && en.y >= playerDeckY && en.y <= playerDeckY + 26) {
+            en.y = playerDeckY;
+            en.vy = 0;
+            en.vx = 0;
+            en.onPlayerShip = true;
+            en.isSwimming = false;
+            this.spawnBurst(en.x, en.y - 4, '#fef08a', 6, 95);
+          } else if (en.y >= SEA_Y + 6) {
+            en.y = SEA_Y + 6;
+            en.vy = 0;
+            en.vx = 0;
+            en.onPlayerShip = false;
+            en.isSwimming = true;
+            this.spawnRichBurst(en.x, SEA_Y + 4, '#e0f2fe', '#38bdf8', 12, 165);
+          }
+          continue;
+        }
+
+        // State C: Standing on player's ship deck (carries cleanly with player ship velocity & bobbing!)
+        const onLeftMuelle = en.x <= SEA_MUELLE_LEFT_END;
+        const onRightMuelle = en.x >= SEA_MUELLE_RIGHT_START;
+        const overDeckNow = Math.abs(en.x - this.shipX) <= deckHW - 4;
+        if (en.onPlayerShip) {
+          en.x += this.lastShipDeltaX;
+          if (!overDeckNow) {
+            // Walked or knocked off ship deck -> drop into water!
+            en.onPlayerShip = false;
+            en.vy = -80;
+            en.vx = en.facing * 60;
+          } else {
+            en.y = playerDeckY;
+            en.isSwimming = false;
+          }
+        } else if (onLeftMuelle || onRightMuelle) {
+          en.y = SEA_Y - 14;
+          en.isSwimming = false;
+        } else {
+          // State D: Swimming in open ocean water!
+          en.isSwimming = true;
+          en.y = SEA_Y + 6;
+          const raceMeta = RACE_META[en.race || 'humano'] || RACE_META.humano;
+          en.swimPhase = (en.swimPhase || 0) + dt * 9.5 * raceMeta.swimMult;
+          // If swimming right alongside player's ship deck & player is on board, LEAP UP onto the ship!
+          const distToShip = Math.abs(en.x - this.shipX);
+          if (distToShip <= deckHW + 24 && !this.inWater && en.frozen <= 0 && Math.abs(this.px - en.x) < 220) {
+            en.isSwimming = false;
+            en.vy = -445;
+            en.vx = Math.sign(this.shipX - en.x) * 145;
+            this.spawnRichBurst(en.x, SEA_Y + 4, '#bae6fd', '#ffffff', 12, 175);
+            continue;
+          }
+        }
+      }
+
+      // Dramatic boss death animation (~1.45s): sparks, smoke, shake, collapse, then final explosion + loot!
+      if (en.dyingTimer && en.dyingTimer > 0) {
+        en.dyingTimer -= dt;
+        en.idleTime = (en.idleTime || 0) + dt;
+        en.deathSmokeCd = (en.deathSmokeCd || 0) - dt;
+        if (en.deathSmokeCd <= 0) {
+          en.deathSmokeCd = 0.14;
+          const ox = (Math.random() - 0.5) * def.width * 1.1;
+          const oy = -Math.random() * def.height * 0.85;
+          this.spawnBurst(en.x + ox, en.y + oy, Math.random() < 0.55 ? def.accent : '#f97316', 7, 150);
+          if (en.dyingTimer < 0.85) this.triggerShake(0.08, 4);
+        }
+        if (en.dyingTimer <= 0) {
+          en.dyingTimer = 0;
+          en.alive = false;
+          this.triggerShake(0.42, 11);
+          retroAudio.boom();
+          this.spawnBurst(en.x, en.y - 26, def.accent, 34, 280);
+          this.spawnBurst(en.x, en.y - 30, '#fef08a', 20, 220);
+          this.spawnBurst(en.x, en.y - 18, '#ef4444', 18, 240);
+          this.finalizeEnemyDeath(en);
         }
         continue;
       }
@@ -2806,6 +3663,12 @@ export class GranLineaEngine {
       if (en.defZeroTimer && en.defZeroTimer > 0) en.defZeroTimer -= dt;
 
       if (en.obsCd > 0) en.obsCd -= dt;
+      if (en.dodgeCd && en.dodgeCd > 0) en.dodgeCd = Math.max(0, en.dodgeCd - dt);
+      if (en.guardCd && en.guardCd > 0) en.guardCd = Math.max(0, en.guardCd - dt);
+      if (en.guardTimer && en.guardTimer > 0) {
+        en.guardTimer = Math.max(0, en.guardTimer - dt);
+        if (en.guardTimer === 0) en.guardHp = 0;
+      }
       if (en.hitFlash > 0) en.hitFlash -= dt;
       en.idleTime = (en.idleTime || 0) + dt;
       if (en.hitRecoil && en.hitRecoil > 0) en.hitRecoil = Math.max(0, en.hitRecoil - dt * 4.5);
@@ -2824,7 +3687,11 @@ export class GranLineaEngine {
       const dx = this.px - en.x;
       const dist = Math.abs(dx);
       const z = this.currentZone;
-      if (!this.onShip && dist < 560 && Math.abs(this.py - en.y) < 260) {
+      const canAggro =
+        (!this.onShip || Boolean(en.onPlayerShip) || z.isSeaZone) &&
+        dist < (en.onPlayerShip ? 900 : 620) &&
+        Math.abs(this.py - en.y) < 260;
+      if (canAggro) {
         en.facing = dx >= 0 ? 1 : -1;
 
         // Pacifista ranged laser beam
@@ -2856,89 +3723,187 @@ export class GranLineaEngine {
           }
         }
 
-        // Special Boss Attacks: East Blue + Grand Line (Devil Fruits, Signature Moves & Haki)
+        // Special Boss Attacks: East Blue + Grand Line (Devil Fruits, Signature Moves, Telegraphed AoE, Guard & Phase 2 Fury!)
         if (def.isBoss) {
-          en.specialCd -= dt;
+          const furyMult = en.phase2 ? 0.72 : 1;
+          // Periodic defensive Guard/Block stance when hurt (<88% HP)
+          if ((!en.guardTimer || en.guardTimer <= 0) && (!en.guardCd || en.guardCd <= 0) && en.hp < en.maxHp * 0.88 && dist < 340) {
+            if (Math.random() < (en.phase2 ? 0.018 : 0.012)) {
+              en.guardTimer = en.phase2 ? 3.2 : 2.6;
+              en.guardMax = en.guardTimer;
+              en.guardHp = Math.max(120, Math.round(en.maxHp * (en.phase2 ? 0.14 : 0.1)));
+              en.guardCd = en.phase2 ? 9.5 : 12.5;
+              this.addText('¡GUARDIA!', en.x, en.y - def.height - 28, '#38bdf8', true);
+              this.spawnBurst(en.x, en.y - 26, '#38bdf8', 12, 140);
+            }
+          }
+          // Slightly slower movement while bracing in guard stance
+          if (en.guardTimer && en.guardTimer > 0) {
+            en.specialCd -= dt * 0.35;
+          } else {
+            en.specialCd -= dt;
+          }
           if (en.specialCd <= 0) {
             if (def.id === 'boss_higuma') {
-              en.specialCd = 4.2;
-              en.skillKind = 'higuma_slash';
-              en.skillMax = 0.65;
-              en.skillAnim = 0.65;
-              this.addText('¡Corte Brutal!', en.x, en.y - def.height - 28, '#f87171', true);
-              this.spawnBurst(en.x + en.facing * 24, en.y - 26, '#ef4444', 12, 170);
-              this.projectiles.push({
-                x: en.x + en.facing * 26,
-                y: en.y - 24,
-                vx: en.facing * 360,
-                vy: 0,
-                r: 14,
-                color: '#ef4444',
-                dmg: Math.round(def.atk * 1.15),
-                crit: true,
-                isAoe: false,
-                isFreeze: false,
-                isCannon: false,
-                life: 0.9,
-                fromEnemy: true,
-                enemySource: def.name,
-                isBossProj: true,
-                kind: 'slash_wave',
-              });
-            } else if (def.id === 'boss_morgan') {
-              en.specialCd = 4.4;
-              en.skillKind = 'axe_slam';
-              en.skillMax = 0.8;
-              en.skillAnim = 0.8;
-              this.addText('¡Impacto de Hacha!', en.x, en.y - def.height - 28, '#e2e8f0', true);
-              this.triggerShake(0.22, 6);
-              this.spawnBurst(en.x + en.facing * 30, en.y - 12, '#cbd5e1', 16, 180);
-              if (Math.abs(this.px - en.x) < 130 && Math.abs(this.py - en.y) < 90) {
-                this.damagePlayer(Math.round(def.atk * 1.25), def.name, 'cut', true);
-              }
-            } else if (def.id === 'boss_buggy') {
-              en.specialCd = 4.0;
-              en.skillKind = 'bara_split';
-              en.skillMax = 0.9;
-              en.skillAnim = 0.9;
-              this.addText('¡Festival Bara Bara!', en.x, en.y - def.height - 28, '#38bdf8', true);
-              this.spawnBurst(en.x, en.y - 28, '#38bdf8', 16, 190);
-              for (const dy of [-10, 6]) {
+              en.specialCd = 3.9 * furyMult;
+              if (Math.random() < 0.45) {
+                en.skillKind = 'higuma_slash';
+                en.skillMax = 0.8;
+                en.skillAnim = 0.8;
+                this.addText('¡Golpe Sísmico!', en.x, en.y - def.height - 28, '#f87171', true);
+                this.hazards.push({
+                  kind: 'boss_aoe_warn',
+                  x: this.px,
+                  y: z.groundY,
+                  r: 95,
+                  life: en.phase2 ? 1.05 : 1.25,
+                  maxLife: en.phase2 ? 1.05 : 1.25,
+                  dmg: Math.round(def.atk * 1.35),
+                  tick: 99,
+                  source: def.name,
+                  color: '#ef4444',
+                  label: '¡CUIDADO!',
+                  knockback: true,
+                });
+              } else {
+                en.skillKind = 'higuma_slash';
+                en.skillMax = 0.65;
+                en.skillAnim = 0.65;
+                this.addText('¡Corte Brutal!', en.x, en.y - def.height - 28, '#f87171', true);
+                this.spawnBurst(en.x + en.facing * 24, en.y - 26, '#ef4444', 12, 170);
                 this.projectiles.push({
-                  x: en.x + en.facing * 24,
-                  y: en.y - 26 + dy,
-                  vx: en.facing * 390,
-                  vy: dy * 3,
-                  r: 11,
-                  color: '#38bdf8',
-                  dmg: Math.round(def.atk * 0.85),
-                  crit: false,
+                  x: en.x + en.facing * 26,
+                  y: en.y - 24,
+                  vx: en.facing * 360,
+                  vy: 0,
+                  r: 14,
+                  color: '#ef4444',
+                  dmg: Math.round(def.atk * 1.15),
+                  crit: true,
                   isAoe: false,
                   isFreeze: false,
                   isCannon: false,
-                  life: 1.0,
+                  life: 0.9,
                   fromEnemy: true,
                   enemySource: def.name,
                   isBossProj: true,
-                  kind: 'knife',
+                  kind: 'slash_wave',
                 });
               }
+            } else if (def.id === 'boss_morgan') {
+              en.specialCd = 4.0 * furyMult;
+              en.skillKind = 'axe_slam';
+              en.skillMax = 0.85;
+              en.skillAnim = 0.85;
+              this.addText('¡Impacto de Hacha!', en.x, en.y - def.height - 28, '#e2e8f0', true);
+              this.triggerShake(0.18, 5);
+              this.hazards.push({
+                kind: 'boss_aoe_warn',
+                x: Math.random() < 0.5 ? this.px : en.x + en.facing * 85,
+                y: z.groundY,
+                r: en.phase2 ? 125 : 108,
+                life: en.phase2 ? 1.0 : 1.25,
+                maxLife: en.phase2 ? 1.0 : 1.25,
+                dmg: Math.round(def.atk * 1.4),
+                tick: 99,
+                source: def.name,
+                color: '#94a3b8',
+                label: '¡HACHA!',
+                knockback: true,
+              });
+            } else if (def.id === 'boss_buggy') {
+              en.specialCd = 3.8 * furyMult;
+              en.skillKind = 'bara_split';
+              en.skillMax = 0.9;
+              en.skillAnim = 0.9;
+              if (Math.random() < 0.45) {
+                this.addText('¡Bala Buggy Gigante!', en.x, en.y - def.height - 28, '#38bdf8', true);
+                this.hazards.push({
+                  kind: 'boss_aoe_warn',
+                  x: this.px,
+                  y: z.groundY,
+                  r: 105,
+                  life: en.phase2 ? 1.0 : 1.22,
+                  maxLife: en.phase2 ? 1.0 : 1.22,
+                  dmg: Math.round(def.atk * 1.38),
+                  tick: 99,
+                  source: def.name,
+                  color: '#38bdf8',
+                  label: '¡BOMBA!',
+                  knockback: true,
+                });
+              } else {
+                this.addText('¡Festival Bara Bara!', en.x, en.y - def.height - 28, '#38bdf8', true);
+                this.spawnBurst(en.x, en.y - 28, '#38bdf8', 16, 190);
+                const spreadDys = en.phase2 ? [-18, -4, 10] : [-10, 6];
+                for (const dy of spreadDys) {
+                  this.projectiles.push({
+                    x: en.x + en.facing * 24,
+                    y: en.y - 26 + dy,
+                    vx: en.facing * 400,
+                    vy: dy * 3,
+                    r: 11,
+                    color: '#38bdf8',
+                    dmg: Math.round(def.atk * 0.85),
+                    crit: false,
+                    isAoe: false,
+                    isFreeze: false,
+                    isCannon: false,
+                    life: 1.0,
+                    fromEnemy: true,
+                    enemySource: def.name,
+                    isBossProj: true,
+                    kind: 'knife',
+                  });
+                }
+              }
             } else if (def.id === 'boss_krieg') {
-              en.specialCd = 4.0;
+              en.specialCd = 3.8 * furyMult;
               en.skillKind = 'krieg_spear';
-              en.skillMax = 0.78;
-              en.skillAnim = 0.78;
-              this.addText('¡Lanza Explosiva Haki!', en.x, en.y - def.height - 28, '#facc15', true);
+              en.skillMax = 0.82;
+              en.skillAnim = 0.82;
+              this.addText('¡Bombardeo de Krieg!', en.x, en.y - def.height - 28, '#facc15', true);
               this.triggerShake(0.24, 6);
-              this.spawnBurst(en.x + en.facing * 36, en.y - 26, '#c026d3', 14, 190);
-              this.spawnBurst(en.x + en.facing * 42, en.y - 24, '#f97316', 14, 210);
-              if (Math.abs(this.px - en.x) < 150 && Math.abs(this.py - en.y) < 100) {
-                this.damagePlayer(Math.round(def.atk * 1.25), def.name, 'other', true);
+              const blastCount = en.phase2 ? 3 : 2;
+              for (let b = 0; b < blastCount; b++) {
+                this.hazards.push({
+                  kind: 'boss_aoe_warn',
+                  x: Math.max(z.startX + 60, Math.min(z.endX - 60, this.px + (b - (blastCount - 1) / 2) * 115)),
+                  y: z.groundY,
+                  r: 82,
+                  life: 1.15 + b * 0.2,
+                  maxLife: 1.15 + b * 0.2,
+                  dmg: Math.round(def.atk * 1.28),
+                  tick: 99,
+                  source: def.name,
+                  color: '#facc15',
+                  label: '¡EXPLOSIÓN!',
+                  knockback: true,
+                });
               }
             } else if (def.id === 'boss_crocodile') {
-              en.specialCd = 4.1;
+              en.specialCd = 3.9 * furyMult;
               const roll = Math.random();
-              if (roll < 0.2) {
+              if (roll < 0.28) {
+                en.skillKind = 'haki_conq';
+                en.skillMax = 0.95;
+                en.skillAnim = 0.95;
+                this.addText('¡Ground Death!', en.x, en.y - def.height - 28, '#f59e0b', true);
+                this.hazards.push({
+                  kind: 'boss_aoe_warn',
+                  x: this.px,
+                  y: z.groundY,
+                  r: 122,
+                  life: en.phase2 ? 1.0 : 1.25,
+                  maxLife: en.phase2 ? 1.0 : 1.25,
+                  dmg: Math.round(def.atk * 1.42),
+                  tick: 99,
+                  source: def.name,
+                  color: '#d97706',
+                  label: '¡ARENA!',
+                  knockback: true,
+                });
+              } else if (roll < 0.42) {
                 // Conqueror's Haki shockwave pulse!
                 en.skillKind = 'haki_conq';
                 en.skillMax = 0.95;
@@ -2947,7 +3912,7 @@ export class GranLineaEngine {
                 this.triggerShake(0.32, 9);
                 this.spawnBurst(en.x, en.y - 30, '#dc2626', 20, 240);
                 if (dist < 185) this.damagePlayer(Math.round(def.atk * 0.9), def.name, 'other', true);
-              } else if (roll < 0.62) {
+              } else if (roll < 0.68) {
                 // Desert Spada (ground-hugging sand wave)
                 en.skillKind = 'suna_spada';
                 en.skillMax = 0.75;
@@ -3108,17 +4073,52 @@ export class GranLineaEngine {
                   });
                 }
               }
+            } else if (def.id === 'boss_leyenda_secreta') {
+              en.specialCd = 3.2 * furyMult;
+              en.skillKind = 'haki_conq';
+              en.skillMax = 0.95;
+              en.skillAnim = 0.95;
+              this.addText('¡Juicio del Rey Antiguo!', en.x, en.y - def.height - 28, '#22c55e', true);
+              this.triggerShake(0.3, 8);
+              const strikes = en.phase2 ? 3 : 2;
+              for (let s = 0; s < strikes; s++) {
+                this.hazards.push({
+                  kind: 'boss_aoe_warn',
+                  x: Math.max(z.startX + 60, Math.min(z.endX - 60, this.px + (s - (strikes - 1) / 2) * 120)),
+                  y: z.groundY,
+                  r: 96,
+                  life: 1.0 + s * 0.18,
+                  maxLife: 1.0 + s * 0.18,
+                  dmg: Math.round(def.atk * 1.45),
+                  tick: 99,
+                  source: def.name,
+                  color: '#22c55e',
+                  label: '¡HAKI REY!',
+                  knockback: true,
+                });
+              }
             }
           }
         }
 
-        if (dist > 44 && !def.isRanged) {
-          en.x = Math.max(z.startX + 40, Math.min(z.endX - 40, en.x + en.facing * def.speed * dt));
-          en.walkPhase += dt * 7;
-        } else if (dist <= 46) {
+        const speedMult = en.guardTimer && en.guardTimer > 0 ? 0.35 : en.phase2 ? 1.2 : 1;
+        const swimMult = en.isSwimming ? (RACE_META[en.race || 'humano']?.swimMult ?? 0.72) : 1;
+        const stopDist = en.onPlayerShip ? 42 : 44;
+        const atkDist = en.onPlayerShip ? 58 : 46;
+        if (dist > stopDist && !def.isRanged) {
+          let nextX = en.x + en.facing * def.speed * speedMult * swimMult * dt;
+          if (en.onPlayerShip) {
+            const dhw = this.getShipDeckHalfW();
+            nextX = Math.max(this.shipX - dhw + 12, Math.min(this.shipX + dhw - 12, nextX));
+          } else {
+            nextX = Math.max(z.startX + 40, Math.min(z.endX - 40, nextX));
+          }
+          en.x = nextX;
+          en.walkPhase += dt * (7 * speedMult);
+        } else if (dist <= atkDist && !(en.guardTimer && en.guardTimer > 0)) {
           en.atkCd -= dt;
           if (en.atkCd <= 0) {
-            en.atkCd = def.isBoss ? 1.15 : 1.3;
+            en.atkCd = def.isBoss ? (en.phase2 ? 0.9 : 1.15) : 1.3;
             en.attackAnim = 0.38;
             const attackKind = def.weapon === 'espada' || def.weapon === 'cuchillo' ? 'cut' : 'other';
             const blindMult = en.blindTimer && en.blindTimer > 0 ? 0.7 : 1;
@@ -3140,7 +4140,7 @@ export class GranLineaEngine {
             }
           }
         }
-      } else {
+      } else if (!en.onPlayerShip) {
         const hd = en.homeX - en.x;
         if (Math.abs(hd) > 12) {
           en.facing = hd >= 0 ? 1 : -1;
@@ -3151,38 +4151,383 @@ export class GranLineaEngine {
     }
   }
 
+  private pickSeaBoarderDefId(): string {
+    const seaIdx = Math.max(1, Number(this.currentZone.id.replace('mar_', '')) || 1);
+    if (seaIdx >= 5) return 'vicealmirante';
+    if (seaIdx >= 3) return 'baroque_agent';
+    if (seaIdx >= 2) return 'pirata_krieg';
+    return 'bandido_montana';
+  }
+
+  private spawnCrewOnBoat(boat: EnemyBoat) {
+    const defId = this.pickSeaBoarderDefId();
+    const def = ENEMIES[defId] || ENEMIES.bandido_montana;
+    const seaIdx = Math.max(1, Number(this.currentZone.id.replace('mar_', '')) || 1);
+    const offsets = boat.maxCrew >= 3 ? [-42, -4, 34] : [-28, 28];
+    const bobY = Math.sin(this.time * 3.57 + boat.x * 0.012) * 4.79;
+    offsets.forEach((off, idx) => {
+      const race = pickRaceForZone(this.currentZone.id, 'boat');
+      const hpMult = (boat.isGhost ? 1.4 : 1.0 + seaIdx * 0.08) * RACE_META[race].hpMult;
+      this.enemies.push({
+        id: `crew_${boat.id}_${idx}_${Date.now()}`,
+        defId: def.id,
+        homeX: boat.x + off,
+        x: boat.x + off * boat.dir,
+        y: SEA_Y - 19 + bobY,
+        vx: 0,
+        facing: boat.dir,
+        hp: Math.round(def.maxHp * hpMult),
+        maxHp: Math.round(def.maxHp * hpMult),
+        alive: true,
+        respawn: 9999,
+        atkCd: 0.9,
+        walkPhase: idx,
+        frozen: 0,
+        hitFlash: 0,
+        specialCd: 99,
+        obsCd: 0,
+        poisonTimer: 0,
+        poisonTick: 0,
+        poisonDmg: 0,
+        isBoarder: true,
+        race,
+        boatId: boat.id,
+        boatOffsetX: off,
+        isSwimming: false,
+        vy: 0,
+        onPlayerShip: false,
+      });
+    });
+    boat.crewOnDeck = offsets.length;
+  }
+
+  private spawnSeaSwimmer(x: number) {
+    const defId = this.pickSeaBoarderDefId();
+    const def = ENEMIES[defId] || ENEMIES.bandido_montana;
+    const seaIdx = Math.max(1, Number(this.currentZone.id.replace('mar_', '')) || 1);
+    const race = pickRaceForZone(this.currentZone.id, 'swimmer');
+    const hpMult = (0.9 + seaIdx * 0.07) * RACE_META[race].hpMult;
+    this.enemies.push({
+      id: `swimmer_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
+      defId: def.id,
+      homeX: x,
+      x,
+      y: SEA_Y + 6,
+      vx: 0,
+      facing: Math.random() < 0.5 ? 1 : -1,
+      hp: Math.round(def.maxHp * hpMult),
+      maxHp: Math.round(def.maxHp * hpMult),
+      alive: true,
+      respawn: 18,
+      atkCd: 1.0,
+      walkPhase: 0,
+      frozen: 0,
+      hitFlash: 0,
+      specialCd: 99,
+      obsCd: 0,
+      poisonTimer: 0,
+      poisonTick: 0,
+      poisonDmg: 0,
+      race,
+      isSwimming: true,
+      swimPhase: Math.random() * 10,
+      vy: 0,
+      seaPatrol: true,
+    });
+  }
+
   private updateBoats(dt: number) {
+    // Prune dead boarders/boat crew so memory stays clean (wild sea swimmers respawn!)
+    if (this.enemies.length > 0) {
+      this.enemies = this.enemies.filter((e) => !e.isBoarder || e.alive);
+    }
     for (const b of this.boats) {
       if (b.hp <= 0) {
         b.respawn -= dt;
-        if (b.respawn <= 0) b.hp = b.maxHp;
+        if (b.respawn <= 0) {
+          b.hp = b.maxHp;
+          b.boarderCd = 2.0;
+          b.boardingTimer = 0;
+          this.spawnCrewOnBoat(b);
+        }
         continue;
       }
-      b.x += b.dir * 65 * dt;
+      if (b.muzzleFlash > 0) b.muzzleFlash = Math.max(0, b.muzzleFlash - dt);
+      if (b.boardingTimer > 0) b.boardingTimer = Math.max(0, b.boardingTimer - dt);
+      if (b.boarderCd > 0) b.boarderCd = Math.max(0, b.boarderCd - dt);
+
+      const patrolSpd = b.isGhost ? 84 : 68;
+      b.x += b.dir * patrolSpd * dt;
       if (b.x > b.maxX) b.dir = -1;
       if (b.x < b.minX) b.dir = 1;
-      if (Math.abs(this.px - b.x) < 420) {
+
+      // Sync visible crew counter strictly from actual alive enemies mounted on this boat
+      b.crewOnDeck = this.enemies.filter((e) => e.alive && e.boatId === b.id).length;
+
+      const dist = Math.abs(this.px - b.x);
+      if (dist < 470) {
         b.atkCd -= dt;
         if (b.atkCd <= 0) {
-          b.atkCd = 2.6;
+          const seaIdx = Math.max(1, Number(this.currentZone.id.replace('mar_', '')) || 1);
+          b.atkCd = b.isGhost ? 2.1 : 2.55;
+          b.muzzleFlash = 0.22;
+          const dirToP = this.px >= b.x ? 1 : -1;
           this.projectiles.push({
-            x: b.x,
-            y: SEA_Y - 14,
-            vx: (this.px >= b.x ? 1 : -1) * 320,
-            vy: -40,
-            r: 8,
-            color: '#ef4444',
-            dmg: 22,
+            x: b.x + dirToP * 58,
+            y: SEA_Y - 12,
+            vx: dirToP * (b.isGhost ? 360 : 325),
+            vy: -32,
+            r: 9,
+            color: b.isGhost ? '#2dd4bf' : '#ef4444',
+            dmg: Math.round((22 + seaIdx * 10) * (b.isGhost ? 1.35 : 1)),
             crit: false,
             isAoe: false,
             isFreeze: false,
             isCannon: true,
-            life: 1.5,
+            life: 1.7,
             fromEnemy: true,
+            enemySource: b.isGhost ? 'Galeón Fantasma' : 'Galeón Pirata',
           });
         }
       }
     }
+  }
+
+  private damageBoat(b: EnemyBoat, rawDmg: number, crit: boolean, color: string) {
+    if (b.hp <= 0) return;
+    b.hp -= rawDmg;
+    this.addText(crit ? `¡${rawDmg}!` : `${rawDmg}`, b.x, SEA_Y - 72, crit ? '#fde047' : color, crit);
+    this.spawnBurst(b.x, SEA_Y - 18, b.isGhost ? '#2dd4bf' : '#f97316', 11, 165);
+    retroAudio.hit(crit);
+    if (b.hp <= 0) {
+      b.respawn = 26;
+      const seaIdx = Math.max(1, Number(this.currentZone.id.replace('mar_', '')) || 1);
+      const berries = Math.round((460 + seaIdx * 180) * (b.isGhost ? 1.85 : 1));
+      const exp = Math.round((200 + seaIdx * 110) * (b.isGhost ? 1.8 : 1));
+      const bounty = Math.round((500 + seaIdx * 240) * (b.isGhost ? 2.0 : 1));
+      this.spawnRichBurst(b.x, SEA_Y - 22, b.isGhost ? '#2dd4bf' : '#f97316', '#fef08a', 26, 260);
+      this.triggerShake(0.28, 7);
+      retroAudio.boom();
+      this.drops.push({
+        id: `bdrop_${Date.now()}_${Math.random()}`,
+        x: b.x,
+        y: SEA_Y - 28,
+        vy: -170,
+        kind: 'berry',
+        amount: Math.round(berries * 0.45),
+        color: '#fbbf24',
+        life: 24,
+      });
+      if (b.isGhost && Math.random() < 0.45) {
+        this.cb.onGainReward({ berries, rubies: 6, exp, bounty, itemTemplateId: 'piedra_mejora' });
+        this.showBanner(`¡Hundiste un Galeón Fantasma! +฿${berries} · +6 Rubíes · Botín espectral.`, 4.2);
+      } else {
+        this.cb.onGainReward({ berries, exp, bounty });
+        this.showBanner(`¡Hundiste un galeón pirata enemigo! +฿${berries}`, 3.5);
+      }
+    }
+  }
+
+  private updateSeaCrates(dt: number) {
+    if (this.seaCrates.length === 0) return;
+    for (let i = this.seaCrates.length - 1; i >= 0; i--) {
+      const c = this.seaCrates[i];
+      if (Math.abs(this.px - c.x) < 62 && Math.abs(this.py - SEA_Y) < 92) {
+        this.breakSeaCrate(i, 999);
+      }
+    }
+    void dt;
+  }
+
+  private breakSeaCrate(idx: number, dmg: number) {
+    const c = this.seaCrates[idx];
+    if (!c) return;
+    c.hp -= dmg;
+    if (c.hp > 0) {
+      this.spawnBurst(c.x, SEA_Y - 6, '#d97706', 6, 120);
+      return;
+    }
+    this.seaCrates.splice(idx, 1);
+    const seaIdx = Math.max(1, Number(this.currentZone.id.replace('mar_', '')) || 1);
+    const berries = (c.kind === 'chest' ? 320 : 120) + seaIdx * (c.kind === 'chest' ? 140 : 50);
+    this.spawnRichBurst(c.x, SEA_Y - 8, c.kind === 'chest' ? '#fde047' : '#d97706', '#e0f2fe', 16, 185);
+    retroAudio.hit(c.kind === 'chest');
+    if (c.kind === 'chest') {
+      const gotRuby = Math.random() < 0.55;
+      this.cb.onGainReward({ berries, rubies: gotRuby ? 3 : 0, exp: 95 + seaIdx * 35 });
+      this.addText(gotRuby ? `+฿${berries} · +3 Rubíes` : `+฿${berries}`, c.x, SEA_Y - 46, '#fde047', true);
+    } else {
+      this.cb.onGainReward({ berries, exp: 40 + seaIdx * 15 });
+      this.addText(`+฿${berries} (Restos)`, c.x, SEA_Y - 44, '#fbbf24', false);
+    }
+  }
+
+  private updateSeaStorm(dt: number) {
+    if (!this.seaStorm.active) {
+      this.seaStorm.timerSec -= dt;
+      if (this.seaStorm.timerSec <= 0) {
+        this.seaStorm.active = true;
+        this.seaStorm.duration = 28;
+        this.seaStorm.dir = Math.random() < 0.5 ? 1 : -1;
+        this.showBanner(
+          this.seaStorm.dir > 0
+            ? '¡TORMENTA MARINA! Viento a favor hacia el este.'
+            : '¡TORMENTA MARINA! Viento en contra desde el este.',
+          3.8,
+        );
+      }
+      return;
+    }
+    this.seaStorm.duration -= dt;
+    // Gentle atmospheric wind push while sailing in open sea
+    if (this.onShip) {
+      const push = this.seaStorm.dir * 52 * dt;
+      this.shipX = Math.max(
+        SEA_MUELLE_LEFT_END + 60,
+        Math.min(SEA_MUELLE_RIGHT_START - 60, this.shipX + push),
+      );
+    }
+    if (this.seaStorm.duration <= 0) {
+      this.seaStorm.active = false;
+      this.seaStorm.timerSec = 65 + Math.random() * 25;
+      this.showBanner('La tormenta marina se despeja. Cielos abiertos.', 2.8);
+    }
+  }
+
+  private updateKraken(dt: number) {
+    if (!this.kraken.active || !this.currentZone.isSeaZone || this.kraken.zoneId !== this.currentZone.id) return;
+    if (this.kraken.hitFlash > 0) this.kraken.hitFlash = Math.max(0, this.kraken.hitFlash - dt);
+    if (this.kraken.animTimer > 0) {
+      this.kraken.animTimer = Math.max(0, this.kraken.animTimer - dt);
+      if (this.kraken.animTimer <= 0) this.kraken.attackAnim = 'idle';
+    }
+
+    const z = this.currentZone;
+    const enraged = this.kraken.hp < this.kraken.maxHp * 0.5;
+    const dx = this.px - this.kraken.x;
+    const dist = Math.abs(dx);
+
+    // Passive prowl until attacked (or player sails right against its tentacles < 160px)
+    if (!this.kraken.aggro) {
+      const nextX = this.kraken.homeX + Math.sin(this.time * 0.55) * 230;
+      const moveDx = nextX - this.kraken.x;
+      if (Math.abs(moveDx) > 0.05) this.kraken.dir = moveDx > 0 ? 1 : -1;
+      this.kraken.x = nextX;
+      if (dist < 145) {
+        this.kraken.aggro = true;
+        this.showBanner('¡EL KRAKEN ABISAL HA DESPERTADO! ¡Prepárate para sus tentáculos!', 3.8);
+        retroAudio.boom();
+      }
+      return;
+    }
+
+    if (Math.abs(dx) > 6) this.kraken.dir = dx > 0 ? 1 : -1;
+    const chaseSpd = enraged ? 105 : 72;
+    if (dist > 170) {
+      this.kraken.x += Math.sign(dx) * chaseSpd * dt;
+      this.kraken.x = Math.max(z.startX + 260, Math.min(z.endX - 260, this.kraken.x));
+    }
+
+    // Active whirlpool pulls ship inward smoothly
+    if (this.kraken.attackAnim === 'whirlpool' && this.onShip && dist < 520) {
+      const pull = Math.sign(this.kraken.x - this.shipX) * (enraged ? 135 : 95) * dt;
+      this.shipX = Math.max(SEA_MUELLE_LEFT_END + 60, Math.min(SEA_MUELLE_RIGHT_START - 60, this.shipX + pull));
+    }
+
+    this.kraken.atkCd -= dt;
+    if (this.kraken.atkCd <= 0 && dist < 720) {
+      this.kraken.atkCount++;
+      this.kraken.atkCd = enraged ? 1.65 : 2.3;
+      const bossY = SEA_Y + 8;
+      const pick = this.kraken.atkCount % 3;
+      if (pick === 0) {
+        // 1. Remolino Abisal (Whirlpool pulling ship inward + AoE damage)
+        this.kraken.attackAnim = 'whirlpool';
+        this.kraken.animTimer = 1.65;
+        this.triggerShake(0.35, 8);
+        retroAudio.boom();
+        this.spawnRichBurst(this.kraken.x, bossY - 22, '#a855f7', '#bae6fd', 24, 240);
+        this.addText('¡REMOLINO ABISAL!', this.kraken.x, bossY - 205, '#e879f9', true);
+        if (dist < 360) {
+          this.damagePlayer(enraged ? 115 : 82, 'Kraken Abisal', 'other', true);
+        }
+      } else if (pick === 1 && dist < 320) {
+        // 2. Azote de Tentáculo (Heavy Slam)
+        this.kraken.attackAnim = 'slam';
+        this.kraken.animTimer = 0.72;
+        this.triggerShake(0.3, 9);
+        this.spawnRichBurst(this.px, SEA_Y - 14, '#be185d', '#e0f2fe', 20, 220);
+        this.addText('¡AZOTE ABISAL!', this.kraken.x, bossY - 195, '#fb7185', true);
+        this.damagePlayer(enraged ? 142 : 102, 'Kraken Abisal', 'other', true);
+      } else {
+        // 3. Descarga de Tinta Abisal (Dark ink volley projectiles)
+        this.kraken.attackAnim = 'ink';
+        this.kraken.animTimer = 0.6;
+        const dir = Math.sign(dx) || 1;
+        this.addText('¡TINTA ABISAL!', this.kraken.x, bossY - 195, '#c084fc', true);
+        const vys = enraged ? [-90, 0, 55] : [-55, 25];
+        for (const vy of vys) {
+          this.projectiles.push({
+            x: this.kraken.x + dir * 48,
+            y: SEA_Y - 52,
+            vx: dir * (enraged ? 470 : 385),
+            vy,
+            r: 15,
+            color: '#9333ea',
+            dmg: enraged ? 98 : 72,
+            crit: false,
+            isAoe: false,
+            isFreeze: false,
+            isCannon: false,
+            life: 1.9,
+            fromEnemy: true,
+            enemySource: 'Kraken Abisal',
+            isBossProj: true,
+          });
+        }
+      }
+    }
+  }
+
+  private damageKraken(rawDmg: number, crit: boolean, color: string, isCannon = false) {
+    if (!this.kraken.active || this.kraken.zoneId !== this.currentZone.id) return;
+    if (!this.kraken.aggro) {
+      this.kraken.aggro = true;
+      this.kraken.atkCd = 0.85;
+      retroAudio.boom();
+      this.triggerShake(0.32, 9);
+      this.showBanner('¡Has provocado al Kraken Abisal! ¡Cuidado con sus tentáculos!', 3.8);
+      this.addText('¡FURIA ABISAL!', this.kraken.x, SEA_Y - 210, '#e879f9', true);
+    }
+    const dmg = Math.max(12, Math.round(rawDmg * (isCannon ? 1.2 : 1)));
+    this.kraken.hp = Math.max(0, this.kraken.hp - dmg);
+    this.kraken.hitFlash = 0.14;
+    this.addText(
+      crit ? `¡${dmg}!` : `${dmg}`,
+      this.kraken.x + (Math.random() - 0.5) * 60,
+      SEA_Y - 165,
+      crit ? '#fde047' : color,
+      crit,
+    );
+    this.spawnBurst(this.kraken.x, SEA_Y - 82, isCannon ? '#e879f9' : color, 11, 185);
+    retroAudio.hit(crit);
+    const nextFury = Math.min(100, this.player.fury + 12);
+    if (nextFury !== this.player.fury) {
+      this.cb.onHpMpWillFury({ hp: this.player.hp, mp: this.player.mp, will: this.player.will, fury: nextFury });
+    }
+    if (this.kraken.hp <= 0) this.defeatKraken();
+  }
+
+  private defeatKraken() {
+    this.kraken.active = false;
+    this.kraken.aggro = false;
+    this.kraken.timerSec = 180;
+    retroAudio.levelUp();
+    this.triggerShake(0.5, 12);
+    this.spawnRichBurst(this.kraken.x, SEA_Y - 78, '#c084fc', '#fbbf24', 40, 340);
+    const tplId = Math.random() < 0.65 ? pickRandomDevilFruitTemplate(true) : rollBalancedBossGearDrop(95, true);
+    this.cb.onGainReward({ berries: 12500, rubies: 55, exp: 4800, bounty: 48000, itemTemplateId: tplId });
+    this.showBanner('¡DERROTASTE AL KRAKEN ABISAL! +฿12,500 · +55 Rubíes · Botín mítico.', 5.8);
   }
 
   private updateSeaKing(dt: number) {
@@ -3489,23 +4834,23 @@ export class GranLineaEngine {
         this.discTargetId = null;
       } else {
         const currentTarget = this.discTargetId
-          ? this.enemies.find((e) => e.id === this.discTargetId && e.alive)
+          ? this.enemies.find((e) => e.id === this.discTargetId && e.alive && !(e.dyingTimer && e.dyingTimer > 0))
           : undefined;
         if (!currentTarget) {
           this.discTargetId = null;
           if (effectiveMode === 'PROTECT') {
             const attacker = this.discLastAttackerId
-              ? this.enemies.find((e) => e.id === this.discLastAttackerId && e.alive && Math.abs(e.x - this.px) < 480)
+              ? this.enemies.find((e) => e.id === this.discLastAttackerId && e.alive && !(e.dyingTimer && e.dyingTimer > 0) && Math.abs(e.x - this.px) < 480)
               : undefined;
             const near =
               attacker ||
               this.enemies
-                .filter((e) => e.alive && Math.abs(e.x - this.px) < 400)
+                .filter((e) => e.alive && !(e.dyingTimer && e.dyingTimer > 0) && Math.abs(e.x - this.px) < 400)
                 .sort((a, b) => Math.abs(a.x - this.px) - Math.abs(b.x - this.px))[0];
             if (near) this.discTargetId = near.id;
           } else if (effectiveMode === 'ATTACK') {
             const near = this.enemies
-              .filter((e) => e.alive && Math.abs(e.x - this.discX) < 760)
+              .filter((e) => e.alive && !(e.dyingTimer && e.dyingTimer > 0) && Math.abs(e.x - this.discX) < 760)
               .sort((a, b) => Math.abs(a.x - this.discX) - Math.abs(b.x - this.discX))[0];
             if (near) this.discTargetId = near.id;
           }
@@ -3514,7 +4859,7 @@ export class GranLineaEngine {
     }
 
     const target = this.discTargetId
-      ? this.enemies.find((e) => e.id === this.discTargetId && e.alive)
+      ? this.enemies.find((e) => e.id === this.discTargetId && e.alive && !(e.dyingTimer && e.dyingTimer > 0))
       : undefined;
 
     const skills = DISCIPLE_SKILLS[disc.classType];
@@ -3689,6 +5034,13 @@ export class GranLineaEngine {
       pr.y += pr.vy * dt;
       if (pr.isCannon) pr.vy += 150 * dt;
 
+      if (pr.visualOnly) {
+        if (pr.life <= 0) {
+          this.spawnBurst(pr.x, pr.y, pr.color, 6, 110);
+          this.projectiles.splice(i, 1);
+        }
+        continue;
+      }
       if (pr.fromEnemy) {
         if (Math.hypot(pr.x - this.px, pr.y - this.py) < 42) {
           this.damagePlayer(pr.dmg, pr.enemySource || 'Barco Pirata', pr.kind === 'normal' || !pr.isBossProj ? 'ranged' : 'other', Boolean(pr.isBossProj));
@@ -3697,7 +5049,20 @@ export class GranLineaEngine {
         }
       } else {
         let hit = false;
+        // Check PvP Duel rival projectile hit!
+        if (this.duelOpponentId) {
+          const opp = this.remotePlayers.find((p) => p.id === this.duelOpponentId && p.zoneId === this.currentZone.id);
+          if (opp && Math.hypot(pr.x - opp.x, pr.y - (opp.y - 26)) < 36 + pr.r && this.duelHitCd <= 0) {
+            this.duelHitCd = 0.22;
+            const pvpDmg = Math.max(8, Math.round(pr.dmg * 0.45));
+            this.cb.onDuelHit?.(pvpDmg, pr.skillId ? pr.skillId.replace(/^df_/, '').toUpperCase() : undefined);
+            this.spawnBurst(opp.x, opp.y - 28, pr.color, 10, 150);
+            this.addText(`${pvpDmg}!`, opp.x, opp.y - 68, '#fbbf24', true);
+            hit = true;
+          }
+        }
         if (
+          !hit &&
           this.seaKing.active &&
           this.seaKing.zoneId === this.currentZone.id &&
           Math.hypot(pr.x - this.seaKing.x, pr.y - (this.currentZone.groundY - 58)) < 92 + pr.r
@@ -3705,18 +5070,30 @@ export class GranLineaEngine {
           this.damageSeaKing(pr.dmg, pr.crit, pr.color, pr.isCannon);
           hit = true;
         }
-        if (!hit && pr.isCannon) {
+        if (
+          !hit &&
+          this.kraken.active &&
+          this.kraken.zoneId === this.currentZone.id &&
+          Math.hypot(pr.x - this.kraken.x, pr.y - (SEA_Y - 82)) < 106 + pr.r
+        ) {
+          this.damageKraken(pr.dmg, pr.crit, pr.color, pr.isCannon);
+          hit = true;
+        }
+        if (!hit && this.currentZone.isSeaZone) {
           for (const b of this.boats) {
-            if (b.hp > 0 && Math.abs(pr.x - b.x) < 58 && Math.abs(pr.y - SEA_Y) < 48) {
-              b.hp -= pr.dmg;
-              this.addText(`${pr.dmg}`, b.x, SEA_Y - 60, '#fbbf24', true);
-              this.spawnBurst(pr.x, pr.y, '#f97316', 12, 160);
+            if (b.hp > 0 && Math.abs(pr.x - b.x) < 88 + pr.r && Math.abs(pr.y - (SEA_Y - 18)) < 58 + pr.r) {
+              this.damageBoat(b, pr.dmg, pr.crit, pr.color);
               hit = true;
-              if (b.hp <= 0) {
-                b.respawn = 20;
-                this.showBanner('¡Hundiste un barco enemigo! +380 Berries');
-                this.cb.onGainReward({ berries: 380, exp: 160, bounty: 400 });
-              }
+              break;
+            }
+          }
+        }
+        if (!hit && this.currentZone.isSeaZone && this.seaCrates.length > 0) {
+          for (let ci = this.seaCrates.length - 1; ci >= 0; ci--) {
+            const c = this.seaCrates[ci];
+            if (Math.abs(pr.x - c.x) < 28 + pr.r && Math.abs(pr.y - SEA_Y) < 38 + pr.r) {
+              this.breakSeaCrate(ci, pr.dmg);
+              hit = true;
               break;
             }
           }
@@ -4178,6 +5555,22 @@ export class GranLineaEngine {
         this.damageSeaKing(dmg, crit, color, false);
         hitAny = true;
       }
+      if (
+        this.kraken.active &&
+        this.kraken.zoneId === this.currentZone.id &&
+        Math.hypot(this.kraken.x - cx, SEA_Y - 82 - cy) <= radius + 96
+      ) {
+        this.damageKraken(dmg, crit, color, false);
+        hitAny = true;
+      }
+      if (this.currentZone.isSeaZone) {
+        for (const b of this.boats) {
+          if (b.hp > 0 && Math.hypot(b.x - cx, SEA_Y - 18 - cy) <= radius + 76) {
+            this.damageBoat(b, dmg, crit, color);
+            hitAny = true;
+          }
+        }
+      }
       for (const ev of this.worldEvents) {
         if (!ev.active || ev.kind === 'excursion' || ev.zoneId !== this.currentZone.id) continue;
         const ex = this.getWorldEventX(ev);
@@ -4185,6 +5578,19 @@ export class GranLineaEngine {
           this.hitWorldEvent(ev, dmg, crit, color);
           hitAny = true;
         }
+      }
+    }
+    // Check PvP Duel rival AoE / melee hit (works in safe zones too!)
+    if (this.duelOpponentId && this.duelHitCd <= 0) {
+      const opp = this.remotePlayers.find((p) => p.id === this.duelOpponentId && p.zoneId === this.currentZone.id);
+      if (opp && Math.hypot(opp.x - cx, opp.y - 24 - cy) <= radius + 28) {
+        this.duelHitCd = 0.25;
+        const pvpDmg = Math.max(8, Math.round(dmg * 0.45));
+        const label = skillId ? skillId.replace(/^df_/, '').toUpperCase() : undefined;
+        this.cb.onDuelHit?.(pvpDmg, label);
+        this.spawnBurst(opp.x, opp.y - 26, color, 12, 160);
+        this.addText(crit ? `${pvpDmg}!` : `${pvpDmg}`, opp.x, opp.y - 68, crit ? '#facc15' : '#fb923c', crit);
+        hitAny = true;
       }
     }
     if (hitAny) {
@@ -4197,6 +5603,7 @@ export class GranLineaEngine {
   }
 
   private damageEnemy(en: EnemyInst, rawDmg: number, crit: boolean, color: string, freeze: boolean, knockback = true, unblockable = false, skillId?: string) {
+    if (!en.alive || (en.dyingTimer && en.dyingTimer > 0)) return;
     const def = ENEMIES[en.defId];
     const isAwk = this.isFruitAwakened();
     const fid = this.player.devilFruit;
@@ -4214,13 +5621,57 @@ export class GranLineaEngine {
       this.addText('Inmune (Usa Haki H)', en.x, en.y - def.height - 16, '#c084fc', false);
       return;
     }
-    const effDef =
+    // Fair Boss Dodge dash (evades occasional hits with afterimage)
+    if (
+      !unblockable &&
+      def.isBoss &&
+      !(en.frozen > 0) &&
+      !(en.guardTimer && en.guardTimer > 0) &&
+      (!en.dodgeCd || en.dodgeCd <= 0) &&
+      Math.random() < (en.phase2 ? 0.22 : 0.14)
+    ) {
+      en.dodgeCd = en.phase2 ? 6.0 : 8.5;
+      en.obsFlash = 0.32;
+      this.afterimages.push({ x: en.x, y: en.y, life: 0.42 });
+      const dashDir = en.x >= this.px ? 1 : -1;
+      const z = this.currentZone;
+      en.x = Math.max(z.startX + 45, Math.min(z.endX - 45, en.x + dashDir * 68));
+      this.spawnBurst(en.x, en.y - 26, '#e2e8f0', 10, 140);
+      this.addText('¡ESQUIVA!', en.x, en.y - def.height - 18, '#7dd3fc', true);
+      return;
+    }
+    const hakiDef = this.armaduraActive ? getArmaduraProgress(this.player.armaduraXp).stageDef : null;
+    const effBaseDef =
       en.defZeroTimer && en.defZeroTimer > 0
         ? 0
         : en.armorBreakTimer && en.armorBreakTimer > 0
           ? def.def * 0.55
           : def.def;
+    const effDef = hakiDef ? effBaseDef * (1 - hakiDef.defPen) : effBaseDef;
     let finalDmg = unblockable ? Math.max(10, Math.round(rawDmg)) : Math.max(5, Math.round(rawDmg - effDef * 0.45));
+    // Boss Guard / Block stance: Haki de Armadura guard break scales from 1.35x (Stage I) to 2.6x (Stage V)!
+    let blockedHit = false;
+    if (def.isBoss && en.guardTimer && en.guardTimer > 0) {
+      blockedHit = true;
+      const gbMult = unblockable ? 2.4 : hakiDef ? hakiDef.guardBreakMult : 1.0;
+      const guardBreakDmg = Math.round(finalDmg * gbMult);
+      en.guardHp = (en.guardHp || 0) - guardBreakDmg;
+      finalDmg = Math.max(5, Math.round(finalDmg * (hakiDef ? Math.min(0.62, 0.44 + hakiDef.stage * 0.04) : 0.38)));
+      this.spawnBurst(en.x + en.facing * 12, en.y - 28, '#38bdf8', 10, 160);
+      if (en.guardHp <= 0) {
+        en.guardTimer = 0;
+        en.guardHp = 0;
+        en.frozen = Math.max(en.frozen, 1.3);
+        en.armorBreakTimer = Math.max(en.armorBreakTimer || 0, 4.0);
+        this.triggerShake(0.28, 8);
+        this.spawnBurst(en.x, en.y - 28, '#fde047', 22, 230);
+        this.addText('¡GUARDIA ROTA!', en.x, en.y - def.height - 32, '#fde047', true);
+        if (this.armaduraActive && this.player.hakiUnlocked) this.cb.onGainArmaduraXp?.(45);
+        finalDmg = Math.round(finalDmg * 1.65);
+      } else {
+        this.addText('¡BLOQUEO!', en.x, en.y - def.height - 28, '#7dd3fc', false);
+      }
+    }
     // Vulnerability debuff (Ope / Gomu) amplifies incoming damage!
     if (en.vulnTimer && en.vulnTimer > 0) {
       finalDmg = Math.round(finalDmg * (en.vulnMult || 1.2));
@@ -4242,8 +5693,20 @@ export class GranLineaEngine {
       }
     }
     en.hp = Math.max(0, en.hp - finalDmg);
-    en.hitFlash = 0.16;
-    en.hitRecoil = 1.0;
+    en.hitFlash = blockedHit ? 0.08 : 0.16;
+    en.hitRecoil = blockedHit ? 0.35 : 1.0;
+    // Phase 2 Fury trigger below 50% HP on Island Bosses!
+    if (def.isBoss && !en.phase2 && en.hp > 0 && en.hp <= en.maxHp * 0.5) {
+      en.phase2 = true;
+      en.guardTimer = 0;
+      en.specialCd = Math.min(en.specialCd, 0.9);
+      this.triggerShake(0.38, 10);
+      this.spawnBurst(en.x, en.y - 30, '#ef4444', 28, 250);
+      this.spawnBurst(en.x, en.y - 30, '#fde047', 16, 200);
+      retroAudio.haki();
+      this.addText('¡FASE 2 · FURIA!', en.x, en.y - def.height - 40, '#ef4444', true);
+      this.showBanner(`¡${def.name} entra en FASE 2 · FURIA!`, 3.4);
+    }
     if (freeze) {
       const fDur = isAwk && fid === 'hie' ? 4.0 : 2.2;
       en.frozen = fDur;
@@ -4296,169 +5759,253 @@ export class GranLineaEngine {
     if (skillId) {
       this.cb.onGainSkillMastery?.(skillId, def.isBoss ? 20 : 10);
     }
+    // Award Armament Haki Mastery XP while Armadura Haki is active!
+    if (this.armaduraActive && this.player.hakiUnlocked) {
+      let hakiXp = skillId ? 12 : crit ? 10 : 6;
+      if (def.isLogia) hakiXp += 6;
+      this.cb.onGainArmaduraXp?.(hakiXp);
+    }
     // 40ms Hit-stop on critical hits!
     if (crit) this.hitStopTimer = 0.04;
     this.spawnBurst(en.x, en.y - 24, freeze ? '#67e8f9' : color, 8, 120);
     this.addText(crit ? `${finalDmg}!` : `${finalDmg}`, en.x, en.y - def.height - 8, freeze ? '#67e8f9' : crit ? '#facc15' : '#ffffff', crit);
     if (en.hp <= 0) {
-      en.alive = false;
-      if (def.isBoss) this.hitStopTimer = 0.04;
-      const dropTable = BOSS_DROP_TABLES[def.id];
-      en.respawn = dropTable ? 60 : def.isBoss ? 24 : 9;
-      this.spawnBurst(en.x, en.y - 26, def.accent, 22, 200);
-
-      if (dropTable) {
-        // Exact Boss Drop Table for Sir Crocodile, Dios Enel, Almirante Akainu!
-        retroAudio.levelUp();
-        this.drops.push({
-          id: `db_${Date.now()}_${Math.random()}`,
-          x: en.x,
-          y: en.y - 10,
-          vy: -200,
-          kind: 'berry',
-          amount: dropTable.berries,
-          visual: 'chest',
-          color: '#fbbf24',
-          life: 45,
-        });
-        if (dropTable.rubies) {
-          this.drops.push({
-            id: `dr_${Date.now()}_${Math.random()}`,
-            x: en.x + 28,
-            y: en.y - 10,
-            vy: -230,
-            kind: 'ruby',
-            amount: dropTable.rubies,
-            visual: 'bag',
-            color: '#ef4444',
-            life: 45,
-          });
-        }
-        let spread = -45;
-        dropTable.entries.forEach((entry) => {
-          if (Math.random() <= entry.chance) {
-            const chosenId =
-              entry.altTemplateId && Math.random() < 0.5 ? entry.altTemplateId : entry.templateId;
-            const tpl = ITEM_TEMPLATES[chosenId];
-            if (!tpl) return;
-            const isRare = entry.chance < 0.2;
-            this.drops.push({
-              id: `di_${Date.now()}_${Math.random()}`,
-              x: en.x + spread,
-              y: en.y - 10,
-              vy: -210 - Math.random() * 50,
-              kind: 'item',
-              templateId: chosenId,
-              qty: entry.qty || 1,
-              visual: entry.chance < 0.3 ? 'chest' : 'bag',
-              color: RARITY_COLORS[tpl.rarity],
-              life: 50,
-            });
-            spread += 34;
-
-            // Record in drop history
-            this.cb.onDropHistory?.({
-              id: `dh_${Date.now()}_${Math.random()}`,
-              bossName: def.name,
-              itemName: `${entry.qty && entry.qty > 1 ? `${entry.qty}x ` : ''}${tpl.name}`,
-              rarity: tpl.rarity,
-              chancePct: Math.round(entry.chance * 100),
-              isRare,
-              timeLabel: new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-            });
-
-            // Golden banner for rare drops (< 20%)!
-            if (isRare) {
-              this.rareBanner = {
-                title: `¡DROP RARO DE ${def.name.toUpperCase()}!`,
-                subtitle: `${tpl.name} (${Math.round(entry.chance * 100)}% prob.)`,
-                color: RARITY_COLORS[tpl.rarity],
-              };
-              this.rareBannerTimer = 5.5;
-            }
-          }
-        });
-        // Extra balanced multi-class gear drop roll on major bosses!
-        const bonusGearId = rollBalancedBossGearDrop(def.level, Math.random() < 0.35);
-        if (ITEM_TEMPLATES[bonusGearId]) {
-          const bTpl = ITEM_TEMPLATES[bonusGearId];
-          this.drops.push({
-            id: `dib_${Date.now()}_${Math.random()}`,
-            x: en.x + spread,
-            y: en.y - 12,
-            vy: -230,
-            kind: 'item',
-            templateId: bonusGearId,
-            qty: 1,
-            visual: 'chest',
-            color: RARITY_COLORS[bTpl.rarity],
-            life: 50,
-          });
-          this.cb.onDropHistory?.({
-            id: `dhb_${Date.now()}_${Math.random()}`,
-            bossName: def.name,
-            itemName: bTpl.name,
-            rarity: bTpl.rarity,
-            chancePct: 100,
-            isRare: bTpl.rarity === 'epico' || bTpl.rarity === 'legendario',
-            timeLabel: new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-          });
-        }
-        const isLowLvl = this.player.level - def.level >= 10;
-        const awardedExp = isLowLvl ? Math.max(1, Math.round(dropTable.exp * 0.1)) : dropTable.exp;
-        if (isLowLvl) this.addText('10% XP (Nv. bajo)', en.x, en.y - def.height - 32, '#94a3b8', false);
-        this.cb.onGainReward({ exp: awardedExp, bounty: dropTable.bounty, enemyKilledId: def.id });
-        this.showBanner(`¡Derrotaste a ${def.name}! +${dropTable.bounty.toLocaleString('es-ES')} Bounty · Botín de clase variado`, 4.5);
+      if (def.isBoss) {
+        // Trigger dramatic 1.45s Boss Death Animation before spawning loot & banner!
+        en.hp = 0;
+        en.dyingTimer = 1.45;
+        en.dyingMax = 1.45;
+        en.deathSmokeCd = 0.05;
+        en.guardTimer = 0;
+        en.skillAnim = 0;
+        this.hitStopTimer = 0.085;
+        this.triggerShake(0.45, 11);
+        this.spawnBurst(en.x, en.y - 30, '#fef08a', 24, 240);
+        this.addText('¡DERROTADO!', en.x, en.y - def.height - 36, '#fde047', true);
+        if (this.discTargetId === en.id) this.discTargetId = null;
         return;
       }
+      en.alive = false;
+      this.finalizeEnemyDeath(en);
+    }
+  }
 
-      const berryAmt = def.isBoss
-        ? def.berries
-        : Math.max(1, Math.round(def.berries * (0.55 + Math.random() * 0.9)));
-      this.drops.push({ id: `d_${Date.now()}_${Math.random()}`, x: en.x, y: en.y - 10, vy: -180, kind: 'berry', amount: berryAmt, color: '#fbbf24', life: 24 });
-      if (Math.random() < def.rubyChance) {
-        this.drops.push({ id: `r_${Date.now()}_${Math.random()}`, x: en.x + 18, y: en.y - 10, vy: -220, kind: 'ruby', amount: def.isBoss ? 6 : 1, color: '#ef4444', life: 24 });
-      }
-      if (def.isBoss || Math.random() < 0.35) {
-        const dropTpl = def.isBoss
-          ? Math.random() < 0.05
-            ? pickRandomDevilFruitTemplate(false)
-            : Math.random() < 0.78
-              ? rollBalancedBossGearDrop(def.level, false)
-              : 'polvo_protector'
-          : 'piedra_mejora';
-        const dTpl = ITEM_TEMPLATES[dropTpl];
+  private trySpawnQuestItemDrop(defId: string, x: number, y: number) {
+    const activeId = this.player.activeQuestId;
+    if (!activeId) return;
+    const qDef = QUESTS.find((q) => q.id === activeId);
+    if (!qDef || qDef.type !== 'buscar' || qDef.targetId !== defId) return;
+    const qState = this.player.questStates[qDef.id];
+    if (qState?.done || qState?.claimed) return;
+    const pendingOnGround = this.drops.filter((d) => d.kind === 'quest' && d.questId === qDef.id).length;
+    if ((qState?.progress || 0) + pendingOnGround >= qDef.required) return;
+    const chance = qDef.dropChance ?? 0.55;
+    if (Math.random() > chance) return;
+    const label = qDef.questItemName || 'Objeto de misión';
+    this.drops.push({
+      id: `q_${Date.now()}_${Math.random()}`,
+      x: x + (Math.random() * 28 - 14),
+      y: y - 16,
+      vy: -250,
+      kind: 'quest',
+      questId: qDef.id,
+      questItemName: label,
+      questItemIcon: qDef.questItemIcon || '✦',
+      color: '#34d399',
+      life: 40,
+    });
+    this.spawnBurst(x, y - 18, '#34d399', 14, 150);
+    this.addText(`¡${label}!`, x, y - 48, '#6ee7b7', true);
+    retroAudio.coin();
+  }
+
+  private finalizeEnemyDeath(en: EnemyInst) {
+    const def = ENEMIES[en.defId];
+    const dropTable = en.isRaidEnemy ? undefined : BOSS_DROP_TABLES[def.id];
+    en.respawn = en.isRaidEnemy ? 99999 : dropTable ? 60 : def.isBoss ? 24 : 9;
+    this.spawnBurst(en.x, en.y - 26, def.accent, 22, 200);
+    this.trySpawnQuestItemDrop(def.id, en.x, en.y);
+
+    if (en.isRaidEnemy) {
+      // Exclusive Raid Collectible Materials + balanced gear (up to Legendario — Mítico is ONLY via Blacksmith!)
+      const isRB = Boolean(en.isRaidBoss);
+      if (isRB || Math.random() < 0.78) {
         this.drops.push({
-          id: `i_${Date.now()}_${Math.random()}`,
+          id: `rel_${Date.now()}_${Math.random()}`,
           x: en.x - 18,
-          y: en.y - 10,
-          vy: -200,
+          y: en.y - 12,
+          vy: -210,
           kind: 'item',
-          templateId: dropTpl,
-          visual: def.isBoss ? 'chest' : 'bag',
-          color: dTpl ? RARITY_COLORS[dTpl.rarity] : RARITY_COLORS.raro,
-          life: 28,
+          templateId: 'esencia_llamas',
+          qty: isRB ? 2 : 1,
+          visual: isRB ? 'chest' : 'bag',
+          color: RARITY_COLORS.epico,
+          life: 45,
         });
       }
-      // Zone bosses have a 20% chance to drop "Contrato de Grumete" to recruit first apprentice!
-      if (def.isBoss && Math.random() < 0.2) {
+      if (isRB || Math.random() < 0.48) {
         this.drops.push({
-          id: `cg_${Date.now()}_${Math.random()}`,
-          x: en.x + 26,
+          id: `rng_${Date.now()}_${Math.random()}`,
+          x: en.x + 14,
           y: en.y - 12,
           vy: -225,
           kind: 'item',
-          templateId: 'contrato_grumete',
-          visual: 'chest',
-          color: '#38bdf8',
-          life: 40,
+          templateId: 'nucleo_guerra',
+          qty: isRB ? 2 : 1,
+          visual: 'bag',
+          color: RARITY_COLORS.legendario,
+          life: 45,
         });
-        this.showBanner('¡Un Contrato de Grumete cayó del jefe!', 3.8);
+      }
+      if (isRB || Math.random() < 0.3) {
+        this.drops.push({
+          id: `rfm_${Date.now()}_${Math.random()}`,
+          x: en.x,
+          y: en.y - 16,
+          vy: -245,
+          kind: 'item',
+          templateId: 'fragmento_mitico',
+          qty: isRB ? 2 : 1,
+          visual: 'chest',
+          color: RARITY_COLORS.mitico,
+          life: 50,
+        });
+      }
+      if (isRB || Math.random() < 0.45) {
+        const gearId = rollBalancedBossGearDrop(90, isRB);
+        const gTpl = ITEM_TEMPLATES[gearId];
+        if (gTpl) {
+          this.drops.push({
+            id: `rg_${Date.now()}_${Math.random()}`,
+            x: en.x + 32,
+            y: en.y - 12,
+            vy: -230,
+            kind: 'item',
+            templateId: gearId,
+            qty: 1,
+            visual: 'chest',
+            color: RARITY_COLORS[gTpl.rarity],
+            life: 48,
+          });
+        }
+      }
+      this.cb.onGainReward({
+        exp: isRB ? 28000 : 8500,
+        berries: isRB ? 8000 : 1600,
+        bounty: isRB ? 650000 : 120000,
+      });
+      const left = this.enemies.filter((e) => e.id !== en.id && (e.alive || (e.dyingTimer && e.dyingTimer > 0))).length;
+      if (left === 0) {
+        this.raid.nextWaveTimer = 2.4;
+        if (this.raid.wave < this.raid.maxWaves) {
+          this.showBanner(`¡Oleada ${this.raid.wave} despejada! Siguiente oleada en 2s...`, 2.2);
+        }
+      }
+      return;
+    }
+
+    if (dropTable) {
+      // Exact Boss Drop Table for Sir Crocodile, Dios Enel, Almirante Akainu, Secret Boss!
+      retroAudio.levelUp();
+      this.drops.push({
+        id: `db_${Date.now()}_${Math.random()}`,
+        x: en.x,
+        y: en.y - 10,
+        vy: -200,
+        kind: 'berry',
+        amount: dropTable.berries,
+        visual: 'chest',
+        color: '#fbbf24',
+        life: 45,
+      });
+      if (dropTable.rubies) {
+        this.drops.push({
+          id: `dr_${Date.now()}_${Math.random()}`,
+          x: en.x + 28,
+          y: en.y - 10,
+          vy: -230,
+          kind: 'ruby',
+          amount: dropTable.rubies,
+          visual: 'bag',
+          color: '#ef4444',
+          life: 45,
+        });
+      }
+      let spread = -45;
+      dropTable.entries.forEach((entry) => {
+        if (Math.random() <= entry.chance) {
+          const chosenId =
+            entry.altTemplateId && Math.random() < 0.5 ? entry.altTemplateId : entry.templateId;
+          const tpl = ITEM_TEMPLATES[chosenId];
+          if (!tpl) return;
+          const isRare = entry.chance < 0.2 || chosenId === 'contrato_grumete';
+          this.drops.push({
+            id: `di_${Date.now()}_${Math.random()}`,
+            x: en.x + spread,
+            y: en.y - 10,
+            vy: -210 - Math.random() * 50,
+            kind: 'item',
+            templateId: chosenId,
+            qty: entry.qty || 1,
+            visual: entry.chance < 0.3 || chosenId === 'contrato_grumete' ? 'chest' : 'bag',
+            color: RARITY_COLORS[tpl.rarity],
+            life: 50,
+          });
+          spread += 34;
+
+          // Record in drop history
+          this.cb.onDropHistory?.({
+            id: `dh_${Date.now()}_${Math.random()}`,
+            bossName: def.name,
+            itemName: `${entry.qty && entry.qty > 1 ? `${entry.qty}x ` : ''}${tpl.name}`,
+            rarity: tpl.rarity,
+            chancePct: Math.round(entry.chance * 100),
+            isRare,
+            timeLabel: new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+          });
+
+          // Golden banner for rare drops (< 20%) & Contrato de Grumete from Dios Enel!
+          if (isRare) {
+            this.rareBanner = {
+              title: chosenId === 'contrato_grumete'
+                ? '¡CONTRATO DE GRUMETE OBTENIDO!'
+                : `¡DROP RARO DE ${def.name.toUpperCase()}!`,
+              subtitle: `${tpl.name} (${Math.round(entry.chance * 100)}% prob.)`,
+              color: RARITY_COLORS[tpl.rarity],
+            };
+            this.rareBannerTimer = 5.5;
+          }
+        }
+      });
+      // Extra balanced multi-class gear drop roll on major bosses!
+      const bonusGearId = rollBalancedBossGearDrop(def.level, Math.random() < 0.35);
+      if (ITEM_TEMPLATES[bonusGearId]) {
+        const bTpl = ITEM_TEMPLATES[bonusGearId];
+        this.drops.push({
+          id: `dib_${Date.now()}_${Math.random()}`,
+          x: en.x + spread,
+          y: en.y - 12,
+          vy: -230,
+          kind: 'item',
+          templateId: bonusGearId,
+          qty: 1,
+          visual: 'chest',
+          color: RARITY_COLORS[bTpl.rarity],
+          life: 50,
+        });
+        this.cb.onDropHistory?.({
+          id: `dhb_${Date.now()}_${Math.random()}`,
+          bossName: def.name,
+          itemName: bTpl.name,
+          rarity: bTpl.rarity,
+          chancePct: 100,
+          isRare: bTpl.rarity === 'epico' || bTpl.rarity === 'legendario',
+          timeLabel: new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        });
       }
       const isLowLvl = this.player.level - def.level >= 10;
-      const awardedExp = isLowLvl ? Math.max(1, Math.round(def.exp * 0.1)) : def.exp;
-      if (isLowLvl) this.addText('10% XP (Nv. bajo)', en.x, en.y - def.height - 28, '#94a3b8', false);
-      // Shared Disciple XP: 25% of Captain's kill potential when NOT in HIDE and NOT hungry (x1.25 Legendary!)
+      const awardedExp = isLowLvl ? Math.max(1, Math.round(dropTable.exp * 0.1)) : dropTable.exp;
+      if (isLowLvl) this.addText('10% XP (Nv. bajo)', en.x, en.y - def.height - 32, '#94a3b8', false);
       if (
         this.player.disciple &&
         this.player.disciple.mode !== 'HIDE' &&
@@ -4469,9 +6016,61 @@ export class GranLineaEngine {
         this.discPendingPower += sharedPot;
         this.discPendingPot += sharedPot;
       }
-      this.cb.onGainReward({ exp: awardedExp, bounty: def.bounty, enemyKilledId: def.id });
-      if (def.isBoss) this.showBanner(`¡Derrotaste a ${def.name}! Recompensa +${def.bounty.toLocaleString('es-ES')} B`);
+      if (this.armaduraActive && this.player.hakiUnlocked) {
+        this.cb.onGainArmaduraXp?.(120);
+      }
+      this.cb.onGainReward({ exp: awardedExp, bounty: dropTable.bounty, enemyKilledId: def.id });
+      this.showBanner(`¡Derrotaste a ${def.name}! +${dropTable.bounty.toLocaleString('es-ES')} Bounty · Botín de clase variado`, 4.5);
+      return;
     }
+
+    const berryAmt = def.isBoss
+      ? def.berries
+      : Math.max(1, Math.round(def.berries * (0.55 + Math.random() * 0.9)));
+    this.drops.push({ id: `d_${Date.now()}_${Math.random()}`, x: en.x, y: en.y - 10, vy: -180, kind: 'berry', amount: berryAmt, color: '#fbbf24', life: 24 });
+    if (Math.random() < def.rubyChance) {
+      this.drops.push({ id: `r_${Date.now()}_${Math.random()}`, x: en.x + 18, y: en.y - 10, vy: -220, kind: 'ruby', amount: def.isBoss ? 6 : 1, color: '#ef4444', life: 24 });
+    }
+    if (def.isBoss || Math.random() < 0.35) {
+      const dropTpl = def.isBoss
+        ? Math.random() < 0.05
+          ? pickRandomDevilFruitTemplate(false)
+          : Math.random() < 0.78
+            ? rollBalancedBossGearDrop(def.level, false)
+            : 'polvo_protector'
+        : 'piedra_mejora';
+      const dTpl = ITEM_TEMPLATES[dropTpl];
+      this.drops.push({
+        id: `i_${Date.now()}_${Math.random()}`,
+        x: en.x - 18,
+        y: en.y - 10,
+        vy: -200,
+        kind: 'item',
+        templateId: dropTpl,
+        visual: def.isBoss ? 'chest' : 'bag',
+        color: dTpl ? RARITY_COLORS[dTpl.rarity] : RARITY_COLORS.raro,
+        life: 28,
+      });
+    }
+    const isLowLvl = this.player.level - def.level >= 10;
+    const awardedExp = isLowLvl ? Math.max(1, Math.round(def.exp * 0.1)) : def.exp;
+    if (isLowLvl) this.addText('10% XP (Nv. bajo)', en.x, en.y - def.height - 28, '#94a3b8', false);
+    // Shared Disciple XP: 25% of Captain's kill potential when NOT in HIDE and NOT hungry (x1.25 Legendary!)
+    if (
+      this.player.disciple &&
+      this.player.disciple.mode !== 'HIDE' &&
+      this.player.disciple.stamina > 0
+    ) {
+      const mult = DISCIPLE_TIER_META[this.player.disciple.tier || 'NORMAL'].expMult;
+      const sharedPot = Math.max(10, Math.round(awardedExp * 0.25 * mult));
+      this.discPendingPower += sharedPot;
+      this.discPendingPot += sharedPot;
+    }
+    if (this.armaduraActive && this.player.hakiUnlocked) {
+      this.cb.onGainArmaduraXp?.(def.isBoss ? 90 : 18);
+    }
+    this.cb.onGainReward({ exp: awardedExp, bounty: def.bounty, enemyKilledId: def.id });
+    if (def.isBoss) this.showBanner(`¡Derrotaste a ${def.name}! Recompensa +${def.bounty.toLocaleString('es-ES')} B`);
   }
 
   private defeatSeaKing() {
@@ -4521,6 +6120,15 @@ export class GranLineaEngine {
     const mit = Math.min(0.72, d.defense / (d.defense + 65 + this.player.level * 6));
     const variance = 0.9 + Math.random() * 0.22;
     let dmg = Math.max(4, Math.round(raw * (1 - mit) * variance));
+    if (this.armaduraActive) {
+      // Armament Haki defensive hardening scales from -5% (Stage I) to -28% (Stage V)
+      const hDef = getArmaduraProgress(this.player.armaduraXp).stageDef;
+      dmg = Math.max(2, Math.round(dmg * (1 - hDef.dmgReduction)));
+      if (this.player.hakiUnlocked && this.armaduraDefXpCd <= 0) {
+        this.armaduraDefXpCd = 0.65;
+        this.cb.onGainArmaduraXp?.(8);
+      }
+    }
     if (this.castState) {
       // Super-armor: 35% reduced damage during normal skill Stun Mode
       dmg = Math.max(2, Math.round(dmg * 0.65));
@@ -4619,6 +6227,10 @@ export class GranLineaEngine {
     } else if (dr.kind === 'ruby') {
       this.addText(`+${dr.amount} Rubí`, dr.x, dr.y - 16, '#f87171', false);
       this.cb.onGainReward({ rubies: dr.amount || 0 });
+    } else if (dr.kind === 'quest' && dr.questId) {
+      this.addText(`+1 ${dr.questItemName || 'Objeto de misión'}`, dr.x, dr.y - 20, '#6ee7b7', true);
+      this.spawnBurst(dr.x, dr.y - 6, '#34d399', 12, 110);
+      this.cb.onGainReward({ questItemId: dr.questId });
     } else if (dr.templateId) {
       const it = makeItem(dr.templateId, dr.qty || 1);
       this.addText(`+${it.qty > 1 ? `${it.qty}x ` : ''}${it.name}`, dr.x, dr.y - 16, RARITY_COLORS[it.rarity], false);
@@ -4630,14 +6242,30 @@ export class GranLineaEngine {
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const dr = this.drops[i];
       dr.life -= dt;
-      dr.vy += 650 * dt;
-      dr.y += dr.vy * dt;
+      if (dr.kind === 'quest') {
+        const dx = this.px - dr.x;
+        const dy = this.py - 22 - dr.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 175 && dist > 1) {
+          const pull = Math.min(360, 180 + (175 - dist) * 1.4);
+          dr.x += (dx / dist) * pull * dt;
+          dr.y += (dy / dist) * pull * dt;
+          dr.vy = 0;
+        } else {
+          dr.vy += 650 * dt;
+          dr.y += dr.vy * dt;
+        }
+      } else {
+        dr.vy += 650 * dt;
+        dr.y += dr.vy * dt;
+      }
       const gy = this.currentZone.groundY - 8;
       if (dr.y > gy) {
         dr.y = gy;
         dr.vy = 0;
       }
-      if (Math.hypot(this.px - dr.x, this.py - dr.y) < 42) {
+      const pickupRange = dr.kind === 'quest' ? 52 : 42;
+      if (Math.hypot(this.px - dr.x, this.py - dr.y) < pickupRange) {
         this.collectDrop(dr);
         continue;
       }
@@ -5182,6 +6810,45 @@ export class GranLineaEngine {
         ctx.beginPath();
         ctx.arc(hz.x, dropY, 10, 0, Math.PI * 2);
         ctx.fill();
+      } else if (hz.kind === 'boss_aoe_warn') {
+        const col = hz.color || '#ef4444';
+        const prog = Math.max(0, Math.min(1, 1 - hz.life / Math.max(0.01, hz.maxLife)));
+        const pulse = 0.65 + Math.sin(this.time * 22) * 0.35;
+        // Ground danger fill growing toward outer boundary
+        ctx.globalAlpha = 0.16 + prog * 0.28;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.ellipse(hz.x, hz.y - 4, hz.r, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.48 + prog * 0.42;
+        ctx.beginPath();
+        ctx.ellipse(hz.x, hz.y - 4, hz.r * prog, 18 * prog, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Crisp dashed outer warning border
+        ctx.globalAlpha = Math.min(1, pulse + 0.2);
+        ctx.strokeStyle = prog > 0.72 ? '#fef08a' : col;
+        ctx.lineWidth = prog > 0.72 ? 3.5 : 2.5;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.ellipse(hz.x, hz.y - 4, hz.r, 18, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Vertical telegraph light pillar right before detonation
+        if (prog > 0.55) {
+          ctx.globalAlpha = (prog - 0.55) * 0.75;
+          const beamW = hz.r * 0.45 * (1 - (prog - 0.55) * 0.6);
+          ctx.fillStyle = col;
+          ctx.fillRect(hz.x - beamW / 2, hz.y - 260, beamW, 260);
+        }
+        if (hz.label) {
+          ctx.globalAlpha = 1;
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
+          ctx.fillStyle = '#091522';
+          ctx.fillText(hz.label, hz.x + 1, hz.y - 28 + 1);
+          ctx.fillStyle = prog > 0.72 ? '#fef08a' : '#fca5a5';
+          ctx.fillText(hz.label, hz.x, hz.y - 28);
+        }
       }
       ctx.restore();
     }
@@ -5205,7 +6872,47 @@ export class GranLineaEngine {
     // Drops (custom procedural swirl Devil Fruit icon or radiant bag/chest!)
     for (const dr of this.drops) {
       const bob = Math.sin(this.time * 6 + dr.x) * 3;
-      if (dr.templateId?.startsWith('fruta_')) {
+      if (dr.kind === 'quest') {
+        const pulse = 0.5 + 0.5 * Math.sin(this.time * 7 + dr.x);
+        ctx.save();
+        // Vertical emerald-gold quest beacon
+        const beamGrad = ctx.createLinearGradient(dr.x, dr.y - 76, dr.x, dr.y + 8);
+        beamGrad.addColorStop(0, 'rgba(52, 211, 153, 0)');
+        beamGrad.addColorStop(1, `rgba(52, 211, 153, ${0.28 + pulse * 0.22})`);
+        ctx.fillStyle = beamGrad;
+        ctx.fillRect(dr.x - 10, dr.y - 76, 20, 84);
+        // Glowing orb + ring
+        ctx.fillStyle = `rgba(16, 185, 129, ${0.32 + pulse * 0.25})`;
+        ctx.beginPath();
+        ctx.arc(dr.x, dr.y - 6 + bob, 16 + pulse * 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#064e3b';
+        ctx.strokeStyle = '#6ee7b7';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(dr.x, dr.y - 6 + bob, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Quest item icon
+        ctx.font = '14px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(dr.questItemIcon || '✦', dr.x, dr.y - 5 + bob);
+        // Item name badge above beacon
+        if (dr.questItemName) {
+          ctx.font = 'bold 10px system-ui, sans-serif';
+          const tw = ctx.measureText(dr.questItemName).width;
+          ctx.fillStyle = 'rgba(6, 24, 28, 0.88)';
+          ctx.fillRect(dr.x - tw / 2 - 6, dr.y - 34 + bob, tw + 12, 14);
+          ctx.strokeStyle = '#34d399';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(dr.x - tw / 2 - 6, dr.y - 34 + bob, tw + 12, 14);
+          ctx.fillStyle = '#a7f3d0';
+          ctx.fillText(dr.questItemName, dr.x, dr.y - 26.5 + bob);
+        }
+        ctx.restore();
+      } else if (dr.templateId?.startsWith('fruta_')) {
         const fruitId = dr.templateId.replace('fruta_', '') as keyof typeof DEVIL_FRUITS;
         drawDevilFruitIcon(ctx, fruitId, dr.x, dr.y - 6 + bob, 32);
       } else if (dr.visual === 'chest' || dr.visual === 'bag') {
@@ -5221,83 +6928,69 @@ export class GranLineaEngine {
       }
     }
 
-    // Enemies + floating 60s altar respawn timer for defeated Grand Line bosses
-    for (const en of this.enemies) {
-      if (!en.alive) {
-        if (BOSS_DROP_TABLES[en.defId]) {
-          const def = ENEMIES[en.defId];
-          const z = this.currentZone;
-          ctx.save();
-          ctx.fillStyle = '#334155';
-          ctx.fillRect(en.homeX - 32, z.groundY - 14, 64, 14);
-          ctx.fillStyle = '#fbbf24';
-          ctx.textAlign = 'center';
-          ctx.font = 'bold 12px "Plus Jakarta Sans", sans-serif';
-          ctx.fillText(`${def.name}`, en.homeX, z.groundY - 40);
-          ctx.font = 'bold 15px "JetBrains Mono", monospace';
-          ctx.fillStyle = '#38bdf8';
-          ctx.fillText(`Reaparece en ${Math.ceil(en.respawn)}s`, en.homeX, z.groundY - 22);
-          ctx.restore();
-        }
-        continue;
-      }
-      if (en.x < this.camX - 140 || en.x > this.camX + w + 140) continue;
-      drawEnemySprite(ctx, ENEMIES[en.defId], en.x, en.y, en.facing, en.hp, en.maxHp, en.walkPhase, en.frozen, en.hitFlash, {
-        idleTime: en.idleTime ?? this.time,
-        hitRecoil: en.hitRecoil,
-        attackAnim: en.attackAnim,
-        skillAnim: en.skillAnim,
-        skillMax: en.skillMax,
-        skillKind: en.skillKind,
-        obsFlash: en.obsFlash,
-        logiaFlash: en.logiaFlash,
-      });
-      // Floating compact status debuff badges over affected enemies
-      const badges: { label: string; color: string }[] = [];
-      if (en.burnTimer && en.burnTimer > 0) badges.push({ label: en.burnLabel === 'Llama Azul' ? 'FÉNIX' : 'QUEM', color: en.burnColor || '#fb923c' });
-      if (en.shockTimer && en.shockTimer > 0) badges.push({ label: 'RAYO', color: '#fde047' });
-      else if (en.frozen > 0) badges.push({ label: 'HIEL', color: '#67e8f9' });
-      if (en.bleedTimer && en.bleedTimer > 0) badges.push({ label: 'SANG', color: '#f87171' });
-      if (en.armorBreakTimer && en.armorBreakTimer > 0) badges.push({ label: 'FRAC', color: '#e2e8f0' });
-      if (en.vulnTimer && en.vulnTimer > 0) badges.push({ label: 'VULN', color: '#22d3ee' });
-      if (en.blindTimer && en.blindTimer > 0) badges.push({ label: 'AREN', color: '#f59e0b' });
-      if (en.poisonTimer > 0) badges.push({ label: 'VEN', color: '#4ade80' });
-      if (badges.length > 0) {
-        const shown = badges.slice(0, 3);
-        const eDef = ENEMIES[en.defId];
-        const by = en.y - eDef.height - 26;
-        const totalW = shown.length * 36 - 4;
-        ctx.save();
-        ctx.font = 'bold 8.5px "Inter", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        shown.forEach((b, idx) => {
-          const bx = en.x - totalW / 2 + idx * 36;
-          ctx.fillStyle = 'rgba(6, 15, 28, 0.88)';
-          ctx.strokeStyle = b.color;
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.roundRect(bx, by - 7, 32, 13, 3);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = b.color;
-          ctx.fillText(b.label, bx + 16, by);
-        });
-        ctx.restore();
+    // Enemies on land zones render directly; on sea zones they render in layered order around boats & player ship!
+    if (!curZ.isSeaZone) {
+      for (const en of this.enemies) {
+        this.drawSingleEnemy(ctx, en, w);
       }
     }
 
-    // Enemy Pirate Boats & Sea King World Boss — STRICTLY in Sea Zones (mar_1..mar_6), NEVER on land islands!
+    // Enemy Pirate War Galleons, Floating Crates, Sea King & Kraken — STRICTLY in Sea Zones (mar_1..mar_6)!
     if (curZ.isSeaZone) {
+      // Atmospheric sea storm overlay & slanted rain streaks
+      if (this.seaStorm.active) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(15,23,42,0.28)';
+        ctx.fillRect(this.camX - 20, 0, w + 40, h);
+        ctx.strokeStyle = 'rgba(186,230,253,0.42)';
+        ctx.lineWidth = 1.4;
+        const rainSlant = this.seaStorm.dir * 26;
+        ctx.beginPath();
+        for (let i = 0; i < 64; i++) {
+          const rx = this.camX + ((i * 89 + this.time * (this.seaStorm.dir * 280)) % (w + 160) + (w + 160)) % (w + 160) - 80;
+          const ry = ((i * 67 + this.time * 540) % (h + 60)) - 30;
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx + rainSlant, ry + 34);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Floating shipwreck barrels & golden chests
+      for (const c of this.seaCrates) {
+        if (c.x < this.camX - 100 || c.x > this.camX + w + 100) continue;
+        drawSeaCrate(ctx, c.x, SEA_Y + 4, c.kind, this.time, c.bobSeed);
+      }
+      // Redesigned Enemy Pirate War Galleons & Ghost Galleons (crewCount: 0 because REAL crew render ON TOP right after!)
       for (const b of this.boats) {
         if (b.hp <= 0) continue;
-        drawShipSprite(ctx, 2, b.x, SEA_Y, b.dir > 0 ? 1 : -1, true, this.time, 0.55);
+        if (b.x < this.camX - 220 || b.x > this.camX + w + 220) continue;
+        drawShipSprite(ctx, 2, b.x, SEA_Y, b.dir > 0 ? 1 : -1, true, this.time, 0.55, {
+          crewCount: 0,
+          boarding: b.boardingTimer > 0,
+          isGhost: Boolean(b.isGhost),
+          muzzleFlash: b.muzzleFlash,
+        });
         ctx.save();
-        ctx.fillStyle = 'rgba(2,6,23,0.8)';
-        ctx.fillRect(b.x - 36, SEA_Y - 76, 72, 9);
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(b.x - 35, SEA_Y - 75, Math.max(2, 70 * (b.hp / b.maxHp)), 7);
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
+        ctx.fillStyle = b.isGhost ? '#5eead4' : '#fca5a5';
+        ctx.fillText(
+          b.isGhost
+            ? `Galeón Fantasma · ${b.crewOnDeck} trip.`
+            : `Galeón Pirata · ${b.crewOnDeck} trip.`,
+          b.x,
+          SEA_Y - 162,
+        );
+        ctx.fillStyle = 'rgba(2,6,23,0.85)';
+        ctx.fillRect(b.x - 46, SEA_Y - 156, 92, 9);
+        ctx.fillStyle = b.isGhost ? '#14b8a6' : '#ef4444';
+        ctx.fillRect(b.x - 45, SEA_Y - 155, Math.max(2, 90 * (b.hp / b.maxHp)), 7);
         ctx.restore();
+      }
+      // Render enemies mounted ON enemy galleon decks + swimming/airborne raiders right on top of boats & water!
+      for (const en of this.enemies) {
+        if (en.onPlayerShip) continue;
+        this.drawSingleEnemy(ctx, en, w);
       }
       if (this.seaKing.active && this.seaKing.zoneId === curZ.id) {
         drawSeaKing(ctx, this.seaKing.x, SEA_Y + 8, this.seaKing.hp, this.seaKing.maxHp, this.time, {
@@ -5307,6 +7000,15 @@ export class GranLineaEngine {
           dir: this.seaKing.dir,
           variant: this.seaKing.zoneId,
           attackAnim: this.seaKing.attackAnim,
+        });
+      }
+      if (this.kraken.active && this.kraken.zoneId === curZ.id) {
+        drawKraken(ctx, this.kraken.x, SEA_Y + 8, this.kraken.hp, this.kraken.maxHp, this.time, {
+          aggro: this.kraken.aggro,
+          hitFlash: this.kraken.hitFlash > 0,
+          enraged: this.kraken.hp < this.kraken.maxHp * 0.5,
+          dir: this.kraken.dir,
+          attackAnim: this.kraken.attackAnim,
         });
       }
     }
@@ -5396,11 +7098,28 @@ export class GranLineaEngine {
       ctx.restore();
     }
 
-    // Remote Online Players in the SAME zone (wearing their real equipped gear!)
+    // Remote Online Players in the SAME zone (smooth interpolation, real ship, real equipment, Haki/Fruit/Phoenix auras!)
     if (this.settings.showOtherPlayers) {
       for (const rp of this.remotePlayers) {
         if (rp.zoneId !== curZ.id) continue;
-        if (rp.x < this.camX - 120 || rp.x > this.camX + w + 120) continue;
+        // Smooth lerp movement so remote players glide cleanly instead of teleporting every tick
+        let rpPos = this.remotePlayerPos.get(rp.id);
+        if (!rpPos || Math.hypot(rp.x - rpPos.x, rp.y - rpPos.y) > 360) {
+          rpPos = { x: rp.x, y: rp.y, swingTimer: rp.swinging ? 0.22 : 0 };
+        } else {
+          rpPos.x += (rp.x - rpPos.x) * 0.28;
+          rpPos.y += (rp.y - rpPos.y) * 0.28;
+          if (rp.swinging) rpPos.swingTimer = Math.max(rpPos.swingTimer, 0.16);
+          else rpPos.swingTimer = Math.max(0, rpPos.swingTimer - 0.016);
+        }
+        this.remotePlayerPos.set(rp.id, rpPos);
+        if (rpPos.x < this.camX - 160 || rpPos.x > this.camX + w + 160) continue;
+
+        if (rp.onShip && curZ.isSeaZone) {
+          const clampedTier = Math.min(4, Math.max(1, Math.round(rp.shipTier || 1))) as ShipTier;
+          drawShipSprite(ctx, clampedTier, rpPos.x, SEA_Y, rp.facing, false, this.time, rp.moving ? 0.65 : 0);
+        }
+
         const syntheticEquip: PlayerData['equipment'] = {};
         (['arma', 'sombrero', 'abrigo', 'pantalon', 'botas', 'amuleto'] as EquipSlot[]).forEach((slot) => {
           const ev = rp.equipment?.[slot];
@@ -5433,31 +7152,33 @@ export class GranLineaEngine {
           equipment: syntheticEquip,
         };
         drawChibiPlayer(ctx, syntheticPlayer, {
-          x: rp.x,
-          y: rp.y,
+          x: rpPos.x,
+          y: rpPos.y,
           facing: rp.facing,
           walkPhase: rp.moving ? this.time * 9 : 0,
           moving: rp.moving,
           vy: 0,
           squashX: 1,
           squashY: 1,
-          swingTimer: rp.swinging ? 0.16 : 0,
+          swingTimer: rpPos.swingTimer,
           combo: 1,
           invulnTimer: 0,
-          armaduraActive: false,
-          observacionCharges: 0,
-          awakened: false,
-          fruitAwakened: false,
-          zActiveFruit: null,
+          armaduraActive: Boolean(rp.armaduraActive),
+          armaduraStage: rp.armaduraStage || 1,
+          observacionCharges: rp.observacionActive ? 1 : 0,
+          awakened: Boolean(rp.awakened),
+          fruitAwakened: Boolean(rp.fruitAwakened),
+          zActiveFruit: rp.zActiveFruit || null,
           inWater: false,
           isSeparate: false,
-          groundY: curZ.groundY,
+          groundY: curZ.isSeaZone ? SEA_Y - 14 : curZ.groundY,
           time: this.time,
           emote: this.settings.showEmotes && rp.emote && Date.now() < rp.emoteUntil ? rp.emote : null,
+          phoenixFormTimer: rp.phoenixActive ? 5 : 0,
         });
         // Remote Captain Formación Dúo aura
         if (rp.isFused) {
-          drawFusionAura(ctx, rp.x, rp.y, rp.fusedTier || 'NORMAL', this.time);
+          drawFusionAura(ctx, rpPos.x, rpPos.y, rp.fusedTier || 'NORMAL', this.time);
         }
         // Remote Disciple / Grumete with smooth lerp interpolation, gear, fruit aura & legendary auras
         if (rp.disciple && !rp.isFused && rp.disciple.mode !== 'HIDE') {
@@ -5509,14 +7230,30 @@ export class GranLineaEngine {
         } else {
           this.remoteDisciplePos.delete(rp.id);
         }
-        if (this.settings.showRemoteNames) {
+        const isDuelRival = this.duelOpponentId === rp.id;
+        if (this.settings.showRemoteNames || isDuelRival) {
           ctx.save();
           ctx.font = 'bold 11px "Inter", sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillStyle = 'rgba(2,6,23,0.75)';
-          ctx.fillRect(rp.x - 48, rp.y - 84, 96, 16);
-          ctx.fillStyle = '#38bdf8';
-          ctx.fillText(`Nv.${rp.level} ${rp.name}`, rp.x, rp.y - 72);
+          const tag = isDuelRival ? `⚔ ${rp.name}` : `Nv.${rp.level} ${rp.name}`;
+          const tw = Math.max(82, ctx.measureText(tag).width + 16);
+          ctx.fillStyle = isDuelRival ? 'rgba(127,29,29,0.88)' : 'rgba(2,6,23,0.75)';
+          ctx.fillRect(rpPos.x - tw / 2, rpPos.y - 84, tw, 16);
+          if (isDuelRival) {
+            ctx.strokeStyle = '#ef4444';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(rpPos.x - tw / 2, rpPos.y - 84, tw, 16);
+          }
+          ctx.fillStyle = isDuelRival ? '#fecaca' : '#38bdf8';
+          ctx.fillText(tag, rpPos.x, rpPos.y - 72);
+          // Mini HP bar above duel rival or party mate
+          if (isDuelRival || (this.myPartyId && rp.partyId === this.myPartyId)) {
+            const hpPct = Math.max(0, Math.min(1, rp.hp / Math.max(1, rp.maxHp)));
+            ctx.fillStyle = 'rgba(0,0,0,0.75)';
+            ctx.fillRect(rpPos.x - 32, rpPos.y - 91, 64, 5);
+            ctx.fillStyle = isDuelRival ? '#ef4444' : '#4ade80';
+            ctx.fillRect(rpPos.x - 31, rpPos.y - 90, 62 * hpPct, 3);
+          }
           ctx.restore();
         }
       }
@@ -5569,6 +7306,10 @@ export class GranLineaEngine {
         ctx.fillText('[E] Soltar Timón', this.shipX, SEA_Y - 104);
         ctx.restore();
       }
+      // Draw enemies boarding right ON TOP of the player's ship deck!
+      for (const en of this.enemies) {
+        if (en.onPlayerShip) this.drawSingleEnemy(ctx, en, w);
+      }
     }
 
     if (this.player.disciple?.duoActiveUntil && this.player.disciple.duoActiveUntil > Date.now()) {
@@ -5585,9 +7326,11 @@ export class GranLineaEngine {
       squashX: this.pilotingShip ? 1 : this.squashX,
       squashY: this.pilotingShip ? 1 : this.squashY,
       swingTimer: this.swingTimer,
+      swingDuration: this.swingDuration,
       combo: this.combo,
       invulnTimer: this.invuln,
       armaduraActive: this.armaduraActive,
+      armaduraStage: getArmaduraProgress(this.player.armaduraXp).stage,
       observacionCharges: this.observacionCharges,
       awakened: this.awakenedTime > 0,
       fruitAwakened: this.isFruitAwakened(),
@@ -5619,24 +7362,36 @@ export class GranLineaEngine {
       ctx.restore();
     }
 
-    // Fading Slash Trail Arcs (Game Feel)
+    // Fading Slash Trail Arcs (distinct per 3-hit M1 combo!)
     for (const tr of this.slashTrails) {
       ctx.save();
       const a = Math.max(0, tr.life / tr.maxLife);
-      ctx.globalAlpha = a * 0.9;
+      const step = tr.comboStep || 1;
+      ctx.globalAlpha = a * 0.92;
       ctx.translate(tr.x, tr.y);
-      ctx.scale(tr.facing, 1);
+      ctx.scale(tr.facing, step === 2 ? -1 : 1);
       ctx.strokeStyle = tr.color;
-      ctx.lineWidth = 10 * a;
+      ctx.lineWidth = (step === 3 ? 14 : 10) * a;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(0, 0, tr.r, -Math.PI * 0.52, Math.PI * 0.45);
+      if (step === 3) {
+        ctx.arc(0, 0, tr.r, -Math.PI * 0.72, Math.PI * 0.62);
+      } else {
+        ctx.arc(0, 0, tr.r, -Math.PI * 0.54, Math.PI * 0.44);
+      }
       ctx.stroke();
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 4 * a;
+      ctx.lineWidth = (step === 3 ? 5 : 4) * a;
       ctx.beginPath();
-      ctx.arc(0, 0, tr.r + 2, -Math.PI * 0.44, Math.PI * 0.36);
+      ctx.arc(0, 0, tr.r + 3, step === 3 ? -Math.PI * 0.62 : -Math.PI * 0.44, step === 3 ? Math.PI * 0.5 : Math.PI * 0.36);
       ctx.stroke();
+      if (step === 3) {
+        ctx.strokeStyle = '#fb7185';
+        ctx.lineWidth = 3 * a;
+        ctx.beginPath();
+        ctx.arc(0, 0, tr.r - 10, -Math.PI * 0.55, Math.PI * 0.45);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -6026,6 +7781,84 @@ export class GranLineaEngine {
       ctx.fillStyle = '#7dd3fc';
       ctx.font = 'bold 10px "JetBrains Mono", monospace';
       ctx.fillText(`${Math.round(progress * 100)}%`, bx + barW / 2, by - 2);
+      ctx.restore();
+    }
+  }
+
+  private drawSingleEnemy(ctx: CanvasRenderingContext2D, en: EnemyInst, w: number) {
+    if (!en.alive) {
+      if (BOSS_DROP_TABLES[en.defId]) {
+        const def = ENEMIES[en.defId];
+        const z = this.currentZone;
+        ctx.save();
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(en.homeX - 32, z.groundY - 14, 64, 14);
+        ctx.fillStyle = '#fbbf24';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 12px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText(`${def.name}`, en.homeX, z.groundY - 40);
+        ctx.font = 'bold 15px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText(`Reaparece en ${Math.ceil(en.respawn)}s`, en.homeX, z.groundY - 22);
+        ctx.restore();
+      }
+      return;
+    }
+    if (en.x < this.camX - 160 || en.x > this.camX + w + 160) return;
+    const dyingProg = en.dyingTimer && en.dyingTimer > 0 && en.dyingMax && en.dyingMax > 0
+      ? Math.max(0, Math.min(1, 1 - en.dyingTimer / en.dyingMax))
+      : 0;
+    const eDef = ENEMIES[en.defId];
+    if (!eDef) return;
+    drawEnemySprite(ctx, eDef, en.x, en.y, en.facing, en.hp, en.maxHp, en.walkPhase, en.frozen, en.hitFlash, {
+      idleTime: en.idleTime ?? this.time,
+      hitRecoil: en.hitRecoil,
+      attackAnim: en.attackAnim,
+      skillAnim: en.skillAnim,
+      skillMax: en.skillMax,
+      skillKind: en.skillKind,
+      obsFlash: en.obsFlash,
+      logiaFlash: en.logiaFlash,
+      guardTimer: en.guardTimer,
+      guardMax: en.guardMax,
+      phase2: en.phase2,
+      dyingProgress: dyingProg,
+      race: en.race,
+      isSwimming: Boolean(en.isSwimming),
+      swimPhase: en.swimPhase,
+    });
+    // Floating compact status debuff badges over affected enemies
+    const badges: { label: string; color: string }[] = [];
+    if (en.burnTimer && en.burnTimer > 0) badges.push({ label: en.burnLabel === 'Llama Azul' ? 'FÉNIX' : 'QUEM', color: en.burnColor || '#fb923c' });
+    if (en.shockTimer && en.shockTimer > 0) badges.push({ label: 'RAYO', color: '#fde047' });
+    else if (en.frozen > 0) badges.push({ label: 'HIEL', color: '#67e8f9' });
+    if (en.bleedTimer && en.bleedTimer > 0) badges.push({ label: 'SANG', color: '#f87171' });
+    if (en.armorBreakTimer && en.armorBreakTimer > 0) badges.push({ label: 'FRAC', color: '#e2e8f0' });
+    if (en.vulnTimer && en.vulnTimer > 0) badges.push({ label: 'VULN', color: '#22d3ee' });
+    if (en.blindTimer && en.blindTimer > 0) badges.push({ label: 'AREN', color: '#f59e0b' });
+    if (en.poisonTimer > 0) badges.push({ label: 'VEN', color: '#4ade80' });
+    if (badges.length > 0) {
+      const shown = badges.slice(0, 3);
+      const raceMeta = RACE_META[en.race || 'humano'];
+      const hAdj = eDef.isBoss ? eDef.height : eDef.height * (raceMeta?.scaleMult ?? 1);
+      const by = en.y - hAdj - (en.race && en.race !== 'humano' ? 44 : 26) + (en.isSwimming ? 16 : 0);
+      const totalW = shown.length * 36 - 4;
+      ctx.save();
+      ctx.font = 'bold 8.5px "Inter", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      shown.forEach((b, idx) => {
+        const bx = en.x - totalW / 2 + idx * 36;
+        ctx.fillStyle = 'rgba(6, 15, 28, 0.88)';
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(bx, by - 7, 32, 13, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = b.color;
+        ctx.fillText(b.label, bx + 16, by);
+      });
       ctx.restore();
     }
   }

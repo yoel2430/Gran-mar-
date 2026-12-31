@@ -2,21 +2,28 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Anchor,
   Backpack,
+  Clock,
   Crown,
+  Flame,
   Gamepad2,
   Hammer,
   Map as MapIcon,
+  Moon,
   PawPrint,
   ScrollText,
   Settings,
   Shield,
   ShoppingBag,
   Sparkles,
+  Sun,
+  Sunrise,
+  Sunset,
   Swords,
   Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { AdminPanel } from './components/rpg/AdminPanel';
 import { MainMenu } from './components/rpg/MainMenu';
 import { OnlinePanel, OnlineTab } from './components/rpg/OnlinePanel';
 import { FruitIconCanvas, RpgModals } from './components/rpg/RpgModals';
@@ -24,25 +31,38 @@ import { SettingsModal } from './components/rpg/SettingsModal';
 import { TouchControls } from './components/rpg/TouchControls';
 import { retroAudio } from './rpg/audio';
 import {
+  CloudAccountMeta,
+  fetchCloudSave,
+  logoutCloudAccount,
+  saveCloudProgress,
+  subscribeAuthState,
+} from './rpg/accountService';
+import {
   AWAKENINGS,
   AWAKENING_REQ_BERRIES,
   AWAKENING_REQ_LEVEL,
   CLASSES,
+  DAILY_RUBY_REWARD,
   DEVIL_FRUITS,
   DISCIPLE_CLASSES,
   DISCIPLE_EQUIP_SLOTS,
   DISCIPLE_TIER_META,
+  GameClockState,
   INV_MAX,
   ITEM_TEMPLATES,
+  KRAKEN_MATERIAL_IDS,
   MAX_PLAYER_LEVEL,
   MAX_SKILL_LEVEL,
+  MYTHIC_RECIPES,
   PETS,
   QUESTS,
+  SACRED_RECIPES,
   SAVE_KEY_2D,
   SHIP_TIERS,
   SKILL_REQ_LEVELS,
   ZONES,
   ZONE_MAP,
+  applyAdminMaxUnlock,
   applyStoryQuestMigration,
   computeDerived,
   computeDiscipleDerived,
@@ -56,10 +76,14 @@ import {
   getBountyRank,
   getDiscipleGearReqOk,
   getDiscipleUpgradeCost,
+  getGameClock,
   getSafeZoneFor,
   getSkillProgress,
+  getTodayUtcKey,
   makeItem,
+  needsAdminMaxUnlock,
   rollBalancedBossGearDrop,
+  SACRED_WEAPON_BY_CLASS,
   skillMasteryReq,
   skillUpgradeCost,
   upgradeConfig,
@@ -176,7 +200,9 @@ function addItemToInventory(inv: ItemInstance[], newItem: ItemInstance): ItemIns
     newItem.kind === 'contrato_legendario_d' ||
     newItem.kind === 'contrato_legendario_haki' ||
     newItem.kind === 'invocador_secreto' ||
-    newItem.kind === 'brazalete_vinculo';
+    newItem.kind === 'brazalete_vinculo' ||
+    newItem.kind === 'material_raid' ||
+    newItem.kind === 'material_kraken';
   if (stackable) {
     const idx = inv.findIndex((i) => i.templateId === newItem.templateId);
     if (idx >= 0) {
@@ -229,9 +255,9 @@ const DEFAULT_HUD: HudState = {
   seaKingMaxHp: 18500,
   seaKingTimerSec: 300,
   krakenActive: false,
-  krakenHp: 24000,
-  krakenMaxHp: 24000,
-  krakenTimerSec: 150,
+  krakenHp: 230000,
+  krakenMaxHp: 230000,
+  krakenTimerSec: 3600,
   seaStormActive: false,
   bannerText: null,
   rareBanner: null,
@@ -267,8 +293,10 @@ export default function App() {
   const [onlineOpen, setOnlineOpen] = useState(false);
   const [onlineTab, setOnlineTab] = useState<OnlineTab>('eventos');
   const [wsConnected, setWsConnected] = useState(false);
+  const [onlineConnecting, setOnlineConnecting] = useState(true);
   const [remotePlayers, setRemotePlayers] = useState<RemotePlayerState[]>([]);
   const [worldEvents, setWorldEvents] = useState<WorldEventState[]>([]);
+  const [nextWorldBoss, setNextWorldBoss] = useState<{ bossKey: string; title: string; spawnsAt: number } | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [party, setParty] = useState<PartyState | null>(null);
   const [crews, setCrews] = useState<CrewSummary[]>([]);
@@ -297,10 +325,11 @@ export default function App() {
   const [pendingDiscipleFruit, setPendingDiscipleFruit] = useState<ItemInstance | null>(null);
   const [playerClientId] = useState(() => {
     try {
-      const existing = localStorage.getItem('gran_linea_client_id');
+      // Per-tab session ID so opening two tabs lets both players play & interact online without kicking each other!
+      const existing = sessionStorage.getItem('gran_linea_session_client_id');
       if (existing) return existing;
       const gen = `p_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      localStorage.setItem('gran_linea_client_id', gen);
+      sessionStorage.setItem('gran_linea_session_client_id', gen);
       return gen;
     } catch {
       return `p_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -315,33 +344,113 @@ export default function App() {
     cannon: false,
   });
 
+  const [cloudAccount, setCloudAccount] = useState<CloudAccountMeta | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [cloudSaveStatus, setCloudSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [gameClock, setGameClock] = useState<GameClockState>(() => getGameClock());
+  const serverClockOffsetRef = useRef<number>(0);
+  const cloudSaveTimerRef = useRef<number | null>(null);
+  const lastCloudSavedHashRef = useRef<string>('');
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GranLineaEngine | null>(null);
   const onlineRef = useRef<OnlineClient | null>(null);
   const playerRef = useRef<PlayerData | null>(null);
   playerRef.current = player;
 
-  // Persist player progress automatically in localStorage
+  // Live 24-hour global in-game clock (1 real hour = 24 in-game hours)
+  useEffect(() => {
+    const tick = () => {
+      setGameClock(getGameClock(Date.now() + serverClockOffsetRef.current));
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Restore cloud account session on startup (cross-device persistence via Firebase Auth + Firestore)
+  useEffect(() => {
+    let active = true;
+    const unsub = subscribeAuthState(async (user) => {
+      if (!active) return;
+      if (!user) {
+        setCloudAccount(null);
+        setAuthLoading(false);
+        return;
+      }
+      try {
+        const res = await fetchCloudSave(user.uid);
+        if (!active) return;
+        if (res) {
+          const migrated = applyStoryQuestMigration(res.player);
+          const clean =
+            res.account.isAdmin && needsAdminMaxUnlock(migrated.player)
+              ? applyAdminMaxUnlock(migrated.player)
+              : migrated.player;
+          if (res.account.isAdmin && clean !== migrated.player) {
+            void saveCloudProgress(res.account.uid, clean).catch(() => undefined);
+          }
+          setCloudAccount(res.account);
+          setSavedPlayer(clean);
+          try {
+            localStorage.setItem(SAVE_KEY_2D, JSON.stringify(clean));
+          } catch {
+            // Ignore localStorage quota
+          }
+          lastCloudSavedHashRef.current = JSON.stringify(clean);
+          setCloudSaveStatus('saved');
+        }
+      } catch (err) {
+        console.warn('No se pudo cargar la partida en la nube:', err);
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  // Persist player progress automatically in localStorage + debounced Firestore cloud auto-save
   useEffect(() => {
     if (!player) return;
+    const toSave: PlayerData = {
+      ...player,
+      zoneId: hud.zoneId,
+      x: hud.x,
+      y: hud.y,
+    };
+    let serialized = '';
     try {
-      const toSave: PlayerData = {
-        ...player,
-        zoneId: hud.zoneId,
-        x: hud.x,
-        y: hud.y,
-      };
-      localStorage.setItem(SAVE_KEY_2D, JSON.stringify(toSave));
+      serialized = JSON.stringify(toSave);
+      localStorage.setItem(SAVE_KEY_2D, serialized);
       setSavedPlayer(toSave);
     } catch {
       // Ignore quota errors
     }
     engineRef.current?.setPlayer(player);
-  }, [player, hud.zoneId, hud.x, hud.y]);
+
+    if (cloudAccount && serialized && serialized !== lastCloudSavedHashRef.current) {
+      if (cloudSaveTimerRef.current) window.clearTimeout(cloudSaveTimerRef.current);
+      setCloudSaveStatus('saving');
+      cloudSaveTimerRef.current = window.setTimeout(() => {
+        void saveCloudProgress(cloudAccount.uid, toSave)
+          .then(() => {
+            lastCloudSavedHashRef.current = serialized;
+            setCloudSaveStatus('saved');
+          })
+          .catch(() => {
+            setCloudSaveStatus('error');
+          });
+      }, 6000);
+    }
+  }, [player, hud.zoneId, hud.x, hud.y, cloudAccount]);
 
   useEffect(() => {
-    engineRef.current?.setModalOpen(modalTab !== null || onlineOpen || settingsOpen);
-  }, [modalTab, onlineOpen, settingsOpen]);
+    engineRef.current?.setModalOpen(modalTab !== null || onlineOpen || settingsOpen || adminOpen);
+  }, [modalTab, onlineOpen, settingsOpen, adminOpen]);
 
   // Persist & apply game settings live to engine, audio, and touch controls
   useEffect(() => {
@@ -374,6 +483,20 @@ export default function App() {
         if (r.berries) next.berries += r.berries;
         if (r.rubies) next.rubies += r.rubies;
         if (r.bounty) next.bounty += r.bounty;
+
+        // Daily login bonus: +2 Rubies claimed upon defeating any enemy nearby (once per UTC day)
+        if (r.enemyKilledId) {
+          const todayKey = getTodayUtcKey(Date.now() + serverClockOffsetRef.current);
+          if (next.dailyRubyDate !== todayKey) {
+            next.dailyRubyDate = todayKey;
+            next.rubies += DAILY_RUBY_REWARD;
+            retroAudio.coin();
+            engineRef.current?.showBanner(
+              `¡Recompensa diaria reclamada! +${DAILY_RUBY_REWARD} Rubíes por derrotar un enemigo.`,
+              4.2,
+            );
+          }
+        }
 
         // EXP with active pet XP bonus + Level Up (+5 stat points/level, capped at Lv. 120)
         if (r.exp && next.level < MAX_PLAYER_LEVEL) {
@@ -482,6 +605,7 @@ export default function App() {
     else if (npc.role === 'astillero') setModalTab('astillero');
     else if (npc.role === 'ray') setModalTab('stats');
     else if (npc.role === 'vegapunk') setModalTab('despertar');
+    else if (npc.role === 'raid') setModalTab('raid');
   }, []);
 
   useEffect(() => {
@@ -729,13 +853,22 @@ export default function App() {
       if (it) eqSummary[slot] = { slot, color: it.color, shape: it.shape, rarity: it.rarity, upgradeLevel: it.upgradeLevel };
     });
 
+    setOnlineConnecting(true);
     const client = new OnlineClient({
-      onConnection: setWsConnected,
+      onConnection: (connected) => {
+        setWsConnected(connected);
+        if (connected) setOnlineConnecting(false);
+      },
       onWorldInit: (data) => {
         setRemotePlayers(data.players);
         setCrews(data.crews);
         setMyCrew(data.myCrew);
         setWorldEvents(data.events);
+        if (data.nextWorldBoss !== undefined) setNextWorldBoss(data.nextWorldBoss);
+        if (typeof data.serverNow === 'number') {
+          serverClockOffsetRef.current = data.serverNow - Date.now();
+          setGameClock(getGameClock(Date.now() + serverClockOffsetRef.current));
+        }
         setChatMessages(data.chatHistory);
         setParty(data.myParty);
       },
@@ -768,21 +901,48 @@ export default function App() {
         engineRef.current?.setMyPartyId(nextParty?.id || null);
       },
       onPartyInvite: (data) => setPendingInvite({ kind: 'party', ...data }),
-      onEventsUpdate: setWorldEvents,
+      onEventsUpdate: (events, nextBoss) => {
+        setWorldEvents(events);
+        if (nextBoss !== undefined) setNextWorldBoss(nextBoss);
+      },
       onEventCompleted: (data) => {
         if (data.wonReward) {
-          const dropId = rollBalancedBossGearDrop(playerRef.current?.level || 20, data.kind === 'world_boss');
+          const lvl = playerRef.current?.level || 20;
+          const isWorldBoss = data.kind === 'world_boss';
+          const dropId = rollBalancedBossGearDrop(lvl, isWorldBoss);
           handleGainReward({
             berries: data.rewardBerries,
             rubies: data.rewardRubies,
             exp: data.rewardExp,
-            bounty: data.kind === 'world_boss' ? 8500 : 3500,
+            bounty: isWorldBoss ? 25000 : 3500,
             itemTemplateId: dropId,
           });
-          engineRef.current?.showBanner(
-            `¡${data.title} derrotado! +฿${data.rewardBerries.toLocaleString('es-ES')}, ${data.rewardRubies} Rubíes y equipo aleatorio.`,
-            5
-          );
+          if (isWorldBoss) {
+            const stoneId = lvl >= 55 ? 'piedra_mejora_3' : 'piedra_mejora_2';
+            if (ITEM_TEMPLATES[stoneId]) {
+              handleGainReward({ item: makeItem(stoneId, 2) });
+            }
+            if (ITEM_TEMPLATES.polvo_protector) {
+              handleGainReward({ item: makeItem('polvo_protector', 1) });
+            }
+            if (Math.random() < 0.15) {
+              const contractId = Math.random() < 0.5 ? 'contrato_legendario_d' : 'contrato_legendario_haki';
+              if (ITEM_TEMPLATES[contractId]) {
+                handleGainReward({ item: makeItem(contractId, 1) });
+              }
+            }
+            const rubyTxt = data.rewardRubies > 0 ? `, ${data.rewardRubies} Rubíes` : '';
+            engineRef.current?.showBanner(
+              `¡${data.title} derrotado! +฿${data.rewardBerries.toLocaleString('es-ES')}${rubyTxt}, equipo Épico/Legendario, piedras y Polvo Protector.`,
+              6
+            );
+          } else {
+            const rubyTxt = data.rewardRubies > 0 ? `, ${data.rewardRubies} Rubíes` : '';
+            engineRef.current?.showBanner(
+              `¡${data.title} derrotado! +฿${data.rewardBerries.toLocaleString('es-ES')}${rubyTxt} y equipo aleatorio.`,
+              5
+            );
+          }
         } else {
           engineRef.current?.showBanner(`${data.title} en ${data.zoneName} fue derrotado.`, 3.2);
         }
@@ -872,9 +1032,16 @@ export default function App() {
       equipment: eqSummary,
     });
 
+    const failTimer = window.setTimeout(() => setOnlineConnecting(false), 3500);
+    const onUnload = () => client.disconnect();
+    window.addEventListener('beforeunload', onUnload);
+
     return () => {
+      window.clearTimeout(failTimer);
+      window.removeEventListener('beforeunload', onUnload);
       client.disconnect();
       onlineRef.current = null;
+      setWsConnected(false);
     };
   }, [isPlaying, playerClientId, handleGainReward]);
 
@@ -897,11 +1064,106 @@ export default function App() {
     engineRef.current?.setWorldEvents(worldEvents);
   }, [worldEvents]);
 
-  const handleStartNew = (p: PlayerData) => {
+  const handleStartNew = (p: PlayerData, account?: CloudAccountMeta) => {
     retroAudio.unlock();
-    setPlayer(p);
+    const initial =
+      account?.isAdmin && needsAdminMaxUnlock(p) ? applyAdminMaxUnlock(p) : p;
+    if (account) {
+      setCloudAccount(account);
+      lastCloudSavedHashRef.current = JSON.stringify(initial);
+      setCloudSaveStatus('saved');
+      if (initial !== p) {
+        void saveCloudProgress(account.uid, initial).catch(() => undefined);
+        pendingStoryRelocationBanner =
+          '¡Cuenta Admin verificada! Todo desbloqueado y Nivel Máximo 120.';
+      }
+    }
+    try {
+      localStorage.setItem(SAVE_KEY_2D, JSON.stringify(initial));
+    } catch {
+      // Ignore
+    }
+    setSavedPlayer(initial);
+    setPlayer(initial);
     setModalTab(null);
   };
+
+  const handleLoginSuccess = (loaded: PlayerData, account: CloudAccountMeta) => {
+    retroAudio.unlock();
+    const migrated = applyStoryQuestMigration(loaded);
+    const clean =
+      account.isAdmin && needsAdminMaxUnlock(migrated.player)
+        ? applyAdminMaxUnlock(migrated.player)
+        : migrated.player;
+    if (account.isAdmin && clean !== migrated.player) {
+      void saveCloudProgress(account.uid, clean).catch(() => undefined);
+      pendingStoryRelocationBanner =
+        '¡Cuenta Admin verificada! Todo desbloqueado y Nivel Máximo 120.';
+    }
+    const z = ZONE_MAP[clean.zoneId] || ZONES[0];
+    setCloudAccount(account);
+    lastCloudSavedHashRef.current = JSON.stringify(clean);
+    setCloudSaveStatus('saved');
+    setSavedPlayer(clean);
+    try {
+      localStorage.setItem(SAVE_KEY_2D, JSON.stringify(clean));
+    } catch {
+      // Ignore
+    }
+    setHud((prev) => ({
+      ...prev,
+      zoneId: z.id,
+      zoneName: z.name,
+      isSafeZone: z.isSafeZone,
+      x: clean.x,
+      y: clean.y,
+    }));
+    setPlayer(clean);
+    setModalTab(null);
+  };
+
+  const handleSaveCloudNow = useCallback(async () => {
+    if (!cloudAccount || !playerRef.current) return;
+    if (cloudSaveTimerRef.current) window.clearTimeout(cloudSaveTimerRef.current);
+    const snapshot: PlayerData = {
+      ...playerRef.current,
+      zoneId: hud.zoneId,
+      x: hud.x,
+      y: hud.y,
+    };
+    setCloudSaveStatus('saving');
+    try {
+      await saveCloudProgress(cloudAccount.uid, snapshot);
+      lastCloudSavedHashRef.current = JSON.stringify(snapshot);
+      setCloudSaveStatus('saved');
+      engineRef.current?.showBanner('¡Progreso guardado en la nube!', 2.6);
+    } catch {
+      setCloudSaveStatus('error');
+      engineRef.current?.showBanner('No se pudo guardar en la nube. Inténtalo de nuevo.', 3.2);
+    }
+  }, [cloudAccount, hud.zoneId, hud.x, hud.y]);
+
+  const handleLogoutAccount = useCallback(async () => {
+    if (cloudAccount && playerRef.current) {
+      try {
+        if (cloudSaveTimerRef.current) window.clearTimeout(cloudSaveTimerRef.current);
+        await saveCloudProgress(cloudAccount.uid, {
+          ...playerRef.current,
+          zoneId: hud.zoneId,
+          x: hud.x,
+          y: hud.y,
+        });
+      } catch {
+        // Proceed with sign-out even if offline
+      }
+    }
+    await logoutCloudAccount();
+    setCloudAccount(null);
+    setCloudSaveStatus('idle');
+    lastCloudSavedHashRef.current = '';
+    setModalTab(null);
+    setPlayer(null);
+  }, [cloudAccount, hud.zoneId, hud.x, hud.y]);
 
   const handleContinue = () => {
     if (!savedPlayer) return;
@@ -1120,6 +1382,122 @@ export default function App() {
     });
   };
 
+  const handleEnterRaid = useCallback(() => {
+    setModalTab(null);
+    setActiveNpcRole(null);
+    engineRef.current?.enterRaidMarineford();
+  }, []);
+
+  const handleLeaveRaid = useCallback(() => {
+    engineRef.current?.leaveRaidMarineford();
+  }, []);
+
+  const handleCraftMythic = useCallback((recipeId: string) => {
+    const recipe = MYTHIC_RECIPES.find((r) => r.id === recipeId);
+    if (!recipe) return;
+    const tpl = ITEM_TEMPLATES[recipe.resultTemplateId];
+    if (!tpl) return;
+    setPlayer((prev) => {
+      if (!prev) return prev;
+      if (prev.berries < recipe.berries) {
+        engineRef.current?.showBanner(`Necesitas ฿ ${recipe.berries.toLocaleString('es-ES')} para forjar ${tpl.name}.`, 3.0);
+        return prev;
+      }
+      for (const req of recipe.materials) {
+        const have = prev.inventory
+          .filter((i) => i.templateId === req.templateId)
+          .reduce((sum, i) => sum + i.qty, 0);
+        if (have < req.qty) {
+          const matName = ITEM_TEMPLATES[req.templateId]?.name || req.templateId;
+          engineRef.current?.showBanner(`Te falta ${matName} (${have}/${req.qty}).`, 3.0);
+          return prev;
+        }
+      }
+      let nextInv = [...prev.inventory];
+      for (const req of recipe.materials) {
+        let rem = req.qty;
+        nextInv = nextInv
+          .map((item) => {
+            if (item.templateId !== req.templateId || rem <= 0) return item;
+            if (item.qty > rem) {
+              const updated = { ...item, qty: item.qty - rem };
+              rem = 0;
+              return updated;
+            }
+            rem -= item.qty;
+            return null;
+          })
+          .filter((x): x is ItemInstance => x !== null);
+      }
+      if (nextInv.length >= INV_MAX) {
+        engineRef.current?.showBanner('Tu mochila está llena. Libera un espacio antes de forjar.', 3.2);
+        return prev;
+      }
+      const crafted = makeItem(recipe.resultTemplateId, 1);
+      nextInv = addItemToInventory(nextInv, crafted);
+      retroAudio.levelUp();
+      engineRef.current?.showBanner(`¡Forjaste ${tpl.name} (Mítico)!`, 4.2);
+      return {
+        ...prev,
+        berries: prev.berries - recipe.berries,
+        inventory: nextInv,
+      };
+    });
+  }, []);
+
+  const handleCraftSacred = useCallback((recipeId: string) => {
+    const recipe = SACRED_RECIPES.find((r) => r.id === recipeId);
+    if (!recipe) return;
+    const tpl = ITEM_TEMPLATES[recipe.resultTemplateId];
+    if (!tpl) return;
+    setPlayer((prev) => {
+      if (!prev) return prev;
+      if (prev.berries < recipe.berries) {
+        engineRef.current?.showBanner(`Necesitas ฿ ${recipe.berries.toLocaleString('es-ES')} para forjar ${tpl.name}.`, 3.0);
+        return prev;
+      }
+      for (const req of recipe.materials) {
+        const have = prev.inventory
+          .filter((i) => i.templateId === req.templateId)
+          .reduce((sum, i) => sum + i.qty, 0);
+        if (have < req.qty) {
+          const matName = ITEM_TEMPLATES[req.templateId]?.name || req.templateId;
+          engineRef.current?.showBanner(`Te falta ${matName} (${have}/${req.qty}).`, 3.2);
+          return prev;
+        }
+      }
+      let nextInv = [...prev.inventory];
+      for (const req of recipe.materials) {
+        let rem = req.qty;
+        nextInv = nextInv
+          .map((item) => {
+            if (item.templateId !== req.templateId || rem <= 0) return item;
+            if (item.qty > rem) {
+              const updated = { ...item, qty: item.qty - rem };
+              rem = 0;
+              return updated;
+            }
+            rem -= item.qty;
+            return null;
+          })
+          .filter((x): x is ItemInstance => x !== null);
+      }
+      if (nextInv.length >= INV_MAX) {
+        engineRef.current?.showBanner('Tu mochila está llena. Libera un espacio antes de forjar.', 3.2);
+        return prev;
+      }
+      const crafted = makeItem(recipe.resultTemplateId, 1);
+      nextInv = addItemToInventory(nextInv, crafted);
+      retroAudio.levelUp();
+      engineRef.current?.showBanner(`¡FORJASTE ${tpl.name.toUpperCase()} (TESORO SAGRADO)!`, 5.2);
+      return {
+        ...prev,
+        berries: prev.berries - recipe.berries,
+        inventory: nextInv,
+      };
+    });
+  }, []);
+
   const useItem = (it: ItemInstance) => {
     const curCheck = playerRef.current;
     if (curCheck && it.levelReq && curCheck.level < it.levelReq) {
@@ -1165,18 +1543,10 @@ export default function App() {
     }
 
     if (it.kind === 'invocador_secreto') {
-      const summoned = engineRef.current?.summonSecretBossNow(true);
-      if (summoned) {
-        setPlayer((prev) => {
-          if (!prev) return prev;
-          const idx = prev.inventory.findIndex((x) => x.uid === it.uid);
-          if (idx < 0) return prev;
-          const inv = [...prev.inventory];
-          if (inv[idx].qty > 1) inv[idx] = { ...inv[idx], qty: inv[idx].qty - 1 };
-          else inv.splice(idx, 1);
-          return { ...prev, inventory: inv };
-        });
-      }
+      engineRef.current?.showBanner(
+        'Los Jefes Especiales ya no se invocan: aparecen por rotación cada 20 min en cualquier zona de combate. Puedes vender esta brújula por Berries.',
+        4.2,
+      );
       return;
     }
 
@@ -1673,8 +2043,14 @@ export default function App() {
     return (
       <MainMenu
         savedPlayer={savedPlayer}
+        cloudAccount={cloudAccount}
+        authLoading={authLoading}
         onContinue={handleContinue}
         onStartNew={handleStartNew}
+        onLoginSuccess={handleLoginSuccess}
+        onLogout={() => {
+          void handleLogoutAccount();
+        }}
         onImportJson={handleImportJson}
         onExportJson={handleExportJson}
       />
@@ -1784,6 +2160,19 @@ export default function App() {
               <span className="text-[#38bdf8] font-bold">+{player.statPoints} pts</span>
             )}
           </div>
+          {(() => {
+            const todayKey = getTodayUtcKey(Date.now() + serverClockOffsetRef.current);
+            const claimedToday = player.dailyRubyDate === todayKey;
+            return (
+              <div className="text-[10.5px] font-semibold flex items-center justify-between">
+                {claimedToday ? (
+                  <span className="text-[#94a3b8]">Rubíes diarios: 2/2 ✓</span>
+                ) : (
+                  <span className="text-[#fda4af]">+2 Rubíes diarios: derrota 1 enemigo</span>
+                )}
+              </div>
+            );
+          })()}
           <div className="flex items-center justify-between border-t border-white/15 pt-1 text-xs font-mono-num">
             <span className={`font-bold ${hud.underpoweredZone ? 'text-[#fb923c]' : 'text-[#4ade80]'}`}>
               Poder: {(hud.playerPower ?? computePower(player)).toLocaleString('es-ES')}
@@ -1934,6 +2323,19 @@ export default function App() {
       {/* Top-Right Controls & Quest Tracker */}
       <div className={`fixed top-3 right-3 z-20 flex flex-col items-end gap-2 w-80 origin-top-right transition-transform ${uiScaleCls}`}>
         <div className="flex flex-wrap justify-end items-center gap-1.5">
+          <div
+            className="px-2.5 py-1.5 rounded-md border border-[#38bdf8]/45 bg-[#071525]/95 text-[#e0f2fe] text-xs font-bold flex items-center gap-1.5 font-mono-num shadow"
+            title="Horario global del mundo (24h · 1 día del juego = 1 hora real)"
+          >
+            {gameClock.phase === 'dia' && <Sun className="w-3.5 h-3.5 text-[#fde047]" />}
+            {gameClock.phase === 'noche' && <Moon className="w-3.5 h-3.5 text-[#a5b4fc]" />}
+            {gameClock.phase === 'alba' && <Sunrise className="w-3.5 h-3.5 text-[#fdba74]" />}
+            {gameClock.phase === 'ocaso' && <Sunset className="w-3.5 h-3.5 text-[#fb7185]" />}
+            <span>{gameClock.formatted}</span>
+            <span className="text-[10px] font-sans font-semibold text-[#94a3b8] uppercase tracking-wider">
+              {gameClock.phaseLabel}
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -1943,6 +2345,7 @@ export default function App() {
             className="px-2.5 py-1.5 rounded-md border border-[#fbbf24]/70 bg-[#2a1d06]/95 text-[#fde047] text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:brightness-110"
             title="Eventos y Jefes Mundiales"
           >
+            <Clock className="w-3.5 h-3.5 text-[#fbbf24]" />
             <span>Eventos ({worldEvents.length})</span>
           </button>
           <button
@@ -1955,8 +2358,25 @@ export default function App() {
             title="Chat, Jugadores, Grupo y Tripulación"
           >
             <Users className="w-3.5 h-3.5 text-[#38bdf8]" />
-            <span>{wsConnected ? `Online: ${remotePlayers.length + 1}` : 'Offline'}</span>
+            <span>
+              {wsConnected
+                ? `Online: ${remotePlayers.length + 1}`
+                : onlineConnecting
+                  ? 'Conectando...'
+                  : 'Reintentar'}
+            </span>
           </button>
+          {cloudAccount?.isAdmin && (
+            <button
+              type="button"
+              onClick={() => setAdminOpen(true)}
+              className="px-2.5 py-1.5 rounded-md border border-[#fde047] bg-[#3b2a08]/95 text-[#fde047] text-xs font-black flex items-center gap-1.5 cursor-pointer hover:brightness-115 shadow"
+              title="Panel de Administrador"
+            >
+              <Crown className="w-3.5 h-3.5" />
+              <span>Admin</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
@@ -2044,10 +2464,10 @@ export default function App() {
               ? `¡Rey Marino ACTIVO en ${hud.seaKingZoneName || 'Ruta Marina'}!`
               : `Rey Marino en ${Math.floor(hud.seaKingTimerSec / 60)}m ${hud.seaKingTimerSec % 60}s`}
           </div>
-          <div className="border-t border-white/15 pt-1.5 text-[#e879f9] font-mono-num text-[11.5px] font-semibold">
+          <div className="border-t border-white/15 pt-1.5 text-[#fef08a] font-mono-num text-[11.5px] font-semibold">
             {hud.krakenActive
               ? `¡Kraken Abisal ACTIVO en ${hud.krakenZoneName || 'Ruta Marina'}!`
-              : `Kraken Abisal en ${Math.floor((hud.krakenTimerSec ?? 150) / 60)}m ${(hud.krakenTimerSec ?? 150) % 60}s`}
+              : `Kraken Abisal en ${Math.floor((hud.krakenTimerSec ?? 3600) / 60)}m ${String((hud.krakenTimerSec ?? 3600) % 60).padStart(2, '0')}s`}
           </div>
           {hud.seaStormActive && (
             <div className="border-t border-white/15 pt-1.5 text-[#7dd3fc] text-[11.5px] font-semibold">
@@ -2101,6 +2521,34 @@ export default function App() {
                 style={{ width: `${Math.max(0, (hud.bossBar.hp / hud.bossBar.maxHp) * 100)}%` }}
               />
             </div>
+          </div>
+        )}
+        {hud.raid?.active && (
+          <div className="w-full max-w-md rounded-xl border-2 border-[#fb7185]/80 bg-[#2a0914]/92 px-4 py-2.5 shadow-2xl flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Flame className="w-5 h-5 text-[#fb923c] shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-black uppercase tracking-wider text-[#fda4af]">
+                  Raid Marineford · Oleada {hud.raid.wave}/{hud.raid.maxWaves}
+                </div>
+                <div className="text-xs font-bold text-[#fef3c7] truncate">
+                  {hud.raid.cleared
+                    ? '¡Raid completada! Recoge tu botín y regresa.'
+                    : hud.raid.enemiesLeft > 0
+                      ? `Enemigos restantes: ${hud.raid.enemiesLeft}`
+                      : hud.raid.nextWaveSec > 0
+                        ? `Siguiente oleada en ${hud.raid.nextWaveSec}s...`
+                        : 'Preparando siguiente oleada...'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleLeaveRaid}
+              className="px-2.5 py-1.5 rounded-lg border border-[#fb923c]/70 bg-[#431407] text-[11px] font-bold text-[#fed7aa] hover:bg-[#7c2d12] cursor-pointer shrink-0"
+            >
+              Salir a Marineford
+            </button>
           </div>
         )}
         {hud.bannerText && (
@@ -2486,13 +2934,15 @@ export default function App() {
               (nextTab === 'herrero' && activeNpcRole === 'herrero') ||
               (nextTab === 'tienda' && activeNpcRole === 'tienda') ||
               (nextTab === 'astillero' && activeNpcRole === 'astillero') ||
-              (nextTab === 'despertar' && activeNpcRole === 'vegapunk');
+              (nextTab === 'despertar' && activeNpcRole === 'vegapunk') ||
+              (nextTab === 'raid' && activeNpcRole === 'raid');
             const isNpcTab =
               nextTab === 'misiones' ||
               nextTab === 'herrero' ||
               nextTab === 'tienda' ||
               nextTab === 'astillero' ||
-              nextTab === 'despertar';
+              nextTab === 'despertar' ||
+              nextTab === 'raid';
             if (isNpcTab && !npcTabAllowed) {
               engineRef.current?.showBanner('Debes acercarte e interactuar [E] con el NPC correspondiente.', 3.0);
               return;
@@ -2538,6 +2988,17 @@ export default function App() {
           onToggleDiscipleAutoStat={toggleDiscipleAutoStat}
           onFeedFruitToDisciple={feedFruitToDisciple}
           discipleHud={hud.disciple ?? null}
+          onEnterRaid={handleEnterRaid}
+          onCraftMythic={handleCraftMythic}
+          onCraftSacred={handleCraftSacred}
+          cloudAccount={cloudAccount}
+          cloudSaveStatus={cloudSaveStatus}
+          onSaveCloudNow={() => {
+            void handleSaveCloudNow();
+          }}
+          onLogoutAccount={() => {
+            void handleLogoutAccount();
+          }}
           onExportJson={handleExportJson}
           onImportJson={handleImportJson}
           onBackMenu={() => {
@@ -2904,11 +3365,20 @@ export default function App() {
         initialTab={onlineTab}
         onClose={() => setOnlineOpen(false)}
         connected={wsConnected}
+        onReconnect={() => {
+          setOnlineConnecting(true);
+          onlineRef.current?.forceReconnect();
+        }}
         myId={playerClientId}
         player={player}
         currentZoneId={hud.zoneId}
         remotePlayers={remotePlayers}
         worldEvents={worldEvents}
+        nextWorldBoss={nextWorldBoss}
+        krakenActive={hud.krakenActive}
+        krakenTimerSec={hud.krakenTimerSec}
+        krakenZoneName={hud.krakenZoneName}
+        gameClock={gameClock}
         chatMessages={chatMessages}
         party={party}
         crews={crews}
@@ -2939,6 +3409,121 @@ export default function App() {
         settings={settings}
         onChange={setSettings}
       />
+
+      {/* Verified Administrator Panel */}
+      {cloudAccount?.isAdmin && (
+        <AdminPanel
+          open={adminOpen}
+          onClose={() => setAdminOpen(false)}
+          player={player}
+          adminName={cloudAccount.displayName}
+          onUnlockAll={() => {
+            setPlayer((prev) => {
+              if (!prev) return prev;
+              const unlocked = applyAdminMaxUnlock(prev);
+              void saveCloudProgress(cloudAccount.uid, unlocked).catch(() => undefined);
+              return unlocked;
+            });
+            retroAudio.levelUp();
+            engineRef.current?.showBanner(
+              `¡TODO desbloqueado! Nv.${MAX_PLAYER_LEVEL}, Haki V, 11 Frutas, Set Sagrado +15 y materiales x99.`,
+              4.2,
+            );
+          }}
+          onSetClass={(classId) => {
+            setPlayer((prev) => {
+              if (!prev) return prev;
+              const weaponId = SACRED_WEAPON_BY_CLASS[classId];
+              const next: PlayerData = {
+                ...prev,
+                classId,
+                equipment: {
+                  ...prev.equipment,
+                  arma: weaponId ? makeItem(weaponId, 1, 15) : prev.equipment.arma,
+                },
+              };
+              const d = computeDerived(next);
+              next.hp = d.maxHp;
+              next.mp = d.maxMp;
+              return next;
+            });
+            engineRef.current?.showBanner(`Clase cambiada a ${CLASSES[classId].name} (+ Arma Sagrada +15).`, 2.6);
+          }}
+          onSetFruit={(fruitId) => {
+            setPlayer((prev) => {
+              if (!prev) return prev;
+              const allFruits = Object.keys(DEVIL_FRUITS) as (keyof typeof DEVIL_FRUITS)[];
+              const next: PlayerData = {
+                ...prev,
+                devilFruit: fruitId,
+                awakenedFruits: allFruits,
+              };
+              const d = computeDerived(next);
+              next.hp = Math.min(d.maxHp, Math.max(next.hp, d.maxHp));
+              next.mp = Math.min(d.maxMp, Math.max(next.mp, d.maxMp));
+              return next;
+            });
+            engineRef.current?.showBanner(
+              fruitId ? `Fruta equipada y despertada: ${DEVIL_FRUITS[fruitId].name}.` : 'Fruta del Diablo retirada.',
+              2.6,
+            );
+          }}
+          onAddResources={(opts) => {
+            setPlayer((prev) => {
+              if (!prev) return prev;
+              const next: PlayerData = { ...prev };
+              if (opts.berries) next.berries += opts.berries;
+              if (opts.rubies) next.rubies += opts.rubies;
+              if (opts.statPoints) next.statPoints += opts.statPoints;
+              if (opts.unlockHaki) next.hakiUnlocked = true;
+              if (opts.maxLevel) {
+                const gained = Math.max(0, MAX_PLAYER_LEVEL - next.level);
+                next.level = MAX_PLAYER_LEVEL;
+                next.exp = 0;
+                next.statPoints += gained * 5;
+                next.expNext = expForLevel(next.level);
+              } else if (opts.levels) {
+                const target = Math.min(MAX_PLAYER_LEVEL, next.level + opts.levels);
+                const gained = Math.max(0, target - next.level);
+                next.level = target;
+                next.statPoints += gained * 5;
+                next.expNext = expForLevel(next.level);
+              }
+              if (opts.heal || opts.levels || opts.maxLevel) {
+                const d = computeDerived(next);
+                next.hp = d.maxHp;
+                next.mp = d.maxMp;
+              }
+              return next;
+            });
+            engineRef.current?.showBanner('Acción de administrador aplicada.', 2.2);
+          }}
+          onGiveItem={(templateId, qty) => {
+            if (!ITEM_TEMPLATES[templateId]) return;
+            handleGainReward({ item: makeItem(templateId, qty) });
+            engineRef.current?.showBanner(`Entregado: ${ITEM_TEMPLATES[templateId].name} x${qty}`, 2.6);
+          }}
+          onGiveKrakenMaterials={() => {
+            for (const matId of KRAKEN_MATERIAL_IDS) {
+              if (ITEM_TEMPLATES[matId]) handleGainReward({ item: makeItem(matId, 10) });
+            }
+            engineRef.current?.showBanner('Entregados los 8 materiales del Kraken x10.', 3.2);
+          }}
+          onGiveRaidMaterials={() => {
+            for (const matId of ['esencia_llamas', 'nucleo_guerra', 'fragmento_mitico']) {
+              if (ITEM_TEMPLATES[matId]) handleGainReward({ item: makeItem(matId, 20) });
+            }
+            engineRef.current?.showBanner('Entregados materiales de Raid Mítico x20.', 3.2);
+          }}
+          onTeleport={(zoneId) => {
+            engineRef.current?.teleportToZone(zoneId);
+            engineRef.current?.showBanner(`Teletransportado a ${ZONE_MAP[zoneId]?.name || zoneId}.`, 2.6);
+          }}
+          onSpawnKraken={() => engineRef.current?.spawnKrakenNow()}
+          onSpawnSeaKing={() => engineRef.current?.spawnSeaKingNow()}
+          onSpawnWildFruit={() => engineRef.current?.spawnWildFruitNow()}
+        />
+      )}
     </div>
   );
 }

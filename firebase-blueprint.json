@@ -1,0 +1,129 @@
+{
+  "entities": {
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Unique character name reservation index ensuring no two players share the same name.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID that owns this unique character name.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nameKey": {
+          "type": "string",
+          "description": "Normalized lowercase unique key matching the document ID.",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name chosen by the player when creating the character.",
+          "minLength": 3,
+          "maxLength": 18
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the character name was permanently reserved."
+        }
+      },
+      "required": ["ownerUid", "nameKey", "displayName", "createdAt"]
+    },
+    "PlayerAccount": {
+      "title": "PlayerAccount",
+      "description": "Private cloud save document owned strictly by the authenticated player UID.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this account save.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nameKey": {
+          "type": "string",
+          "description": "Normalized unique character name linked to /usernames/{nameKey}.",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Character display name shown in game.",
+          "minLength": 3,
+          "maxLength": 18
+        },
+        "saveData": {
+          "type": "object",
+          "description": "Native Firestore map storing the player's RPG progress, stats, inventory, equipment, quests, and ship."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Save document schema version number."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest cloud save."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "nameKey",
+        "displayName",
+        "saveData",
+        "schemaVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Server-assigned administrator marker document granting access to the in-game Admin Panel.",
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "boolean",
+          "description": "Whether administrator access is currently enabled."
+        },
+        "label": {
+          "type": "string",
+          "description": "Optional display label for this administrator.",
+          "minLength": 1,
+          "maxLength": 40
+        }
+      },
+      "required": ["active"]
+    }
+  },
+  "firestore": {
+    "/usernames/{nameKey}": {
+      "schema": {
+        "$ref": "#/entities/UsernameReservation"
+      },
+      "description": "Unique character name lock collection. Public single-doc get enables availability checks without listing or exposing PII."
+    },
+    "/players/{uid}": {
+      "schema": {
+        "$ref": "#/entities/PlayerAccount"
+      },
+      "description": "Private cross-device player save data restricted strictly to the owning authenticated UID or verified administrators."
+    },
+    "/admins/{uid}": {
+      "schema": {
+        "$ref": "#/entities/AdminRole"
+      },
+      "description": "Read-self administrator role registry. Cannot be written from client SDKs."
+    }
+  }
+}

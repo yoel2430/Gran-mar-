@@ -3,6 +3,7 @@ import type {
   ChatMessage,
   CrewFull,
   CrewSummary,
+  NextWorldBossInfo,
   PartyState,
   RemotePlayerState,
   RemoteSkillEvent,
@@ -11,15 +12,19 @@ import type {
   ZoneId,
 } from './types';
 
+export type OnlineTransport = 'ws' | 'http' | 'offline';
+
 export interface OnlineCallbacks {
-  onConnection: (connected: boolean) => void;
+  onConnection: (connected: boolean, transport?: OnlineTransport) => void;
   onWorldInit: (data: {
     players: RemotePlayerState[];
     crews: CrewSummary[];
     myCrew: CrewFull | null;
     events: WorldEventState[];
+    nextWorldBoss?: NextWorldBossInfo | null;
     chatHistory: ChatMessage[];
     myParty: PartyState | null;
+    serverNow?: number;
   }) => void;
   onPlayerUpdated: (player: RemotePlayerState) => void;
   onPlayerLeft: (id: string) => void;
@@ -28,7 +33,7 @@ export interface OnlineCallbacks {
   onChatMsg: (msg: ChatMessage) => void;
   onPartySync: (party: PartyState | null) => void;
   onPartyInvite: (data: { fromId: string; fromName: string; fromLevel: number }) => void;
-  onEventsUpdate: (events: WorldEventState[]) => void;
+  onEventsUpdate: (events: WorldEventState[], nextWorldBoss?: NextWorldBossInfo | null) => void;
   onEventCompleted: (data: {
     eventId: string;
     kind: WorldEventState['kind'];
@@ -66,16 +71,62 @@ export class OnlineClient {
   private closedByUser = false;
   private reconnectAttempt = 0;
   private reconnectTimer: number | null = null;
+  private pingTimer: number | null = null;
+  private httpBootTimer: number | null = null;
+  private httpPollTimer: number | null = null;
+  private httpPolling = false;
+  private httpSyncInFlight = false;
+  private httpConnected = false;
+  private wsConnected = false;
+  private pendingState: Record<string, unknown> | null = null;
   private lastJoinPayload: Record<string, unknown> | null = null;
+  private hasWorldInit = false;
 
   constructor(cb: OnlineCallbacks) {
     this.cb = cb;
   }
 
+  private get playerId(): string {
+    return String(this.lastJoinPayload?.id || '');
+  }
+
+  private reportConnection() {
+    if (this.wsConnected) {
+      this.cb.onConnection(true, 'ws');
+    } else if (this.httpConnected) {
+      this.cb.onConnection(true, 'http');
+    } else {
+      this.cb.onConnection(false, 'offline');
+    }
+  }
+
   public connect(joinPlayer: Record<string, unknown>) {
-    this.lastJoinPayload = joinPlayer;
+    this.lastJoinPayload = { ...joinPlayer };
     this.closedByUser = false;
+    this.hasWorldInit = false;
     this.openSocket();
+    // If WebSocket takes more than 180ms (e.g. cold proxy or WS blocked), immediately go online via real HTTP sync!
+    if (this.httpBootTimer !== null) window.clearTimeout(this.httpBootTimer);
+    this.httpBootTimer = window.setTimeout(() => {
+      if (!this.closedByUser && !this.wsConnected) {
+        this.startHttpPolling(true);
+      }
+    }, 180);
+  }
+
+  public forceReconnect() {
+    if (this.closedByUser || !this.lastJoinPayload) return;
+    this.reconnectAttempt = 0;
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+    this.openSocket();
+    this.startHttpPolling(!this.hasWorldInit);
   }
 
   private openSocket() {
@@ -83,17 +134,39 @@ export class OnlineClient {
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
-    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const url = `${proto}://${window.location.host}/ws`;
-    const ws = new WebSocket(url);
+    let ws: WebSocket;
+    try {
+      const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+      const url = `${proto}://${window.location.host}/ws`;
+      ws = new WebSocket(url);
+    } catch {
+      this.startHttpPolling(!this.hasWorldInit);
+      this.scheduleWsRetry();
+      return;
+    }
     this.ws = ws;
 
     ws.onopen = () => {
-      this.reconnectAttempt = 0;
-      this.cb.onConnection(true);
-      if (this.lastJoinPayload) {
-        this.send({ type: 'player:join', player: this.lastJoinPayload });
+      if (this.closedByUser || this.ws !== ws) {
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+        return;
       }
+      this.reconnectAttempt = 0;
+      this.wsConnected = true;
+      this.stopHttpPolling();
+      if (this.httpBootTimer !== null) {
+        window.clearTimeout(this.httpBootTimer);
+        this.httpBootTimer = null;
+      }
+      this.reportConnection();
+      if (this.lastJoinPayload) {
+        this.sendRawWs({ type: 'player:join', player: this.lastJoinPayload });
+      }
+      this.startPingLoop();
     };
 
     ws.onmessage = (ev) => {
@@ -107,40 +180,234 @@ export class OnlineClient {
     };
 
     ws.onclose = () => {
-      this.cb.onConnection(false);
-      this.ws = null;
+      if (this.ws === ws) this.ws = null;
+      this.wsConnected = false;
+      this.stopPingLoop();
       if (!this.closedByUser) {
-        const delay = Math.min(10000, 1000 * Math.pow(1.6, this.reconnectAttempt++));
-        this.reconnectTimer = window.setTimeout(() => this.openSocket(), delay);
+        // Immediately stay online via real HTTP sync while WS reconnects in background
+        this.startHttpPolling(!this.hasWorldInit);
+        this.reportConnection();
+        this.scheduleWsRetry();
+      } else {
+        this.httpConnected = false;
+        this.reportConnection();
       }
     };
 
     ws.onerror = () => {
-      // onclose handles reconnect
+      // onclose handles fallback + reconnect
     };
+  }
+
+  private scheduleWsRetry() {
+    if (this.closedByUser || this.reconnectTimer !== null) return;
+    const delay = Math.min(10000, 1200 * Math.pow(1.5, this.reconnectAttempt++));
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      this.openSocket();
+    }, delay);
+  }
+
+  private startPingLoop() {
+    this.stopPingLoop();
+    this.pingTimer = window.setInterval(() => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.sendRawWs({ type: 'ping' });
+      }
+    }, 10000);
+  }
+
+  private stopPingLoop() {
+    if (this.pingTimer !== null) {
+      window.clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+  }
+
+  private startHttpPolling(immediateInit = false) {
+    if (this.closedByUser) return;
+    if (!this.httpPolling) {
+      this.httpPolling = true;
+      void this.runHttpSync(immediateInit || !this.hasWorldInit);
+      this.httpPollTimer = window.setInterval(() => {
+        if (this.closedByUser || this.wsConnected) {
+          this.stopHttpPolling();
+          return;
+        }
+        void this.runHttpSync(!this.hasWorldInit);
+      }, 650);
+    } else if (immediateInit) {
+      void this.runHttpSync(true);
+    }
+  }
+
+  private stopHttpPolling() {
+    this.httpPolling = false;
+    if (this.httpPollTimer !== null) {
+      window.clearInterval(this.httpPollTimer);
+      this.httpPollTimer = null;
+    }
+  }
+
+  private async runHttpSync(init: boolean) {
+    if (this.closedByUser || this.httpSyncInFlight || !this.playerId) return;
+    this.httpSyncInFlight = true;
+    const statePatch = this.pendingState;
+    this.pendingState = null;
+    try {
+      const res = await fetch('/api/online/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerId: this.playerId,
+          init,
+          player: this.lastJoinPayload,
+          state: statePatch || undefined,
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as {
+        ok?: boolean;
+        init?: Record<string, unknown> | null;
+        players?: RemotePlayerState[];
+        events?: WorldEventState[];
+        nextWorldBoss?: NextWorldBossInfo | null;
+        messages?: Record<string, unknown>[];
+      };
+      if (this.closedByUser) return;
+      if (data.ok) {
+        if (!this.httpConnected) {
+          this.httpConnected = true;
+          this.reportConnection();
+        }
+        if (data.init) {
+          this.dispatch(data.init);
+        } else {
+          if (Array.isArray(data.players)) {
+            for (const rp of data.players) {
+              this.cb.onPlayerUpdated({
+                ...rp,
+                disciple: rp.isFused || rp.disciple?.mode === 'HIDE' ? null : (rp.disciple ?? null),
+                isFused: Boolean(rp.isFused),
+              });
+            }
+          }
+          if (Array.isArray(data.events)) {
+            this.cb.onEventsUpdate(data.events, data.nextWorldBoss ?? null);
+          }
+        }
+        if (Array.isArray(data.messages)) {
+          for (const m of data.messages) {
+            this.dispatch(m);
+          }
+        }
+      }
+    } catch {
+      if (!this.wsConnected && this.httpConnected) {
+        this.httpConnected = false;
+        this.reportConnection();
+      }
+      if (statePatch && !this.pendingState) {
+        this.pendingState = statePatch;
+      }
+    } finally {
+      this.httpSyncInFlight = false;
+    }
+  }
+
+  private async sendHttpAction(payload: Record<string, unknown>) {
+    if (this.closedByUser || !this.playerId) return;
+    try {
+      const res = await fetch('/api/online/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerId: this.playerId,
+          player: this.lastJoinPayload,
+          msg: payload,
+        }),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { ok?: boolean; messages?: Record<string, unknown>[] };
+      if (data.ok && !this.httpConnected && !this.wsConnected) {
+        this.httpConnected = true;
+        this.reportConnection();
+      }
+      if (Array.isArray(data.messages)) {
+        for (const m of data.messages) {
+          this.dispatch(m);
+        }
+      }
+    } catch {
+      // ignore transient network error
+    }
   }
 
   public disconnect() {
     this.closedByUser = true;
+    const pid = this.playerId;
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    if (this.httpBootTimer !== null) {
+      window.clearTimeout(this.httpBootTimer);
+      this.httpBootTimer = null;
+    }
+    this.stopPingLoop();
+    this.stopHttpPolling();
     if (this.ws) {
-      this.ws.close();
+      try {
+        this.ws.close();
+      } catch {
+        // ignore
+      }
       this.ws = null;
+    }
+    this.wsConnected = false;
+    this.httpConnected = false;
+    if (pid && typeof navigator !== 'undefined' && navigator.sendBeacon) {
+      try {
+        const blob = new Blob([JSON.stringify({ playerId: pid })], { type: 'application/json' });
+        navigator.sendBeacon('/api/online/leave', blob);
+      } catch {
+        // ignore
+      }
     }
   }
 
-  private send(payload: Record<string, unknown>) {
+  private sendRawWs(payload: Record<string, unknown>): boolean {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(payload));
+      try {
+        this.ws.send(JSON.stringify(payload));
+        return true;
+      } catch {
+        return false;
+      }
     }
+    return false;
+  }
+
+  private send(payload: Record<string, unknown>) {
+    if (this.sendRawWs(payload)) return;
+    if (payload.type === 'player:state' && payload.state && typeof payload.state === 'object') {
+      this.pendingState = { ...(this.pendingState || {}), ...(payload.state as Record<string, unknown>) };
+      if (!this.httpPolling && !this.closedByUser) {
+        this.startHttpPolling(!this.hasWorldInit);
+      }
+      return;
+    }
+    void this.sendHttpAction(payload);
   }
 
   private dispatch(msg: Record<string, unknown>) {
     switch (String(msg.type || '')) {
+      case 'pong':
+        break;
       case 'world:init': {
+        this.hasWorldInit = true;
         const players = ((msg.players as RemotePlayerState[]) || []).map((rp) => ({
           ...rp,
           disciple: rp.isFused || rp.disciple?.mode === 'HIDE' ? null : (rp.disciple ?? null),
@@ -151,14 +418,17 @@ export class OnlineClient {
           crews: (msg.crews as CrewSummary[]) || [],
           myCrew: (msg.myCrew as CrewFull | null) || null,
           events: (msg.events as WorldEventState[]) || [],
+          nextWorldBoss: (msg.nextWorldBoss as NextWorldBossInfo | null) || null,
           chatHistory: (msg.chatHistory as ChatMessage[]) || [],
           myParty: (msg.myParty as PartyState | null) || null,
+          serverNow: typeof msg.serverNow === 'number' ? msg.serverNow : undefined,
         });
         break;
       }
       case 'player:updated':
         if (msg.player) {
           const rp = msg.player as RemotePlayerState;
+          if (rp.id === this.playerId) break;
           this.cb.onPlayerUpdated({
             ...rp,
             disciple: rp.isFused || rp.disciple?.mode === 'HIDE' ? null : (rp.disciple ?? null),
@@ -189,7 +459,10 @@ export class OnlineClient {
         });
         break;
       case 'events:update':
-        this.cb.onEventsUpdate((msg.events as WorldEventState[]) || []);
+        this.cb.onEventsUpdate(
+          (msg.events as WorldEventState[]) || [],
+          (msg.nextWorldBoss as NextWorldBossInfo | null) || undefined,
+        );
         break;
       case 'event:completed':
         this.cb.onEventCompleted({
@@ -286,6 +559,9 @@ export class OnlineClient {
   }
 
   public sendState(state: Record<string, unknown>) {
+    if (this.lastJoinPayload) {
+      this.lastJoinPayload = { ...this.lastJoinPayload, ...state };
+    }
     this.send({ type: 'player:state', state });
   }
 

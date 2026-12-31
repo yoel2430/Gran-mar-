@@ -271,9 +271,9 @@ export const RARITY_NAMES: Record<Rarity, string> = {
   tesoro_sagrado: 'Tesoro Sagrado',
 };
 
-/** Tesoro Sagrado queda archivado en el sistema de rarezas (sin fuente obtenible todavía). */
-export const ARCHIVED_RARITIES: Rarity[] = ['tesoro_sagrado'];
-export const SACRED_TREASURE_OBTAINABLE = false;
+/** Tesoro Sagrado ahora se obtiene exclusivamente mediante la Forja Sagrada con los 8 materiales del Kraken Abisal. */
+export const ARCHIVED_RARITIES: Rarity[] = [];
+export const SACRED_TREASURE_OBTAINABLE = true;
 
 export const SLOT_NAMES: Record<EquipSlot, string> = {
   arma: 'Arma',
@@ -1998,28 +1998,28 @@ export const NPCS: NpcDef[] = [
 ];
 
 export const ENEMIES: Record<string, EnemyDef> = {
-  bandido_montana: { id: 'bandido_montana', name: 'Bandido', zoneId: 'isla_inicio', level: 3, isBoss: false, maxHp: 210, atk: 36, def: 4, exp: 160, berries: 10, bounty: 120, rubyChance: 0.05, speed: 84, width: 32, height: 48, color: '#78350f', accent: '#f59e0b', hairColor: '#1f2937', hat: 'bandana', weapon: 'espada' },
-  boss_higuma: { id: 'boss_higuma', name: 'Jefe Higuma', zoneId: 'isla_inicio', level: 9, isBoss: true, maxHp: 2450, atk: 84, def: 13, exp: 1400, berries: 180, bounty: 2000, rubyChance: 0.85, speed: 106, width: 46, height: 64, color: '#7f1d1d', accent: '#fbbf24', hairColor: '#111827', hat: 'none', weapon: 'espada' },
-  soldado_raso: { id: 'soldado_raso', name: 'Soldado Raso', zoneId: 'ciudad_shell', level: 13, isBoss: false, maxHp: 460, atk: 64, def: 9, exp: 3650, berries: 28, bounty: 320, rubyChance: 0.08, speed: 92, width: 34, height: 50, color: '#f1f5f9', accent: '#1d4ed8', hairColor: '#374151', hat: 'marina', weapon: 'espada' },
-  boss_morgan: { id: 'boss_morgan', name: 'Cap. Mano de Hacha', zoneId: 'ciudad_shell', level: 19, isBoss: true, maxHp: 4900, atk: 138, def: 21, exp: 18000, berries: 380, bounty: 5500, rubyChance: 0.9, speed: 112, width: 52, height: 72, color: '#1e3a8a', accent: '#94a3b8', hairColor: '#eab308', hat: 'marina', weapon: 'hacha' },
-  pirata_acrobata: { id: 'pirata_acrobata', name: 'Pirata Acróbata', zoneId: 'villa_payaso', level: 23, isBoss: false, isLogia: true, maxHp: 850, atk: 98, def: 14, exp: 6400, berries: 55, bounty: 650, rubyChance: 0.12, speed: 114, width: 34, height: 50, color: '#7c3aed', accent: '#fbbf24', hairColor: '#dc2626', hat: 'payaso', weapon: 'cuchillo' },
-  boss_buggy: { id: 'boss_buggy', name: 'Payaso Buggy', zoneId: 'villa_payaso', level: 29, isBoss: true, isLogia: true, maxHp: 9200, atk: 192, def: 28, exp: 38000, berries: 720, bounty: 15000, rubyChance: 1, speed: 128, width: 50, height: 68, color: '#b91c1c', accent: '#38bdf8', hairColor: '#2563eb', hat: 'payaso', weapon: 'cuchillo' },
-  pirata_krieg: { id: 'pirata_krieg', name: 'Pirata de Krieg', zoneId: 'baratie', level: 34, isBoss: false, maxHp: 1450, atk: 140, def: 22, exp: 14000, berries: 95, bounty: 1100, rubyChance: 0.15, speed: 110, width: 36, height: 52, color: '#334155', accent: '#eab308', hairColor: '#1f2937', hat: 'armadura', weapon: 'lanza' },
-  boss_krieg: { id: 'boss_krieg', name: 'Don Krieg', zoneId: 'baratie', level: 42, isBoss: true, maxHp: 16200, atk: 262, def: 42, exp: 85000, berries: 1400, bounty: 32000, rubyChance: 1, speed: 110, width: 58, height: 76, color: '#ca8a04', accent: '#ef4444', hairColor: '#4c1d95', hat: 'armadura', weapon: 'lanza' },
+  bandido_montana: { id: 'bandido_montana', name: 'Bandido', zoneId: 'isla_inicio', level: 3, isBoss: false, maxHp: 210, atk: 36, def: 4, exp: 160, berries: 10, bounty: 120, rubyChance: 0, speed: 84, width: 32, height: 48, color: '#78350f', accent: '#f59e0b', hairColor: '#1f2937', hat: 'bandana', weapon: 'espada' },
+  boss_higuma: { id: 'boss_higuma', name: 'Jefe Higuma', zoneId: 'isla_inicio', level: 9, isBoss: true, maxHp: 2450, atk: 84, def: 13, exp: 1400, berries: 180, bounty: 2000, rubyChance: 0, speed: 106, width: 46, height: 64, color: '#7f1d1d', accent: '#fbbf24', hairColor: '#111827', hat: 'none', weapon: 'espada' },
+  soldado_raso: { id: 'soldado_raso', name: 'Soldado Raso', zoneId: 'ciudad_shell', level: 13, isBoss: false, maxHp: 460, atk: 64, def: 9, exp: 3650, berries: 28, bounty: 320, rubyChance: 0, speed: 92, width: 34, height: 50, color: '#f1f5f9', accent: '#1d4ed8', hairColor: '#374151', hat: 'marina', weapon: 'espada' },
+  boss_morgan: { id: 'boss_morgan', name: 'Cap. Mano de Hacha', zoneId: 'ciudad_shell', level: 19, isBoss: true, maxHp: 4900, atk: 138, def: 21, exp: 18000, berries: 380, bounty: 5500, rubyChance: 0, speed: 112, width: 52, height: 72, color: '#1e3a8a', accent: '#94a3b8', hairColor: '#eab308', hat: 'marina', weapon: 'hacha' },
+  pirata_acrobata: { id: 'pirata_acrobata', name: 'Pirata Acróbata', zoneId: 'villa_payaso', level: 23, isBoss: false, isLogia: true, maxHp: 850, atk: 98, def: 14, exp: 6400, berries: 55, bounty: 650, rubyChance: 0, speed: 114, width: 34, height: 50, color: '#7c3aed', accent: '#fbbf24', hairColor: '#dc2626', hat: 'payaso', weapon: 'cuchillo' },
+  boss_buggy: { id: 'boss_buggy', name: 'Payaso Buggy', zoneId: 'villa_payaso', level: 29, isBoss: true, isLogia: true, maxHp: 9200, atk: 192, def: 28, exp: 38000, berries: 720, bounty: 15000, rubyChance: 0, speed: 128, width: 50, height: 68, color: '#b91c1c', accent: '#38bdf8', hairColor: '#2563eb', hat: 'payaso', weapon: 'cuchillo' },
+  pirata_krieg: { id: 'pirata_krieg', name: 'Pirata de Krieg', zoneId: 'baratie', level: 34, isBoss: false, maxHp: 1450, atk: 140, def: 22, exp: 14000, berries: 95, bounty: 1100, rubyChance: 0, speed: 110, width: 36, height: 52, color: '#334155', accent: '#eab308', hairColor: '#1f2937', hat: 'armadura', weapon: 'lanza' },
+  boss_krieg: { id: 'boss_krieg', name: 'Don Krieg', zoneId: 'baratie', level: 42, isBoss: true, maxHp: 16200, atk: 262, def: 42, exp: 85000, berries: 1400, bounty: 32000, rubyChance: 0, speed: 110, width: 58, height: 76, color: '#ca8a04', accent: '#ef4444', hairColor: '#4c1d95', hat: 'armadura', weapon: 'lanza' },
   // Isla 5: Alabasta
-  baroque_agent: { id: 'baroque_agent', name: 'Agente Baroque Works', zoneId: 'alabasta', level: 48, isBoss: false, maxHp: 2450, atk: 198, def: 30, exp: 25000, berries: 160, bounty: 12000, rubyChance: 0.18, speed: 120, width: 36, height: 52, color: '#312e81', accent: '#f59e0b', hairColor: '#111827', hat: 'baroque', weapon: 'espada' },
-  kung_fu_dugong: { id: 'kung_fu_dugong', name: 'Kung-Fu Dugong', zoneId: 'alabasta', level: 52, isBoss: false, maxHp: 3000, atk: 225, def: 36, exp: 26000, berries: 210, bounty: 18000, rubyChance: 0.2, speed: 134, width: 34, height: 42, color: '#22c55e', accent: '#d97706', hairColor: '#15803d', hat: 'dugong', weapon: 'none' },
-  boss_crocodile: { id: 'boss_crocodile', name: 'Sir Crocodile', zoneId: 'alabasta', level: 65, isBoss: true, isLogia: true, maxHp: 31500, atk: 372, def: 64, exp: 220000, berries: 12000, bounty: 15000000, rubyChance: 1, speed: 124, width: 54, height: 76, color: '#1f2937', accent: '#eab308', hairColor: '#0f172a', hat: 'crocodile', weapon: 'garfio' },
+  baroque_agent: { id: 'baroque_agent', name: 'Agente Baroque Works', zoneId: 'alabasta', level: 48, isBoss: false, maxHp: 2450, atk: 198, def: 30, exp: 25000, berries: 160, bounty: 12000, rubyChance: 0, speed: 120, width: 36, height: 52, color: '#312e81', accent: '#f59e0b', hairColor: '#111827', hat: 'baroque', weapon: 'espada' },
+  kung_fu_dugong: { id: 'kung_fu_dugong', name: 'Kung-Fu Dugong', zoneId: 'alabasta', level: 52, isBoss: false, maxHp: 3000, atk: 225, def: 36, exp: 26000, berries: 210, bounty: 18000, rubyChance: 0, speed: 134, width: 34, height: 42, color: '#22c55e', accent: '#d97706', hairColor: '#15803d', hat: 'dugong', weapon: 'none' },
+  boss_crocodile: { id: 'boss_crocodile', name: 'Sir Crocodile', zoneId: 'alabasta', level: 65, isBoss: true, isLogia: true, maxHp: 31500, atk: 372, def: 64, exp: 220000, berries: 12000, bounty: 15000000, rubyChance: 0, speed: 124, width: 54, height: 76, color: '#1f2937', accent: '#eab308', hairColor: '#0f172a', hat: 'crocodile', weapon: 'garfio' },
   // Isla 6: Skypiea
-  guerrero_shandia: { id: 'guerrero_shandia', name: 'Guerrero Shandia', zoneId: 'skypiea', level: 70, isBoss: false, maxHp: 4800, atk: 290, def: 48, exp: 41800, berries: 320, bounty: 35000, rubyChance: 0.24, speed: 136, width: 36, height: 54, color: '#78350f', accent: '#f8fafc', hairColor: '#1f2937', hat: 'shandia', weapon: 'lanza' },
-  sacerdote_cielo: { id: 'sacerdote_cielo', name: 'Sacerdote del Cielo', zoneId: 'skypiea', level: 75, isBoss: false, maxHp: 6000, atk: 330, def: 54, exp: 46200, berries: 420, bounty: 48000, rubyChance: 0.28, speed: 126, width: 42, height: 60, color: '#f8fafc', accent: '#38bdf8', hairColor: '#eab308', hat: 'sacerdote', weapon: 'espada' },
-  boss_enel: { id: 'boss_enel', name: 'Dios Enel', zoneId: 'skypiea', level: 85, isBoss: true, isLogia: true, hasObservation: true, maxHp: 58000, atk: 515, def: 82, exp: 460000, berries: 28000, bounty: 40000000, rubyChance: 1, speed: 152, width: 52, height: 74, color: '#fef08a', accent: '#0284c7', hairColor: '#facc15', hat: 'enel', weapon: 'nonosama' },
+  guerrero_shandia: { id: 'guerrero_shandia', name: 'Guerrero Shandia', zoneId: 'skypiea', level: 70, isBoss: false, maxHp: 4800, atk: 290, def: 48, exp: 41800, berries: 320, bounty: 35000, rubyChance: 0, speed: 136, width: 36, height: 54, color: '#78350f', accent: '#f8fafc', hairColor: '#1f2937', hat: 'shandia', weapon: 'lanza' },
+  sacerdote_cielo: { id: 'sacerdote_cielo', name: 'Sacerdote del Cielo', zoneId: 'skypiea', level: 75, isBoss: false, maxHp: 6000, atk: 330, def: 54, exp: 46200, berries: 420, bounty: 48000, rubyChance: 0, speed: 126, width: 42, height: 60, color: '#f8fafc', accent: '#38bdf8', hairColor: '#eab308', hat: 'sacerdote', weapon: 'espada' },
+  boss_enel: { id: 'boss_enel', name: 'Dios Enel', zoneId: 'skypiea', level: 85, isBoss: true, isLogia: true, hasObservation: true, maxHp: 58000, atk: 515, def: 82, exp: 460000, berries: 28000, bounty: 40000000, rubyChance: 0, speed: 152, width: 52, height: 74, color: '#fef08a', accent: '#0284c7', hairColor: '#facc15', hat: 'enel', weapon: 'nonosama' },
   // Isla 7: Marineford
-  vicealmirante: { id: 'vicealmirante', name: 'Vicealmirante', zoneId: 'marineford', level: 90, isBoss: false, maxHp: 9500, atk: 400, def: 70, exp: 68000, berries: 680, bounty: 95000, rubyChance: 0.32, speed: 134, width: 40, height: 60, color: '#f8fafc', accent: '#1e3a8a', hairColor: '#374151', hat: 'marina', weapon: 'espada' },
-  pacifista: { id: 'pacifista', name: 'Pacifista PX', zoneId: 'marineford', level: 95, isBoss: false, isRanged: true, maxHp: 11800, atk: 460, def: 80, exp: 76000, berries: 820, bounty: 140000, rubyChance: 0.36, speed: 100, width: 50, height: 70, color: '#111827', accent: '#fde047', hairColor: '#0f172a', hat: 'pacifista', weapon: 'laser' },
-  boss_akainu: { id: 'boss_akainu', name: 'Almirante Akainu', zoneId: 'marineford', level: 100, isBoss: true, isLogia: true, maxHp: 112000, atk: 695, def: 114, exp: 900000, berries: 75000, bounty: 100000000, rubyChance: 1, speed: 130, width: 56, height: 78, color: '#dc2626', accent: '#f8fafc', hairColor: '#0f172a', hat: 'akainu', weapon: 'puno_magma' },
+  vicealmirante: { id: 'vicealmirante', name: 'Vicealmirante', zoneId: 'marineford', level: 90, isBoss: false, maxHp: 9500, atk: 400, def: 70, exp: 68000, berries: 680, bounty: 95000, rubyChance: 0, speed: 134, width: 40, height: 60, color: '#f8fafc', accent: '#1e3a8a', hairColor: '#374151', hat: 'marina', weapon: 'espada' },
+  pacifista: { id: 'pacifista', name: 'Pacifista PX', zoneId: 'marineford', level: 95, isBoss: false, isRanged: true, maxHp: 11800, atk: 460, def: 80, exp: 76000, berries: 820, bounty: 140000, rubyChance: 0, speed: 100, width: 50, height: 70, color: '#111827', accent: '#fde047', hairColor: '#0f172a', hat: 'pacifista', weapon: 'laser' },
+  boss_akainu: { id: 'boss_akainu', name: 'Almirante Akainu', zoneId: 'marineford', level: 100, isBoss: true, isLogia: true, maxHp: 112000, atk: 695, def: 114, exp: 900000, berries: 75000, bounty: 100000000, rubyChance: 0, speed: 130, width: 56, height: 78, color: '#dc2626', accent: '#f8fafc', hairColor: '#0f172a', hat: 'akainu', weapon: 'puno_magma' },
   // Jefe Secreto Legendario (invocable o evento periódico)
-  boss_leyenda_secreta: { id: 'boss_leyenda_secreta', name: 'Sombra del Rey Antiguo', zoneId: 'marineford', level: 92, isBoss: true, isLogia: true, hasObservation: true, maxHp: 96000, atk: 565, def: 98, exp: 650000, berries: 55000, bounty: 75000000, rubyChance: 1, speed: 156, width: 58, height: 80, color: '#14532d', accent: '#fde047', hairColor: '#0f172a', hat: 'corona', weapon: 'espada' },
+  boss_leyenda_secreta: { id: 'boss_leyenda_secreta', name: 'Sombra del Rey Antiguo', zoneId: 'marineford', level: 92, isBoss: true, isLogia: true, hasObservation: true, maxHp: 96000, atk: 565, def: 98, exp: 650000, berries: 55000, bounty: 75000000, rubyChance: 0, speed: 156, width: 58, height: 80, color: '#14532d', accent: '#fde047', hairColor: '#0f172a', hat: 'corona', weapon: 'espada' },
 };
 
 export const BOSS_DROP_TABLES: Record<string, BossDropTable> = {
@@ -2050,7 +2050,6 @@ export const BOSS_DROP_TABLES: Record<string, BossDropTable> = {
   },
   boss_akainu: {
     berries: 75000,
-    rubies: 2,
     exp: 900000,
     bounty: 100000000,
     entries: [
@@ -2065,7 +2064,6 @@ export const BOSS_DROP_TABLES: Record<string, BossDropTable> = {
   },
   boss_leyenda_secreta: {
     berries: 55000,
-    rubies: 6,
     exp: 650000,
     bounty: 75000000,
     entries: [
@@ -2090,7 +2088,7 @@ export const ITEM_TEMPLATES: Record<string, Omit<ItemInstance, 'uid' | 'qty'>> =
   contrato_grumete: { templateId: 'contrato_grumete', name: 'Contrato de Grumete', kind: 'contrato_grumete', rarity: 'epico', levelReq: 1, price: 3500, desc: 'Se obtiene derrotando a Dios Enel en Skypiea (40% prob.). Recluta un Grumete Aprendiz aleatorio.', color: '#38bdf8' },
   contrato_legendario_d: { templateId: 'contrato_legendario_d', name: 'Contrato Legendario: Linaje D.', kind: 'contrato_legendario_d', rarity: 'legendario', levelReq: 1, price: 45000, desc: 'Recluta un Grumete Místico "Linaje D." (+25% EXP, +15% stats base, regen HP/Estamina).', color: '#fde047' },
   contrato_legendario_haki: { templateId: 'contrato_legendario_haki', name: 'Contrato Legendario: Haki del Rey', kind: 'contrato_legendario_haki', rarity: 'legendario', levelReq: 1, price: 45000, desc: 'Recluta un Grumete Berserker "Haki del Rey" (+25% EXP, +20% Crít/ATQ, Furia Conquistadora).', color: '#22c55e' },
-  invocador_secreto: { templateId: 'invocador_secreto', name: 'Brújula de Leyendas', kind: 'invocador_secreto', rarity: 'legendario', levelReq: 1, price: 6500, desc: 'Invoca al Jefe Secreto "Sombra del Rey Antiguo" en tu zona de combate actual.', color: '#10b981' },
+  invocador_secreto: { templateId: 'invocador_secreto', name: 'Brújula Antigua (Retirada)', kind: 'invocador_secreto', rarity: 'legendario', levelReq: 1, price: 6500, desc: 'Reliquia retirada: los Jefes Especiales ahora aparecen solos cada 20 min en zonas de combate. Puedes venderla por Berries.', color: '#10b981' },
   brazalete_vinculo: { templateId: 'brazalete_vinculo', name: 'Brazalete de Vínculo', kind: 'brazalete_vinculo', rarity: 'legendario', levelReq: 1, price: 9500, desc: 'Permite activar la Formación Dúo Pirata (+30% / +45% stats de tu Grumete por 5 min).', color: '#f59e0b' },
   comida_onigiri: { templateId: 'comida_onigiri', name: 'Onigiri Pirata', kind: 'comida_grumete', rarity: 'comun', levelReq: 1, staminaAmt: 30, price: 90, desc: 'Alimenta a tu Grumete (+30 Estamina).', color: '#e2e8f0' },
   comida_carne: { templateId: 'comida_carne', name: 'Carne en Hueso', kind: 'comida_grumete', rarity: 'poco_comun', levelReq: 1, staminaAmt: 60, price: 180, desc: 'Alimenta a tu Grumete (+60 Estamina).', color: '#fb923c' },
@@ -2183,7 +2181,40 @@ export const ITEM_TEMPLATES: Record<string, Omit<ItemInstance, 'uid' | 'qty'>> =
   mitico_sombrero_mito: { templateId: 'mitico_sombrero_mito', name: 'Corona de la Guerra Suprema', kind: 'equipo', slot: 'sombrero', rarity: 'mitico', levelReq: 90, upgradeLevel: 0, def: 88, hp: 340, stats: { vitalidad: 28, fuerza: 20, espiritu: 20 }, color: '#fb7185', shape: 'tricornio', price: 88000, desc: 'Mítico · Exclusivo de Forja Raid.' },
   mitico_abrigo_ace: { templateId: 'mitico_abrigo_ace', name: 'Capa del Comandante Ígneo', kind: 'equipo', slot: 'abrigo', rarity: 'mitico', levelReq: 90, upgradeLevel: 0, def: 108, strDefPct: 0.25, stats: { fuerza: 28, vitalidad: 32, agilidad: 18 }, color: '#e11d48', shape: 'capa', price: 92000, desc: 'Mítico · Exclusivo de Forja Raid · +25% Fuerza y Defensa.' },
   mitico_amuleto_mera: { templateId: 'mitico_amuleto_mera', name: 'Medallón Corazón de Fuego', kind: 'equipo', slot: 'amuleto', rarity: 'mitico', levelReq: 90, upgradeLevel: 0, hp: 420, mp: 280, critPct: 0.1, stats: { fuerza: 20, agilidad: 20, vitalidad: 20, espiritu: 20 }, color: '#fb7185', shape: 'amuleto', price: 90000, desc: 'Mítico · Exclusivo de Forja Raid · Aura ardiente de Ace.' },
+
+  // === 8 MATERIALES ESPECIALES DEL KRAKEN ABISAL (Exclusivos para Forja Tesoro Sagrado) ===
+  ventosa_abisal: { templateId: 'ventosa_abisal', name: 'Ventosa Abisal', kind: 'material_kraken', rarity: 'raro', levelReq: 1, price: 4500, desc: 'Botín del Kraken Abisal (1/8). Requerido para forjar el set Tesoro Sagrado.', color: '#c084fc' },
+  escamas_marea_negra: { templateId: 'escamas_marea_negra', name: 'Escama Marea Negra', kind: 'material_kraken', rarity: 'raro', levelReq: 1, price: 4500, desc: 'Botín del Kraken Abisal (2/8). Requerido para forjar el set Tesoro Sagrado.', color: '#2dd4bf' },
+  tinta_primordial: { templateId: 'tinta_primordial', name: 'Tinta Primordial', kind: 'material_kraken', rarity: 'epico', levelReq: 1, price: 8500, desc: 'Botín del Kraken Abisal (3/8). Requerido para forjar el set Tesoro Sagrado.', color: '#818cf8' },
+  pico_titan: { templateId: 'pico_titan', name: 'Pico de Titán', kind: 'material_kraken', rarity: 'epico', levelReq: 1, price: 8500, desc: 'Botín del Kraken Abisal (4/8). Requerido para forjar el set Tesoro Sagrado.', color: '#e7e5e4' },
+  ojo_del_abismo: { templateId: 'ojo_del_abismo', name: 'Ojo del Abismo', kind: 'material_kraken', rarity: 'legendario', levelReq: 1, price: 14000, desc: 'Botín del Kraken Abisal (5/8). Requerido para forjar el set Tesoro Sagrado.', color: '#fbbf24' },
+  nucleo_remolino: { templateId: 'nucleo_remolino', name: 'Núcleo del Remolino', kind: 'material_kraken', rarity: 'legendario', levelReq: 1, price: 14000, desc: 'Botín del Kraken Abisal (6/8). Requerido para forjar el set Tesoro Sagrado.', color: '#38bdf8' },
+  sangre_leviatan: { templateId: 'sangre_leviatan', name: 'Sangre de Leviatán', kind: 'material_kraken', rarity: 'mitico', levelReq: 1, price: 24000, desc: 'Botín del Kraken Abisal (7/8). Requerido para forjar el set Tesoro Sagrado.', color: '#fb7185' },
+  perla_sagrada: { templateId: 'perla_sagrada', name: 'Perla Sagrada', kind: 'material_kraken', rarity: 'tesoro_sagrado', levelReq: 1, price: 38000, desc: 'Botín del Kraken Abisal (8/8). Reliquia suprema para el set Tesoro Sagrado.', color: '#fef08a' },
+
+  // === SET COMPLETO TESORO SAGRADO (EXCLUSIVO DE FORJA CON LOS 8 MATERIALES DEL KRAKEN) ===
+  sagrado_arma_espada: { templateId: 'sagrado_arma_espada', name: 'Sable Soberano del Abismo', kind: 'equipo', slot: 'arma', classReq: 'espadachin', rarity: 'tesoro_sagrado', levelReq: 100, upgradeLevel: 0, atk: 260, critPct: 0.22, stats: { fuerza: 58, agilidad: 42, espiritu: 34 }, color: '#fef08a', shape: 'katana', price: 280000, desc: 'Tesoro Sagrado · Forja Kraken · Solo Espadachín.' },
+  sagrado_arma_guante: { templateId: 'sagrado_arma_guante', name: 'Puños del Leviatán Dorado', kind: 'equipo', slot: 'arma', classReq: 'pugilista', rarity: 'tesoro_sagrado', levelReq: 100, upgradeLevel: 0, atk: 266, critPct: 0.2, stats: { fuerza: 62, vitalidad: 44, agilidad: 28 }, color: '#fef08a', shape: 'guante', price: 280000, desc: 'Tesoro Sagrado · Forja Kraken · Solo Pugilista.' },
+  sagrado_arma_rifle: { templateId: 'sagrado_arma_rifle', name: 'Cañón Celestial de Poseidón', kind: 'equipo', slot: 'arma', classReq: 'tirador', rarity: 'tesoro_sagrado', levelReq: 100, upgradeLevel: 0, atk: 256, critPct: 0.28, stats: { agilidad: 58, fuerza: 40, espiritu: 36 }, color: '#fef08a', shape: 'rifle', price: 280000, desc: 'Tesoro Sagrado · Forja Kraken · Solo Tirador.' },
+  sagrado_arma_greba: { templateId: 'sagrado_arma_greba', name: 'Grebas de la Marea Eterna', kind: 'equipo', slot: 'arma', classReq: 'cocinero', rarity: 'tesoro_sagrado', levelReq: 100, upgradeLevel: 0, atk: 262, speedPct: 0.18, stats: { fuerza: 54, agilidad: 52, vitalidad: 30 }, color: '#fef08a', shape: 'greba', price: 280000, desc: 'Tesoro Sagrado · Forja Kraken · Solo Cocinero.' },
+  sagrado_arma_baston: { templateId: 'sagrado_arma_baston', name: 'Tridente del Trono Abisal', kind: 'equipo', slot: 'arma', classReq: 'navegante', rarity: 'tesoro_sagrado', levelReq: 100, upgradeLevel: 0, atk: 270, magAtkPct: 0.34, stats: { espiritu: 68, agilidad: 36, vitalidad: 30 }, color: '#fef08a', shape: 'nonosama', price: 280000, desc: 'Tesoro Sagrado · Forja Kraken · Solo Navegante.' },
+  sagrado_sombrero: { templateId: 'sagrado_sombrero', name: 'Corona del Tesoro Sagrado', kind: 'equipo', slot: 'sombrero', rarity: 'tesoro_sagrado', levelReq: 100, upgradeLevel: 0, def: 145, hp: 620, stats: { vitalidad: 46, fuerza: 36, espiritu: 36 }, color: '#fef08a', shape: 'tricornio', price: 240000, desc: 'Tesoro Sagrado · Forja Kraken · Pieza del set completo.' },
+  sagrado_abrigo: { templateId: 'sagrado_abrigo', name: 'Manto del Emperador Abisal', kind: 'equipo', slot: 'abrigo', rarity: 'tesoro_sagrado', levelReq: 100, upgradeLevel: 0, def: 178, strDefPct: 0.35, stats: { fuerza: 46, vitalidad: 54, agilidad: 34 }, color: '#fde047', shape: 'capa', price: 260000, desc: 'Tesoro Sagrado · Forja Kraken · +35% Fuerza y Defensa.' },
+  sagrado_pantalon: { templateId: 'sagrado_pantalon', name: 'Pantalón Real de los Mares', kind: 'equipo', slot: 'pantalon', rarity: 'tesoro_sagrado', levelReq: 100, upgradeLevel: 0, def: 138, speedPct: 0.14, stats: { agilidad: 44, vitalidad: 42, fuerza: 32 }, color: '#fef08a', price: 235000, desc: 'Tesoro Sagrado · Forja Kraken · Pieza del set completo.' },
+  sagrado_botas: { templateId: 'sagrado_botas', name: 'Botas del Caminante Celestial', kind: 'equipo', slot: 'botas', rarity: 'tesoro_sagrado', levelReq: 100, upgradeLevel: 0, def: 122, speedPct: 0.2, stats: { agilidad: 50, vitalidad: 34, espiritu: 28 }, color: '#fef08a', price: 230000, desc: 'Tesoro Sagrado · Forja Kraken · +20% Velocidad.' },
+  sagrado_amuleto: { templateId: 'sagrado_amuleto', name: 'Corazón Sagrado del Kraken', kind: 'equipo', slot: 'amuleto', rarity: 'tesoro_sagrado', levelReq: 100, upgradeLevel: 0, hp: 760, mp: 480, critPct: 0.16, stats: { fuerza: 36, agilidad: 36, vitalidad: 36, espiritu: 36 }, color: '#fef08a', shape: 'amuleto', price: 255000, desc: 'Tesoro Sagrado · Forja Kraken · Energía divina abisal.' },
 };
+
+export const KRAKEN_MATERIAL_IDS = [
+  'ventosa_abisal',
+  'escamas_marea_negra',
+  'tinta_primordial',
+  'pico_titan',
+  'ojo_del_abismo',
+  'nucleo_remolino',
+  'sangre_leviatan',
+  'perla_sagrada',
+] as const;
 
 export const MYTHIC_RECIPES: MythicRecipeDef[] = [
   {
@@ -2276,6 +2307,101 @@ export const MYTHIC_RECIPES: MythicRecipeDef[] = [
   },
 ];
 
+const SACRED_WEAPON_MATS = [
+  { templateId: 'ventosa_abisal', qty: 6 },
+  { templateId: 'escamas_marea_negra', qty: 6 },
+  { templateId: 'tinta_primordial', qty: 4 },
+  { templateId: 'pico_titan', qty: 4 },
+  { templateId: 'ojo_del_abismo', qty: 3 },
+  { templateId: 'nucleo_remolino', qty: 3 },
+  { templateId: 'sangre_leviatan', qty: 2 },
+  { templateId: 'perla_sagrada', qty: 2 },
+];
+
+const SACRED_ARMOR_MATS = [
+  { templateId: 'ventosa_abisal', qty: 5 },
+  { templateId: 'escamas_marea_negra', qty: 5 },
+  { templateId: 'tinta_primordial', qty: 3 },
+  { templateId: 'pico_titan', qty: 3 },
+  { templateId: 'ojo_del_abismo', qty: 2 },
+  { templateId: 'nucleo_remolino', qty: 2 },
+  { templateId: 'sangre_leviatan', qty: 2 },
+  { templateId: 'perla_sagrada', qty: 1 },
+];
+
+export const SACRED_RECIPES: MythicRecipeDef[] = [
+  {
+    id: 'rec_sagrado_espada',
+    resultTemplateId: 'sagrado_arma_espada',
+    berries: 450000,
+    materials: SACRED_WEAPON_MATS,
+    desc: 'Sable Tesoro Sagrado forjado con los 8 materiales del Kraken.',
+  },
+  {
+    id: 'rec_sagrado_guante',
+    resultTemplateId: 'sagrado_arma_guante',
+    berries: 450000,
+    materials: SACRED_WEAPON_MATS,
+    desc: 'Puños Tesoro Sagrado forjados con los 8 materiales del Kraken.',
+  },
+  {
+    id: 'rec_sagrado_rifle',
+    resultTemplateId: 'sagrado_arma_rifle',
+    berries: 450000,
+    materials: SACRED_WEAPON_MATS,
+    desc: 'Cañón Tesoro Sagrado forjado con los 8 materiales del Kraken.',
+  },
+  {
+    id: 'rec_sagrado_greba',
+    resultTemplateId: 'sagrado_arma_greba',
+    berries: 450000,
+    materials: SACRED_WEAPON_MATS,
+    desc: 'Grebas Tesoro Sagrado forjadas con los 8 materiales del Kraken.',
+  },
+  {
+    id: 'rec_sagrado_baston',
+    resultTemplateId: 'sagrado_arma_baston',
+    berries: 450000,
+    materials: SACRED_WEAPON_MATS,
+    desc: 'Tridente Tesoro Sagrado forjado con los 8 materiales del Kraken.',
+  },
+  {
+    id: 'rec_sagrado_sombrero',
+    resultTemplateId: 'sagrado_sombrero',
+    berries: 360000,
+    materials: SACRED_ARMOR_MATS,
+    desc: 'Corona del set Tesoro Sagrado · +620 HP y gran defensa.',
+  },
+  {
+    id: 'rec_sagrado_abrigo',
+    resultTemplateId: 'sagrado_abrigo',
+    berries: 400000,
+    materials: SACRED_ARMOR_MATS,
+    desc: 'Manto del set Tesoro Sagrado · +35% Fuerza y Defensa.',
+  },
+  {
+    id: 'rec_sagrado_pantalon',
+    resultTemplateId: 'sagrado_pantalon',
+    berries: 350000,
+    materials: SACRED_ARMOR_MATS,
+    desc: 'Pantalón del set Tesoro Sagrado · +14% Velocidad.',
+  },
+  {
+    id: 'rec_sagrado_botas',
+    resultTemplateId: 'sagrado_botas',
+    berries: 340000,
+    materials: SACRED_ARMOR_MATS,
+    desc: 'Botas del set Tesoro Sagrado · +20% Velocidad.',
+  },
+  {
+    id: 'rec_sagrado_amuleto',
+    resultTemplateId: 'sagrado_amuleto',
+    berries: 380000,
+    materials: SACRED_ARMOR_MATS,
+    desc: 'Amuleto del set Tesoro Sagrado · +760 HP, +480 MP y +16% Crít.',
+  },
+];
+
 const WEAPON_POOLS_BY_TIER: Record<'low' | 'mid' | 'high' | 'legend', string[]> = {
   low: ['arma_curva', 'guante_hierro', 'rifle_chispa', 'greba_brasa', 'baston_brisa'],
   mid: ['arma_azur', 'guante_acero', 'rifle_marino', 'greba_llama', 'baston_clima'],
@@ -2333,7 +2459,6 @@ export const SHOP_IDS = [
   'piedra_mejora',
   'polvo_protector',
   'brazalete_vinculo',
-  'invocador_secreto',
   'comida_onigiri',
   'comida_carne',
   'comida_banquete',
@@ -2740,60 +2865,60 @@ export function computeDiscipleDerived(
 
 export const QUESTS: QuestDef[] = [
   // Isla 1: Villa Molino (6 misiones)
-  { id: 'q1_bandidos', zoneId: 'isla_inicio', title: 'Defiende Villa Molino', desc: 'Derrota 10 Bandidos de la montaña.', lore: 'El alcalde Woop pide tu ayuda: los bandidos de Higuma bajaron del monte y están saqueando el puerto.', type: 'matar', targetId: 'bandido_montana', required: 10, exp: 300, berries: 450, rubies: 4, bounty: 600, rewardItem: 'arma_curva', nextId: 'q1_buscar_brujulas' },
-  { id: 'q1_buscar_brujulas', zoneId: 'isla_inicio', title: 'Brújulas Robadas', desc: 'Recupera 4 Brújulas Robadas de los Bandidos de la montaña.', lore: 'Los pescadores no pueden zarpar sin sus brújulas. Arrebátaselas a los bandidos del bosque.', type: 'buscar', targetId: 'bandido_montana', required: 4, questItemName: 'Brújula Robada', questItemIcon: '🧭', dropChance: 0.55, exp: 310, berries: 520, rubies: 5, bounty: 680, nextId: 'q1_cofres' },
-  { id: 'q1_cofres', zoneId: 'isla_inicio', title: 'Botín de la Costa', desc: 'Recolecta 6 Cofres en Bosque Pirata (zona de combate al este de Villa Molino).', lore: 'Los pescadores escondieron suministros y mapas a lo largo del bosque para que los bandidos no los roben.', type: 'cofres', targetId: 'isla_inicio', required: 6, exp: 320, berries: 600, rubies: 5, bounty: 750, rewardItem: 'sombrero_capitan', nextId: 'q1_buscar_mapas' },
-  { id: 'q1_buscar_mapas', zoneId: 'isla_inicio', title: 'Carta de la Costa', desc: 'Encuentra 3 Fragmentos de Mapa que portan los Bandidos.', lore: 'Higuma dividió el mapa de su guarida entre sus secuaces. Reúne los pedazos para acorralarlo.', type: 'buscar', targetId: 'bandido_montana', required: 3, questItemName: 'Fragmento de Mapa', questItemIcon: '🗺️', dropChance: 0.5, exp: 360, berries: 650, rubies: 6, bounty: 820, nextId: 'q1_patrulla' },
-  { id: 'q1_patrulla', zoneId: 'isla_inicio', title: 'Limpieza en la Colina', desc: 'Derrota 14 Bandidos más en el camino este.', lore: 'Antes de cruzar al muelle, despeja la guardia personal de Higuma apostada tras el viejo molino.', type: 'matar', targetId: 'bandido_montana', required: 14, exp: 420, berries: 720, rubies: 6, bounty: 900, nextId: 'q1_higuma' },
-  { id: 'q1_higuma', zoneId: 'isla_inicio', title: 'Jefe de la Montaña', desc: 'Vence al Jefe Higuma en el extremo este.', lore: 'Higuma se jacta de tener una recompensa de 8 millones. Demuéstrale quién manda en Villa Molino.', type: 'jefe', targetId: 'boss_higuma', required: 1, exp: 650, berries: 1100, rubies: 10, bounty: 2800, rewardItem: 'arma_azur', nextId: 'q2_shell_soldados' },
+  { id: 'q1_bandidos', zoneId: 'isla_inicio', title: 'Defiende Villa Molino', desc: 'Derrota 10 Bandidos de la montaña.', lore: 'El alcalde Woop pide tu ayuda: los bandidos de Higuma bajaron del monte y están saqueando el puerto.', type: 'matar', targetId: 'bandido_montana', required: 10, exp: 300, berries: 450, rubies: 0, bounty: 600, rewardItem: 'arma_curva', nextId: 'q1_buscar_brujulas' },
+  { id: 'q1_buscar_brujulas', zoneId: 'isla_inicio', title: 'Brújulas Robadas', desc: 'Recupera 4 Brújulas Robadas de los Bandidos de la montaña.', lore: 'Los pescadores no pueden zarpar sin sus brújulas. Arrebátaselas a los bandidos del bosque.', type: 'buscar', targetId: 'bandido_montana', required: 4, questItemName: 'Brújula Robada', questItemIcon: '🧭', dropChance: 0.55, exp: 310, berries: 520, rubies: 0, bounty: 680, nextId: 'q1_cofres' },
+  { id: 'q1_cofres', zoneId: 'isla_inicio', title: 'Botín de la Costa', desc: 'Recolecta 6 Cofres en Bosque Pirata (zona de combate al este de Villa Molino).', lore: 'Los pescadores escondieron suministros y mapas a lo largo del bosque para que los bandidos no los roben.', type: 'cofres', targetId: 'isla_inicio', required: 6, exp: 320, berries: 600, rubies: 0, bounty: 750, rewardItem: 'sombrero_capitan', nextId: 'q1_buscar_mapas' },
+  { id: 'q1_buscar_mapas', zoneId: 'isla_inicio', title: 'Carta de la Costa', desc: 'Encuentra 3 Fragmentos de Mapa que portan los Bandidos.', lore: 'Higuma dividió el mapa de su guarida entre sus secuaces. Reúne los pedazos para acorralarlo.', type: 'buscar', targetId: 'bandido_montana', required: 3, questItemName: 'Fragmento de Mapa', questItemIcon: '🗺️', dropChance: 0.5, exp: 360, berries: 650, rubies: 0, bounty: 820, nextId: 'q1_patrulla' },
+  { id: 'q1_patrulla', zoneId: 'isla_inicio', title: 'Limpieza en la Colina', desc: 'Derrota 14 Bandidos más en el camino este.', lore: 'Antes de cruzar al muelle, despeja la guardia personal de Higuma apostada tras el viejo molino.', type: 'matar', targetId: 'bandido_montana', required: 14, exp: 420, berries: 720, rubies: 0, bounty: 900, nextId: 'q1_higuma' },
+  { id: 'q1_higuma', zoneId: 'isla_inicio', title: 'Jefe de la Montaña', desc: 'Vence al Jefe Higuma en el extremo este.', lore: 'Higuma se jacta de tener una recompensa de 8 millones. Demuéstrale quién manda en Villa Molino.', type: 'jefe', targetId: 'boss_higuma', required: 1, exp: 650, berries: 1100, rubies: 0, bounty: 2800, rewardItem: 'arma_azur', nextId: 'q2_shell_soldados' },
 
   // Isla 2: Ciudad Shell (6 misiones)
-  { id: 'q2_shell_soldados', zoneId: 'ciudad_shell', title: 'La Tiranía de la Base', desc: 'Derrota 12 Soldados Rasos en Ciudad Shell.', lore: 'Koby confiesa que la Marina obedece por miedo al Capitán Morgan. Debilita su patrulla por toda la ciudad.', type: 'matar', targetId: 'soldado_raso', required: 12, exp: 780, berries: 1200, rubies: 8, bounty: 2200, nextId: 'q2_shell_llaves' },
-  { id: 'q2_shell_llaves', zoneId: 'ciudad_shell', title: 'Llaves del Calabozo', desc: 'Consigue 4 Llaves del Cuartel que llevan los Soldados Rasos.', lore: 'Hay prisioneros injustamente encerrados por orden de Morgan. Recupera las llaves de sus guardias.', type: 'buscar', targetId: 'soldado_raso', required: 4, questItemName: 'Llave del Cuartel', questItemIcon: '🗝️', dropChance: 0.55, exp: 820, berries: 1320, rubies: 9, bounty: 2400, nextId: 'q2_shell_cofres' },
-  { id: 'q2_shell_cofres', zoneId: 'ciudad_shell', title: 'Arsenales Confiscados', desc: 'Abre 6 Cofres en las calles de Ciudad Shell.', lore: 'El ejército confiscó las pertenencias de los habitantes. Recupera las provisiones selladas.', type: 'cofres', targetId: 'ciudad_shell', required: 6, exp: 860, berries: 1450, rubies: 10, bounty: 2600, nextId: 'q2_shell_insignias' },
-  { id: 'q2_shell_insignias', zoneId: 'ciudad_shell', title: 'Insignias de la Base', desc: 'Reúne 5 Insignias de la Marina derrotando Soldados Rasos.', lore: 'Los ciudadanos quieren pruebas de que el régimen del terror se está derrumbando.', type: 'buscar', targetId: 'soldado_raso', required: 5, questItemName: 'Insignia de la Marina', questItemIcon: '🎖️', dropChance: 0.5, exp: 960, berries: 1600, rubies: 11, bounty: 3000, nextId: 'q2_shell_refuerzos' },
-  { id: 'q2_shell_refuerzos', zoneId: 'ciudad_shell', title: 'Guardia de la Fortaleza', desc: 'Derrota 16 Soldados Rasos frente a la base naval.', lore: 'Rompe la última formación de la guarnición antes de retar a Morgan cara a cara.', type: 'matar', targetId: 'soldado_raso', required: 16, exp: 1100, berries: 1800, rubies: 12, bounty: 3400, nextId: 'q2_shell_morgan' },
-  { id: 'q2_shell_morgan', zoneId: 'ciudad_shell', title: 'Capitán Mano de Hacha', desc: 'Vence a Mano de Hacha Morgan en la fortaleza.', lore: 'Morgan sostiene su hacha gigante frente al cuartel. Liberar Ciudad Shell abrirá la ruta hacia Villa Payaso.', type: 'jefe', targetId: 'boss_morgan', required: 1, exp: 1400, berries: 2100, rubies: 15, bounty: 6800, rewardItem: 'abrigo_capa', nextId: 'q3_buggy_circo' },
+  { id: 'q2_shell_soldados', zoneId: 'ciudad_shell', title: 'La Tiranía de la Base', desc: 'Derrota 12 Soldados Rasos en Ciudad Shell.', lore: 'Koby confiesa que la Marina obedece por miedo al Capitán Morgan. Debilita su patrulla por toda la ciudad.', type: 'matar', targetId: 'soldado_raso', required: 12, exp: 780, berries: 1200, rubies: 0, bounty: 2200, nextId: 'q2_shell_llaves' },
+  { id: 'q2_shell_llaves', zoneId: 'ciudad_shell', title: 'Llaves del Calabozo', desc: 'Consigue 4 Llaves del Cuartel que llevan los Soldados Rasos.', lore: 'Hay prisioneros injustamente encerrados por orden de Morgan. Recupera las llaves de sus guardias.', type: 'buscar', targetId: 'soldado_raso', required: 4, questItemName: 'Llave del Cuartel', questItemIcon: '🗝️', dropChance: 0.55, exp: 820, berries: 1320, rubies: 0, bounty: 2400, nextId: 'q2_shell_cofres' },
+  { id: 'q2_shell_cofres', zoneId: 'ciudad_shell', title: 'Arsenales Confiscados', desc: 'Abre 6 Cofres en las calles de Ciudad Shell.', lore: 'El ejército confiscó las pertenencias de los habitantes. Recupera las provisiones selladas.', type: 'cofres', targetId: 'ciudad_shell', required: 6, exp: 860, berries: 1450, rubies: 0, bounty: 2600, nextId: 'q2_shell_insignias' },
+  { id: 'q2_shell_insignias', zoneId: 'ciudad_shell', title: 'Insignias de la Base', desc: 'Reúne 5 Insignias de la Marina derrotando Soldados Rasos.', lore: 'Los ciudadanos quieren pruebas de que el régimen del terror se está derrumbando.', type: 'buscar', targetId: 'soldado_raso', required: 5, questItemName: 'Insignia de la Marina', questItemIcon: '🎖️', dropChance: 0.5, exp: 960, berries: 1600, rubies: 0, bounty: 3000, nextId: 'q2_shell_refuerzos' },
+  { id: 'q2_shell_refuerzos', zoneId: 'ciudad_shell', title: 'Guardia de la Fortaleza', desc: 'Derrota 16 Soldados Rasos frente a la base naval.', lore: 'Rompe la última formación de la guarnición antes de retar a Morgan cara a cara.', type: 'matar', targetId: 'soldado_raso', required: 16, exp: 1100, berries: 1800, rubies: 0, bounty: 3400, nextId: 'q2_shell_morgan' },
+  { id: 'q2_shell_morgan', zoneId: 'ciudad_shell', title: 'Capitán Mano de Hacha', desc: 'Vence a Mano de Hacha Morgan en la fortaleza.', lore: 'Morgan sostiene su hacha gigante frente al cuartel. Liberar Ciudad Shell abrirá la ruta hacia Villa Payaso.', type: 'jefe', targetId: 'boss_morgan', required: 1, exp: 1400, berries: 2100, rubies: 0, bounty: 6800, rewardItem: 'abrigo_capa', nextId: 'q3_buggy_circo' },
 
   // Isla 3: Villa Payaso (6 misiones)
-  { id: 'q3_buggy_circo', zoneId: 'villa_payaso', title: 'Feria del Caos', desc: 'Derrota 12 Piratas Acróbatas en Villa Payaso.', lore: 'Los acróbatas de Buggy convirtieron cada plaza en un campo de batalla. Ábrete paso entre las carpas.', type: 'matar', targetId: 'pirata_acrobata', required: 12, exp: 1350, berries: 2000, rubies: 12, bounty: 4800, nextId: 'q3_buggy_polvora' },
-  { id: 'q3_buggy_polvora', zoneId: 'villa_payaso', title: 'Pólvora del Espectáculo', desc: 'Recupera 4 Barriles de Pólvora de los Piratas Acróbatas.', lore: 'Sin pólvora, el cañón especial de Buggy no podrá destruir más casas de Villa Payaso.', type: 'buscar', targetId: 'pirata_acrobata', required: 4, questItemName: 'Barril de Pólvora', questItemIcon: '🧨', dropChance: 0.55, exp: 1420, berries: 2200, rubies: 13, bounty: 5200, nextId: 'q3_buggy_cofres' },
-  { id: 'q3_buggy_cofres', zoneId: 'villa_payaso', title: 'El Tesoro del Circo', desc: 'Abre 6 Cofres en Villa Payaso.', lore: 'Boodle asegura que el botín robado a los aldeanos está oculto bajo las plataformas de lona.', type: 'cofres', targetId: 'villa_payaso', required: 6, exp: 1500, berries: 2400, rubies: 14, bounty: 5600, nextId: 'q3_buggy_planos' },
-  { id: 'q3_buggy_planos', zoneId: 'villa_payaso', title: 'Secretos de la Bala Buggy', desc: 'Consigue 3 Planos de Bala Buggy derrotando Piratas Acróbatas.', lore: 'Estudia los explosivos del capitán payaso para anticipar sus ataques en el duelo final.', type: 'buscar', targetId: 'pirata_acrobata', required: 3, questItemName: 'Plano Bala Buggy', questItemIcon: '📜', dropChance: 0.5, exp: 1680, berries: 2600, rubies: 15, bounty: 6000, nextId: 'q3_buggy_refuerzos' },
-  { id: 'q3_buggy_refuerzos', zoneId: 'villa_payaso', title: 'Prueba de Haki', desc: 'Derrota 16 Piratas Acróbatas (entrena tu poder).', lore: 'El Maestro Ray te observa desde el puerto: fortalece tu espíritu antes de encarar al capitán payaso.', type: 'matar', targetId: 'pirata_acrobata', required: 16, exp: 1850, berries: 2800, rubies: 16, bounty: 6500, nextId: 'q3_buggy_jefe' },
-  { id: 'q3_buggy_jefe', zoneId: 'villa_payaso', title: 'El Circo Pirata', desc: 'Vence al Payaso Buggy (requiere Haki o Fruta).', lore: 'Buggy se separa en pedazos para evadir cortes. Recurre a tu poder y recupera la paz de Villa Payaso.', type: 'jefe', targetId: 'boss_buggy', required: 1, exp: 2600, berries: 3500, rubies: 24, bounty: 18000, rewardItem: 'arma_oscura', nextId: 'q4_baratie_asedio' },
+  { id: 'q3_buggy_circo', zoneId: 'villa_payaso', title: 'Feria del Caos', desc: 'Derrota 12 Piratas Acróbatas en Villa Payaso.', lore: 'Los acróbatas de Buggy convirtieron cada plaza en un campo de batalla. Ábrete paso entre las carpas.', type: 'matar', targetId: 'pirata_acrobata', required: 12, exp: 1350, berries: 2000, rubies: 0, bounty: 4800, nextId: 'q3_buggy_polvora' },
+  { id: 'q3_buggy_polvora', zoneId: 'villa_payaso', title: 'Pólvora del Espectáculo', desc: 'Recupera 4 Barriles de Pólvora de los Piratas Acróbatas.', lore: 'Sin pólvora, el cañón especial de Buggy no podrá destruir más casas de Villa Payaso.', type: 'buscar', targetId: 'pirata_acrobata', required: 4, questItemName: 'Barril de Pólvora', questItemIcon: '🧨', dropChance: 0.55, exp: 1420, berries: 2200, rubies: 0, bounty: 5200, nextId: 'q3_buggy_cofres' },
+  { id: 'q3_buggy_cofres', zoneId: 'villa_payaso', title: 'El Tesoro del Circo', desc: 'Abre 6 Cofres en Villa Payaso.', lore: 'Boodle asegura que el botín robado a los aldeanos está oculto bajo las plataformas de lona.', type: 'cofres', targetId: 'villa_payaso', required: 6, exp: 1500, berries: 2400, rubies: 0, bounty: 5600, nextId: 'q3_buggy_planos' },
+  { id: 'q3_buggy_planos', zoneId: 'villa_payaso', title: 'Secretos de la Bala Buggy', desc: 'Consigue 3 Planos de Bala Buggy derrotando Piratas Acróbatas.', lore: 'Estudia los explosivos del capitán payaso para anticipar sus ataques en el duelo final.', type: 'buscar', targetId: 'pirata_acrobata', required: 3, questItemName: 'Plano Bala Buggy', questItemIcon: '📜', dropChance: 0.5, exp: 1680, berries: 2600, rubies: 0, bounty: 6000, nextId: 'q3_buggy_refuerzos' },
+  { id: 'q3_buggy_refuerzos', zoneId: 'villa_payaso', title: 'Prueba de Haki', desc: 'Derrota 16 Piratas Acróbatas (entrena tu poder).', lore: 'El Maestro Ray te observa desde el puerto: fortalece tu espíritu antes de encarar al capitán payaso.', type: 'matar', targetId: 'pirata_acrobata', required: 16, exp: 1850, berries: 2800, rubies: 0, bounty: 6500, nextId: 'q3_buggy_jefe' },
+  { id: 'q3_buggy_jefe', zoneId: 'villa_payaso', title: 'El Circo Pirata', desc: 'Vence al Payaso Buggy (requiere Haki o Fruta).', lore: 'Buggy se separa en pedazos para evadir cortes. Recurre a tu poder y recupera la paz de Villa Payaso.', type: 'jefe', targetId: 'boss_buggy', required: 1, exp: 2600, berries: 3500, rubies: 0, bounty: 18000, rewardItem: 'arma_oscura', nextId: 'q4_baratie_asedio' },
 
   // Isla 4: Baratie (6 misiones)
-  { id: 'q4_baratie_asedio', zoneId: 'baratie', title: 'Asedio al Restaurante', desc: 'Derrota 14 Piratas de Krieg en el Baratie.', lore: 'El Chef Zeff defiende el Baratie con su vida. La armada hambrienta de Don Krieg ha abordado la cubierta.', type: 'matar', targetId: 'pirata_krieg', required: 14, exp: 2600, berries: 3600, rubies: 18, bounty: 9500, nextId: 'q4_baratie_recetas' },
-  { id: 'q4_baratie_recetas', zoneId: 'baratie', title: 'Recetas del All Blue', desc: 'Recupera 4 Recetas del All Blue de los Piratas de Krieg.', lore: 'Los saqueadores robaron las notas culinarias sagradas de los cocineros. Devuélveselas a Zeff.', type: 'buscar', targetId: 'pirata_krieg', required: 4, questItemName: 'Receta del All Blue', questItemIcon: '📖', dropChance: 0.55, exp: 2750, berries: 3900, rubies: 19, bounty: 10200, nextId: 'q4_baratie_cofres' },
-  { id: 'q4_baratie_cofres', zoneId: 'baratie', title: 'Provisiones del Barco', desc: 'Recupera 6 Cofres en el Baratie.', lore: 'Encuentra los ingredientes raros y armas guardadas a lo largo de los decks flotantes.', type: 'cofres', targetId: 'baratie', required: 6, exp: 2900, berries: 4200, rubies: 20, bounty: 11000, nextId: 'q4_baratie_acero' },
-  { id: 'q4_baratie_acero', zoneId: 'baratie', title: 'Armadura Dorada', desc: 'Reúne 5 Placas de Acero Dorado de los Piratas de Krieg.', lore: 'Las placas de la flota de Krieg revelan el punto débil de su temible armadura de combate.', type: 'buscar', targetId: 'pirata_krieg', required: 5, questItemName: 'Placa de Acero', questItemIcon: '🛡️', dropChance: 0.5, exp: 3150, berries: 4500, rubies: 22, bounty: 12200, nextId: 'q4_baratie_flota' },
-  { id: 'q4_baratie_flota', zoneId: 'baratie', title: 'Muralla de Hierro', desc: 'Derrota 18 Piratas de Krieg en la cubierta este.', lore: 'Los veteranos blindados de Krieg protegen la proa. Despeja el camino para el duelo contra el almirante pirata.', type: 'matar', targetId: 'pirata_krieg', required: 18, exp: 3400, berries: 4800, rubies: 24, bounty: 13500, nextId: 'q4_krieg' },
-  { id: 'q4_krieg', zoneId: 'baratie', title: 'Batalla en el Baratie', desc: 'Vence a Don Krieg en la proa del Baratie.', lore: 'Con su armadura dorada repleta de lanzas y cañones, Krieg exige el barco. Defiende el honor del restaurante.', type: 'jefe', targetId: 'boss_krieg', required: 1, exp: 5200, berries: 6500, rubies: 40, bounty: 38000, rewardItem: 'arma_emperador', nextId: 'q5_alabasta_baroque' },
+  { id: 'q4_baratie_asedio', zoneId: 'baratie', title: 'Asedio al Restaurante', desc: 'Derrota 14 Piratas de Krieg en el Baratie.', lore: 'El Chef Zeff defiende el Baratie con su vida. La armada hambrienta de Don Krieg ha abordado la cubierta.', type: 'matar', targetId: 'pirata_krieg', required: 14, exp: 2600, berries: 3600, rubies: 0, bounty: 9500, nextId: 'q4_baratie_recetas' },
+  { id: 'q4_baratie_recetas', zoneId: 'baratie', title: 'Recetas del All Blue', desc: 'Recupera 4 Recetas del All Blue de los Piratas de Krieg.', lore: 'Los saqueadores robaron las notas culinarias sagradas de los cocineros. Devuélveselas a Zeff.', type: 'buscar', targetId: 'pirata_krieg', required: 4, questItemName: 'Receta del All Blue', questItemIcon: '📖', dropChance: 0.55, exp: 2750, berries: 3900, rubies: 0, bounty: 10200, nextId: 'q4_baratie_cofres' },
+  { id: 'q4_baratie_cofres', zoneId: 'baratie', title: 'Provisiones del Barco', desc: 'Recupera 6 Cofres en el Baratie.', lore: 'Encuentra los ingredientes raros y armas guardadas a lo largo de los decks flotantes.', type: 'cofres', targetId: 'baratie', required: 6, exp: 2900, berries: 4200, rubies: 0, bounty: 11000, nextId: 'q4_baratie_acero' },
+  { id: 'q4_baratie_acero', zoneId: 'baratie', title: 'Armadura Dorada', desc: 'Reúne 5 Placas de Acero Dorado de los Piratas de Krieg.', lore: 'Las placas de la flota de Krieg revelan el punto débil de su temible armadura de combate.', type: 'buscar', targetId: 'pirata_krieg', required: 5, questItemName: 'Placa de Acero', questItemIcon: '🛡️', dropChance: 0.5, exp: 3150, berries: 4500, rubies: 0, bounty: 12200, nextId: 'q4_baratie_flota' },
+  { id: 'q4_baratie_flota', zoneId: 'baratie', title: 'Muralla de Hierro', desc: 'Derrota 18 Piratas de Krieg en la cubierta este.', lore: 'Los veteranos blindados de Krieg protegen la proa. Despeja el camino para el duelo contra el almirante pirata.', type: 'matar', targetId: 'pirata_krieg', required: 18, exp: 3400, berries: 4800, rubies: 0, bounty: 13500, nextId: 'q4_krieg' },
+  { id: 'q4_krieg', zoneId: 'baratie', title: 'Batalla en el Baratie', desc: 'Vence a Don Krieg en la proa del Baratie.', lore: 'Con su armadura dorada repleta de lanzas y cañones, Krieg exige el barco. Defiende el honor del restaurante.', type: 'jefe', targetId: 'boss_krieg', required: 1, exp: 5200, berries: 6500, rubies: 0, bounty: 38000, rewardItem: 'arma_emperador', nextId: 'q5_alabasta_baroque' },
 
   // Isla 5: Alabasta (6 misiones)
-  { id: 'q5_alabasta_baroque', zoneId: 'alabasta', title: 'Sombras en la Arena', desc: 'Derrota 14 Agentes de Baroque Works.', lore: 'La princesa Vivi alerta sobre los agentes infiltrados en las dunas que sabotean la rebelión del reino.', type: 'matar', targetId: 'baroque_agent', required: 14, exp: 9500, berries: 9000, rubies: 20, bounty: 120000, nextId: 'q5_alabasta_sellos' },
-  { id: 'q5_alabasta_sellos', zoneId: 'alabasta', title: 'Órdenes de Mr. 0', desc: 'Obtén 5 Sellos de Baroque Works de los Agentes infiltrados.', lore: 'Cada sello contiene el rastro de la conspiración en Alubarna. Entrégalos para desenmascarar a Crocodile.', type: 'buscar', targetId: 'baroque_agent', required: 5, questItemName: 'Sello Baroque', questItemIcon: '🏜️', dropChance: 0.55, exp: 10800, berries: 10200, rubies: 21, bounty: 150000, nextId: 'q5_alabasta_dugong' },
-  { id: 'q5_alabasta_dugong', zoneId: 'alabasta', title: 'Duelo con los Dugongs', desc: 'Derrota 14 Kung-Fu Dugongs en el desierto.', lore: 'Estos feroces guerreros del río custodian los antiguos senderos y solo respetan a un auténtico maestro de combate.', type: 'matar', targetId: 'kung_fu_dugong', required: 14, exp: 12000, berries: 11500, rubies: 22, bounty: 180000, nextId: 'q5_alabasta_agua' },
-  { id: 'q5_alabasta_agua', zoneId: 'alabasta', title: 'Agua del Oasis', desc: 'Consigue 4 Cantimploras de Oasis de los Kung-Fu Dugongs.', lore: 'Los rebeldes marchan bajo un sol implacable. Consigue agua fresca para resistir el poder seco de la Suna Suna.', type: 'buscar', targetId: 'kung_fu_dugong', required: 4, questItemName: 'Cantimplora de Oasis', questItemIcon: '💧', dropChance: 0.55, exp: 12800, berries: 12200, rubies: 23, bounty: 200000, nextId: 'q5_alabasta_cofres' },
-  { id: 'q5_alabasta_cofres', zoneId: 'alabasta', title: 'Reliquias de las Pirámides', desc: 'Abre 6 Cofres en el desierto de Alabasta.', lore: 'Bajo la tormenta de arena yacen cofres reales olvidados desde hace siglos. Recógelos antes que Crocodile.', type: 'cofres', targetId: 'alabasta', required: 6, exp: 13500, berries: 13000, rubies: 24, bounty: 220000, nextId: 'q5_crocodile' },
-  { id: 'q5_crocodile', zoneId: 'alabasta', title: 'Tormenta en Alabasta', desc: 'Derrota a Sir Crocodile (Nv.65 · Usa Haki H).', lore: 'Sir Crocodile domina la arena con su fruta Logia. Desata tu Haki de Armadura para devolver la lluvia al reino.', type: 'jefe', targetId: 'boss_crocodile', required: 1, exp: 52000, berries: 30000, rubies: 30, bounty: 15000000, nextId: 'q6_skypiea_shandia' },
+  { id: 'q5_alabasta_baroque', zoneId: 'alabasta', title: 'Sombras en la Arena', desc: 'Derrota 14 Agentes de Baroque Works.', lore: 'La princesa Vivi alerta sobre los agentes infiltrados en las dunas que sabotean la rebelión del reino.', type: 'matar', targetId: 'baroque_agent', required: 14, exp: 9500, berries: 9000, rubies: 0, bounty: 120000, nextId: 'q5_alabasta_sellos' },
+  { id: 'q5_alabasta_sellos', zoneId: 'alabasta', title: 'Órdenes de Mr. 0', desc: 'Obtén 5 Sellos de Baroque Works de los Agentes infiltrados.', lore: 'Cada sello contiene el rastro de la conspiración en Alubarna. Entrégalos para desenmascarar a Crocodile.', type: 'buscar', targetId: 'baroque_agent', required: 5, questItemName: 'Sello Baroque', questItemIcon: '🏜️', dropChance: 0.55, exp: 10800, berries: 10200, rubies: 0, bounty: 150000, nextId: 'q5_alabasta_dugong' },
+  { id: 'q5_alabasta_dugong', zoneId: 'alabasta', title: 'Duelo con los Dugongs', desc: 'Derrota 14 Kung-Fu Dugongs en el desierto.', lore: 'Estos feroces guerreros del río custodian los antiguos senderos y solo respetan a un auténtico maestro de combate.', type: 'matar', targetId: 'kung_fu_dugong', required: 14, exp: 12000, berries: 11500, rubies: 0, bounty: 180000, nextId: 'q5_alabasta_agua' },
+  { id: 'q5_alabasta_agua', zoneId: 'alabasta', title: 'Agua del Oasis', desc: 'Consigue 4 Cantimploras de Oasis de los Kung-Fu Dugongs.', lore: 'Los rebeldes marchan bajo un sol implacable. Consigue agua fresca para resistir el poder seco de la Suna Suna.', type: 'buscar', targetId: 'kung_fu_dugong', required: 4, questItemName: 'Cantimplora de Oasis', questItemIcon: '💧', dropChance: 0.55, exp: 12800, berries: 12200, rubies: 0, bounty: 200000, nextId: 'q5_alabasta_cofres' },
+  { id: 'q5_alabasta_cofres', zoneId: 'alabasta', title: 'Reliquias de las Pirámides', desc: 'Abre 6 Cofres en el desierto de Alabasta.', lore: 'Bajo la tormenta de arena yacen cofres reales olvidados desde hace siglos. Recógelos antes que Crocodile.', type: 'cofres', targetId: 'alabasta', required: 6, exp: 13500, berries: 13000, rubies: 0, bounty: 220000, nextId: 'q5_crocodile' },
+  { id: 'q5_crocodile', zoneId: 'alabasta', title: 'Tormenta en Alabasta', desc: 'Derrota a Sir Crocodile (Nv.65 · Usa Haki H).', lore: 'Sir Crocodile domina la arena con su fruta Logia. Desata tu Haki de Armadura para devolver la lluvia al reino.', type: 'jefe', targetId: 'boss_crocodile', required: 1, exp: 52000, berries: 30000, rubies: 0, bounty: 15000000, nextId: 'q6_skypiea_shandia' },
 
   // Isla 6: Skypiea (6 misiones)
-  { id: 'q6_skypiea_shandia', zoneId: 'skypiea', title: 'Guerreros del Cielo', desc: 'Derrota 14 Guerreros Shandia en Skypiea.', lore: 'Tras ascender por el Knock Up Stream, los Shandia te ven como un intruso. Demuestra tu valía en las nubes.', type: 'matar', targetId: 'guerrero_shandia', required: 14, exp: 26000, berries: 21000, rubies: 26, bounty: 420000, nextId: 'q6_skypiea_dials' },
-  { id: 'q6_skypiea_dials', zoneId: 'skypiea', title: 'Dials Ancestrales', desc: 'Recolecta 5 Dials Ancestrales que sueltan los Guerreros Shandia.', lore: 'Conis asegura que los Dials de Shandora guardan la energía del cielo y fortalecerán tu equipo antes del juicio.', type: 'buscar', targetId: 'guerrero_shandia', required: 5, questItemName: 'Dial Ancestral', questItemIcon: '🐚', dropChance: 0.5, exp: 29000, berries: 23500, rubies: 27, bounty: 500000, nextId: 'q6_skypiea_sacerdotes' },
-  { id: 'q6_skypiea_sacerdotes', zoneId: 'skypiea', title: 'Juicio de los Sacerdotes', desc: 'Derrota 14 Sacerdotes del Cielo.', lore: 'Conis advierte que los siervos de Enel vigilan cada plataforma celestial para castigar a los navegantes.', type: 'matar', targetId: 'sacerdote_cielo', required: 14, exp: 32000, berries: 26000, rubies: 28, bounty: 580000, nextId: 'q6_skypiea_perlas' },
-  { id: 'q6_skypiea_perlas', zoneId: 'skypiea', title: 'Perlas del Mantra', desc: 'Obtén 4 Perlas de Nube de los Sacerdotes del Cielo.', lore: 'Cada perla resuena con el poder del santuario de Upper Yard. Reúnelas para abrir el camino al Arca Maxim.', type: 'buscar', targetId: 'sacerdote_cielo', required: 4, questItemName: 'Perla de Nube', questItemIcon: '☁️', dropChance: 0.5, exp: 34000, berries: 28000, rubies: 29, bounty: 660000, nextId: 'q6_skypiea_cofres' },
-  { id: 'q6_skypiea_cofres', zoneId: 'skypiea', title: 'Oro de la Ciudad Perdida', desc: 'Abre 6 Cofres en las nubes de Skypiea.', lore: 'El oro ancestral de Shandora brilla entre las ruinas flotantes. Reúnelo antes de desafiar al tirano del rayo.', type: 'cofres', targetId: 'skypiea', required: 6, exp: 36000, berries: 30000, rubies: 30, bounty: 750000, nextId: 'q6_enel' },
-  { id: 'q6_enel', zoneId: 'skypiea', title: 'Juicio en Skypiea', desc: 'Derrota a Dios Enel (Nv.85 · Usa Haki H).', lore: 'Con su fruta Goro Goro y Haki de Observación, Enel planea destruir Skypiea. Haz sonar la campana dorada.', type: 'jefe', targetId: 'boss_enel', required: 1, exp: 125000, berries: 70000, rubies: 40, bounty: 40000000, nextId: 'q7_mf_vice' },
+  { id: 'q6_skypiea_shandia', zoneId: 'skypiea', title: 'Guerreros del Cielo', desc: 'Derrota 14 Guerreros Shandia en Skypiea.', lore: 'Tras ascender por el Knock Up Stream, los Shandia te ven como un intruso. Demuestra tu valía en las nubes.', type: 'matar', targetId: 'guerrero_shandia', required: 14, exp: 26000, berries: 21000, rubies: 0, bounty: 420000, nextId: 'q6_skypiea_dials' },
+  { id: 'q6_skypiea_dials', zoneId: 'skypiea', title: 'Dials Ancestrales', desc: 'Recolecta 5 Dials Ancestrales que sueltan los Guerreros Shandia.', lore: 'Conis asegura que los Dials de Shandora guardan la energía del cielo y fortalecerán tu equipo antes del juicio.', type: 'buscar', targetId: 'guerrero_shandia', required: 5, questItemName: 'Dial Ancestral', questItemIcon: '🐚', dropChance: 0.5, exp: 29000, berries: 23500, rubies: 0, bounty: 500000, nextId: 'q6_skypiea_sacerdotes' },
+  { id: 'q6_skypiea_sacerdotes', zoneId: 'skypiea', title: 'Juicio de los Sacerdotes', desc: 'Derrota 14 Sacerdotes del Cielo.', lore: 'Conis advierte que los siervos de Enel vigilan cada plataforma celestial para castigar a los navegantes.', type: 'matar', targetId: 'sacerdote_cielo', required: 14, exp: 32000, berries: 26000, rubies: 0, bounty: 580000, nextId: 'q6_skypiea_perlas' },
+  { id: 'q6_skypiea_perlas', zoneId: 'skypiea', title: 'Perlas del Mantra', desc: 'Obtén 4 Perlas de Nube de los Sacerdotes del Cielo.', lore: 'Cada perla resuena con el poder del santuario de Upper Yard. Reúnelas para abrir el camino al Arca Maxim.', type: 'buscar', targetId: 'sacerdote_cielo', required: 4, questItemName: 'Perla de Nube', questItemIcon: '☁️', dropChance: 0.5, exp: 34000, berries: 28000, rubies: 0, bounty: 660000, nextId: 'q6_skypiea_cofres' },
+  { id: 'q6_skypiea_cofres', zoneId: 'skypiea', title: 'Oro de la Ciudad Perdida', desc: 'Abre 6 Cofres en las nubes de Skypiea.', lore: 'El oro ancestral de Shandora brilla entre las ruinas flotantes. Reúnelo antes de desafiar al tirano del rayo.', type: 'cofres', targetId: 'skypiea', required: 6, exp: 36000, berries: 30000, rubies: 0, bounty: 750000, nextId: 'q6_enel' },
+  { id: 'q6_enel', zoneId: 'skypiea', title: 'Juicio en Skypiea', desc: 'Derrota a Dios Enel (Nv.85 · Usa Haki H).', lore: 'Con su fruta Goro Goro y Haki de Observación, Enel planea destruir Skypiea. Haz sonar la campana dorada.', type: 'jefe', targetId: 'boss_enel', required: 1, exp: 125000, berries: 70000, rubies: 0, bounty: 40000000, nextId: 'q7_mf_vice' },
 
   // Isla 7: Marineford (6 misiones)
-  { id: 'q7_mf_vice', zoneId: 'marineford', title: 'Muralla de la Marina', desc: 'Derrota 14 Vicealmirantes en Marineford.', lore: 'El almirante Sengoku movilizó a toda la élite naval. Rompe la primera línea de defensa en los muelles helados.', type: 'matar', targetId: 'vicealmirante', required: 14, exp: 58000, berries: 42000, rubies: 34, bounty: 1200000, nextId: 'q7_mf_denden' },
-  { id: 'q7_mf_denden', zoneId: 'marineford', title: 'Órdenes del Almirantazgo', desc: 'Intercepta 4 Den Den Mushi de Guerra de los Vicealmirantes.', lore: 'Cortar las comunicaciones del Cuartel General te dará la ventaja táctica antes de asaltar la plaza.', type: 'buscar', targetId: 'vicealmirante', required: 4, questItemName: 'Den Den Mushi', questItemIcon: '🐌', dropChance: 0.5, exp: 63000, berries: 47000, rubies: 36, bounty: 1400000, nextId: 'q7_mf_pacifista' },
-  { id: 'q7_mf_pacifista', zoneId: 'marineford', title: 'Amenaza Pacifista', desc: 'Destruye 14 Pacifistas PX en la plaza.', lore: 'Las armas humanas creadas por Vegapunk barren el campo con láseres. No te detengas ni un segundo.', type: 'matar', targetId: 'pacifista', required: 14, exp: 68000, berries: 52000, rubies: 38, bounty: 1600000, nextId: 'q7_mf_nucleos' },
-  { id: 'q7_mf_nucleos', zoneId: 'marineford', title: 'Núcleos de Vegapunk', desc: 'Extrae 4 Núcleos PX de los Pacifistas destruidos.', lore: 'Los núcleos de energía contienen el secreto de los láseres navales. Reúnelos como prueba de tu victoria.', type: 'buscar', targetId: 'pacifista', required: 4, questItemName: 'Núcleo PX', questItemIcon: '⚛️', dropChance: 0.5, exp: 72000, berries: 56000, rubies: 40, bounty: 1850000, nextId: 'q7_mf_cofres' },
-  { id: 'q7_mf_cofres', zoneId: 'marineford', title: 'Secretos del Cuartel', desc: 'Abre 6 Cofres en Marineford.', lore: 'Entre los muros de hielo y el laboratorio secreto se ocultan tesoros navales indispensables para la batalla final.', type: 'cofres', targetId: 'marineford', required: 6, exp: 76000, berries: 60000, rubies: 42, bounty: 2100000, nextId: 'q7_akainu' },
-  { id: 'q7_akainu', zoneId: 'marineford', title: 'Guerra de Marineford', desc: 'Derrota al Almirante Akainu (Nv.100).', lore: 'El puño de magma que forjó la justicia absoluta te espera al final del bastión. Conquista la Gran Línea.', type: 'jefe', targetId: 'boss_akainu', required: 1, exp: 280000, berries: 180000, rubies: 60, bounty: 100000000 },
+  { id: 'q7_mf_vice', zoneId: 'marineford', title: 'Muralla de la Marina', desc: 'Derrota 14 Vicealmirantes en Marineford.', lore: 'El almirante Sengoku movilizó a toda la élite naval. Rompe la primera línea de defensa en los muelles helados.', type: 'matar', targetId: 'vicealmirante', required: 14, exp: 58000, berries: 42000, rubies: 0, bounty: 1200000, nextId: 'q7_mf_denden' },
+  { id: 'q7_mf_denden', zoneId: 'marineford', title: 'Órdenes del Almirantazgo', desc: 'Intercepta 4 Den Den Mushi de Guerra de los Vicealmirantes.', lore: 'Cortar las comunicaciones del Cuartel General te dará la ventaja táctica antes de asaltar la plaza.', type: 'buscar', targetId: 'vicealmirante', required: 4, questItemName: 'Den Den Mushi', questItemIcon: '🐌', dropChance: 0.5, exp: 63000, berries: 47000, rubies: 0, bounty: 1400000, nextId: 'q7_mf_pacifista' },
+  { id: 'q7_mf_pacifista', zoneId: 'marineford', title: 'Amenaza Pacifista', desc: 'Destruye 14 Pacifistas PX en la plaza.', lore: 'Las armas humanas creadas por Vegapunk barren el campo con láseres. No te detengas ni un segundo.', type: 'matar', targetId: 'pacifista', required: 14, exp: 68000, berries: 52000, rubies: 0, bounty: 1600000, nextId: 'q7_mf_nucleos' },
+  { id: 'q7_mf_nucleos', zoneId: 'marineford', title: 'Núcleos de Vegapunk', desc: 'Extrae 4 Núcleos PX de los Pacifistas destruidos.', lore: 'Los núcleos de energía contienen el secreto de los láseres navales. Reúnelos como prueba de tu victoria.', type: 'buscar', targetId: 'pacifista', required: 4, questItemName: 'Núcleo PX', questItemIcon: '⚛️', dropChance: 0.5, exp: 72000, berries: 56000, rubies: 0, bounty: 1850000, nextId: 'q7_mf_cofres' },
+  { id: 'q7_mf_cofres', zoneId: 'marineford', title: 'Secretos del Cuartel', desc: 'Abre 6 Cofres en Marineford.', lore: 'Entre los muros de hielo y el laboratorio secreto se ocultan tesoros navales indispensables para la batalla final.', type: 'cofres', targetId: 'marineford', required: 6, exp: 76000, berries: 60000, rubies: 0, bounty: 2100000, nextId: 'q7_akainu' },
+  { id: 'q7_akainu', zoneId: 'marineford', title: 'Guerra de Marineford', desc: 'Derrota al Almirante Akainu (Nv.100).', lore: 'El puño de magma que forjó la justicia absoluta te espera al final del bastión. Conquista la Gran Línea.', type: 'jefe', targetId: 'boss_akainu', required: 1, exp: 280000, berries: 180000, rubies: 0, bounty: 100000000 },
 ];
 
 export const FIRST_ISLAND_SAFE_ZONE: ZoneId = 'puerto_molino';
@@ -2908,7 +3033,7 @@ export function generateDailyQuest(zoneId: ZoneId): QuestDef {
     required: 6,
     exp: en.exp * 5,
     berries: 420 + en.level * 35,
-    rubies: 3,
+    rubies: 0,
     bounty: 900 + en.level * 110,
     isDaily: true,
   };
@@ -3053,7 +3178,7 @@ export function createNewPlayer(
     will: 100,
     fury: 35,
     berries: 250,
-    rubies: 10,
+    rubies: 0,
     bounty: 0,
     devilFruit: null,
     awakenedFruits: [],
@@ -3247,4 +3372,220 @@ export function getArmaduraProgress(armaduraXp = 0) {
     isMaxLevel: level >= 100,
   };
 }
+
+export const SACRED_WEAPON_BY_CLASS: Record<ClassId, string> = {
+  espadachin: 'sagrado_arma_espada',
+  pugilista: 'sagrado_arma_guante',
+  tirador: 'sagrado_arma_rifle',
+  cocinero: 'sagrado_arma_greba',
+  navegante: 'sagrado_arma_baston',
+};
+
+const ADMIN_STACK_PACK_IDS: readonly string[] = [
+  ...KRAKEN_MATERIAL_IDS,
+  'esencia_llamas',
+  'nucleo_guerra',
+  'fragmento_mitico',
+  'piedra_mejora',
+  'piedra_mejora_2',
+  'piedra_mejora_3',
+  'polvo_protector',
+  'piedra_despertar',
+  'plano_maxim',
+  'brazalete_vinculo',
+  'contrato_grumete',
+  'contrato_legendario_d',
+  'contrato_legendario_haki',
+  'comida_banquete',
+  'pocion_hp',
+  'pocion_mp',
+];
+
+export function needsAdminMaxUnlock(p: PlayerData): boolean {
+  const allFruitIds = Object.keys(DEVIL_FRUITS);
+  const allPetIds = Object.keys(PETS);
+  const storyUnclaimed = QUESTS.some((q) => !q.isDaily && !p.questStates?.[q.id]?.claimed);
+  return (
+    p.level < MAX_PLAYER_LEVEL ||
+    !p.hakiUnlocked ||
+    (p.armaduraXp || 0) < 36000 ||
+    !p.maximUnlocked ||
+    p.shipTier < 4 ||
+    (p.awakenedFruits?.length || 0) < allFruitIds.length ||
+    (p.ownedPets?.length || 0) < allPetIds.length ||
+    storyUnclaimed
+  );
+}
+
+/**
+ * Grants max level (120) and unlocks all game content for a Firestore-verified admin account.
+ * Must only be invoked when `cloudAccount.isAdmin === true`.
+ */
+export function applyAdminMaxUnlock(prev: PlayerData): PlayerData {
+  const allFruitIds = Object.keys(DEVIL_FRUITS) as DevilFruitId[];
+  const allSkills: Record<string, SkillProgress> = { ...(prev.skills || {}) };
+  for (const cls of Object.values(CLASSES)) {
+    for (const sk of cls.skills) {
+      allSkills[sk.id] = { level: MAX_SKILL_LEVEL, xp: 0 };
+    }
+  }
+  for (const fr of Object.values(DEVIL_FRUITS)) {
+    for (const sk of fr.skills) {
+      allSkills[sk.id] = { level: MAX_SKILL_LEVEL, xp: 0 };
+    }
+  }
+
+  const questStates: Record<string, QuestState> = { ...(prev.questStates || {}) };
+  for (const q of QUESTS) {
+    if (q.isDaily) continue;
+    questStates[q.id] = {
+      id: q.id,
+      progress: q.required,
+      done: true,
+      claimed: true,
+    };
+  }
+
+  const weaponTplId = SACRED_WEAPON_BY_CLASS[prev.classId] || 'sagrado_arma_espada';
+  const sacredSet: Partial<Record<EquipSlot, ItemInstance>> = {
+    arma: makeItem(weaponTplId, 1, 15),
+    sombrero: makeItem('sagrado_sombrero', 1, 15),
+    abrigo: makeItem('sagrado_abrigo', 1, 15),
+    pantalon: makeItem('sagrado_pantalon', 1, 15),
+    botas: makeItem('sagrado_botas', 1, 15),
+    amuleto: makeItem('sagrado_amuleto', 1, 15),
+  };
+
+  const inventory: ItemInstance[] = [];
+  for (const tplId of ADMIN_STACK_PACK_IDS) {
+    if (inventory.length >= INV_MAX) break;
+    if (ITEM_TEMPLATES[tplId]) {
+      inventory.push(makeItem(tplId, 99));
+    }
+  }
+
+  const disciple: DiscipleState = prev.disciple
+    ? {
+        ...prev.disciple,
+        tier: prev.disciple.tier === 'NORMAL' ? 'LEGENDARY_MYTHIC' : prev.disciple.tier || 'LEGENDARY_MYTHIC',
+        power: Math.max(prev.disciple.power, 2500000),
+        potential: Math.max(prev.disciple.potential, 500000),
+        respawnUntil: 0,
+      }
+    : (() => {
+        const d = createDisciple('SWORDSMAN', 'LEGENDARY_MYTHIC');
+        d.power = 2500000;
+        d.potential = 500000;
+        const dd = computeDiscipleDerived(d, false, false);
+        d.hp = dd.maxHp;
+        d.stamina = dd.maxStamina;
+        return d;
+      })();
+
+  const next: PlayerData = {
+    ...prev,
+    level: MAX_PLAYER_LEVEL,
+    exp: 0,
+    expNext: expForLevel(MAX_PLAYER_LEVEL),
+    statPoints: Math.max(prev.statPoints, 250),
+    stats: {
+      fuerza: Math.max(prev.stats.fuerza, 180),
+      agilidad: Math.max(prev.stats.agilidad, 180),
+      vitalidad: Math.max(prev.stats.vitalidad, 180),
+      espiritu: Math.max(prev.stats.espiritu, 180),
+    },
+    will: 100,
+    fury: 100,
+    berries: Math.max(prev.berries, 99_999_999),
+    rubies: Math.max(prev.rubies, 99_999),
+    bounty: Math.max(prev.bounty, 1_000_000_000),
+    devilFruit: prev.devilFruit || 'gura',
+    awakenedFruits: allFruitIds,
+    skills: allSkills,
+    hakiUnlocked: true,
+    armaduraXp: 36000,
+    equipment: sacredSet,
+    inventory,
+    shipTier: 4,
+    shipHp: SHIP_TIERS[4].maxHp,
+    maximUnlocked: true,
+    ownedPets: ['mono', 'loro', 'mini_rey'],
+    activePet: prev.activePet || 'mini_rey',
+    disciple,
+    questStates,
+    activeQuestId: null,
+    storyQuestVersion: STORY_QUEST_SIGNATURE,
+  };
+
+  const d = computeDerived(next);
+  next.hp = d.maxHp;
+  next.mp = d.maxMp;
+  return next;
+}
+
+// ============================================================
+// RELOJ GLOBAL DE 24 HORAS DEL JUEGO Y RUBÍES DIARIOS
+// ============================================================
+export interface GameClockState {
+  hour: number; // 0..23
+  minute: number; // 0..59
+  formatted: string; // "HH:MM"
+  phase: 'alba' | 'dia' | 'ocaso' | 'noche';
+  phaseLabel: string;
+}
+
+export interface ScheduledGameEventDef {
+  id: string;
+  name: string;
+  startHour: number; // 0..23 inclusive
+  endHour: number; // 0..23 exclusive
+  desc: string;
+  color: string;
+}
+
+/** Eventos horarios futuros del mundo (se activarán en sus horas exactas del reloj 24h). */
+export const GAME_CLOCK_EVENTS: ScheduledGameEventDef[] = [];
+
+/** 1 hora real = 1 día completo de 24 horas en el juego (2.5 min reales por hora del juego). */
+export const GAME_DAY_DURATION_MS = 60 * 60 * 1000;
+export const DAILY_RUBY_REWARD = 2;
+
+export function getGameClock(nowMs: number = Date.now()): GameClockState {
+  const pos = ((nowMs % GAME_DAY_DURATION_MS) + GAME_DAY_DURATION_MS) % GAME_DAY_DURATION_MS;
+  const totalMinutes = Math.floor((pos / GAME_DAY_DURATION_MS) * 24 * 60);
+  const hour = Math.floor(totalMinutes / 60) % 24;
+  const minute = totalMinutes % 60;
+  const formatted = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  const phase: GameClockState['phase'] =
+    hour >= 5 && hour < 7
+      ? 'alba'
+      : hour >= 7 && hour < 18
+        ? 'dia'
+        : hour >= 18 && hour < 20
+          ? 'ocaso'
+          : 'noche';
+  const phaseLabel =
+    phase === 'alba'
+      ? 'Alba'
+      : phase === 'dia'
+        ? 'Día'
+        : phase === 'ocaso'
+          ? 'Ocaso'
+          : 'Noche';
+  return { hour, minute, formatted, phase, phaseLabel };
+}
+
+export function getActiveScheduledEvents(clock: GameClockState): ScheduledGameEventDef[] {
+  return GAME_CLOCK_EVENTS.filter((ev) =>
+    ev.startHour <= ev.endHour
+      ? clock.hour >= ev.startHour && clock.hour < ev.endHour
+      : clock.hour >= ev.startHour || clock.hour < ev.endHour,
+  );
+}
+
+export function getTodayUtcKey(nowMs: number = Date.now()): string {
+  return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+
 

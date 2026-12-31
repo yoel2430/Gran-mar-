@@ -4,6 +4,7 @@ import {
   Backpack,
   Crown,
   Download,
+  Flame,
   Hammer,
   Map,
   PawPrint,
@@ -30,14 +31,17 @@ import {
   FRUIT_ORDER,
   INV_MAX,
   ITEM_TEMPLATES,
+  KRAKEN_MATERIAL_IDS,
   KNOCK_UP_STREAM_MAX_X,
   KNOCK_UP_STREAM_MIN_X,
   MAX_PLAYER_LEVEL,
   MAX_SKILL_LEVEL,
+  MYTHIC_RECIPES,
   PETS,
   QUESTS,
   RARITY_COLORS,
   RARITY_NAMES,
+  SACRED_RECIPES,
   SHIP_TIERS,
   SHOP_IDS,
   SKILL_REQ_LEVELS,
@@ -195,6 +199,13 @@ interface Props {
   onToggleDiscipleAutoStat: () => void;
   onFeedFruitToDisciple: (it: ItemInstance) => void;
   discipleHud?: HudState['disciple'];
+  onEnterRaid?: () => void;
+  onCraftMythic?: (recipeId: string) => void;
+  onCraftSacred?: (recipeId: string) => void;
+  cloudAccount?: { uid: string; nameKey: string; displayName: string } | null;
+  cloudSaveStatus?: 'idle' | 'saving' | 'saved' | 'error';
+  onSaveCloudNow?: () => void;
+  onLogoutAccount?: () => void;
   onExportJson: () => void;
   onImportJson: (txt: string) => void;
   onBackMenu: () => void;
@@ -205,6 +216,7 @@ const SLOTS: EquipSlot[] = ['arma', 'sombrero', 'abrigo', 'pantalon', 'botas', '
 export const RpgModals: React.FC<Props> = (props) => {
   const { tab, onChangeTab, onClose, player } = props;
   const [upgSlot, setUpgSlot] = useState<EquipSlot>('arma');
+  const [forgeMode, setForgeMode] = useState<'refinar' | 'mitico' | 'sagrado'>('refinar');
   const [useProt, setUseProt] = useState(true);
   const [stoneTier, setStoneTier] = useState<'piedra_mejora' | 'piedra_mejora_2' | 'piedra_mejora_3'>('piedra_mejora');
   const [importTxt, setImportTxt] = useState('');
@@ -256,6 +268,7 @@ export const RpgModals: React.FC<Props> = (props) => {
     if (id === 'tienda') return r === 'tienda';
     if (id === 'astillero') return r === 'astillero';
     if (id === 'despertar') return r === 'vegapunk';
+    if (id === 'raid') return r === 'raid';
     return true;
   };
 
@@ -265,6 +278,7 @@ export const RpgModals: React.FC<Props> = (props) => {
     { id: 'habilidades', label: 'Habilidades (V)', icon: <Swords className="w-3.5 h-3.5" /> },
     { id: 'despertar', label: 'Despertar', icon: <Crown className="w-3.5 h-3.5" /> },
     { id: 'herrero', label: 'Herrero', icon: <Hammer className="w-3.5 h-3.5" /> },
+    { id: 'raid', label: 'Raid (Ace)', icon: <Flame className="w-3.5 h-3.5" /> },
     { id: 'misiones', label: 'Misiones', icon: <ScrollText className="w-3.5 h-3.5" /> },
     { id: 'tienda', label: 'Tienda', icon: <ShoppingBag className="w-3.5 h-3.5" /> },
     { id: 'astillero', label: 'Barco', icon: <Anchor className="w-3.5 h-3.5" /> },
@@ -511,7 +525,6 @@ export const RpgModals: React.FC<Props> = (props) => {
                             it.kind === 'contrato_grumete' ||
                             it.kind === 'contrato_legendario_d' ||
                             it.kind === 'contrato_legendario_haki' ||
-                            it.kind === 'invocador_secreto' ||
                             it.kind === 'brazalete_vinculo' ||
                             it.kind === 'comida_grumete') && (() => {
                               const tooLowLvl = Boolean(it.levelReq && player.level < it.levelReq);
@@ -538,9 +551,7 @@ export const RpgModals: React.FC<Props> = (props) => {
                                               it.kind === 'contrato_legendario_d' ||
                                               it.kind === 'contrato_legendario_haki'
                                             ? 'Reclutar'
-                                            : it.kind === 'invocador_secreto'
-                                              ? 'Invocar Jefe'
-                                              : it.kind === 'brazalete_vinculo'
+                                            : it.kind === 'brazalete_vinculo'
                                                 ? 'Fusionar'
                                                 : it.kind === 'comida_grumete'
                                                   ? 'Alimentar'
@@ -870,10 +881,48 @@ export const RpgModals: React.FC<Props> = (props) => {
             );
           })()}
 
-          {/* HERRERO (+1..+15) */}
+          {/* HERRERO (+1..+15 & FORJA MÍTICA RAID) */}
           {tab === 'herrero' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setForgeMode('refinar')}
+                  className={`px-3.5 py-2 rounded-lg border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                    forgeMode === 'refinar'
+                      ? 'bg-[#d4a24c] text-[#091522] border-[#fbbf24]'
+                      : 'bg-[#0a1420] text-[#cbd5e1] border-white/15 hover:border-[#fbbf24]/50'
+                  }`}
+                >
+                  <Hammer className="w-3.5 h-3.5" /> Refinar (+1 a +15)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForgeMode('mitico')}
+                  className={`px-3.5 py-2 rounded-lg border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                    forgeMode === 'mitico'
+                      ? 'bg-[#fb7185] text-[#1f050d] border-[#fda4af]'
+                      : 'bg-[#0a1420] text-[#fda4af] border-[#fb7185]/40 hover:border-[#fb7185]'
+                  }`}
+                >
+                  <Flame className="w-3.5 h-3.5" /> Forja Mítica (Raid)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForgeMode('sagrado')}
+                  className={`px-3.5 py-2 rounded-lg border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                    forgeMode === 'sagrado'
+                      ? 'bg-[#fef08a] text-[#1c1402] border-[#fde047]'
+                      : 'bg-[#0a1420] text-[#fef08a] border-[#fef08a]/40 hover:border-[#fef08a]'
+                  }`}
+                >
+                  <Crown className="w-3.5 h-3.5" /> Forja Sagrada (Kraken)
+                </button>
+              </div>
+
+              {forgeMode === 'refinar' ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
                 {SLOTS.map((s) => {
                   const it = player.equipment[s];
                   return (
@@ -978,6 +1027,290 @@ export const RpgModals: React.FC<Props> = (props) => {
                     </>
                   );
                 })()}
+              </div>
+            </div>
+              ) : forgeMode === 'mitico' ? (
+                <div className="space-y-3">
+                  <div className="rounded-lg border border-[#fb7185]/45 bg-[#2a0914]/60 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="text-[#ffe4e6]">
+                      La <strong className="text-[#fb7185]">Forja Mítica</strong> es la única forma de conseguir equipo <strong className="text-[#fb7185]">Mítico</strong>. Reúne materiales en la Raid de Marineford hablando con <strong>Ace</strong>.
+                    </div>
+                    <div className="flex flex-wrap gap-2 font-mono-num">
+                      {(['esencia_llamas', 'nucleo_guerra', 'fragmento_mitico'] as const).map((matId) => {
+                        const qty = player.inventory.filter((i) => i.templateId === matId).reduce((s, i) => s + i.qty, 0);
+                        const matTpl = ITEM_TEMPLATES[matId];
+                        return (
+                          <span key={matId} className="px-2 py-1 rounded border border-[#fb7185]/40 bg-[#0a1420] text-[#fed7aa]">
+                            {matTpl?.name || matId}: <strong>x{qty}</strong>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {MYTHIC_RECIPES.map((rec) => {
+                      const tpl = ITEM_TEMPLATES[rec.resultTemplateId];
+                      if (!tpl) return null;
+                      const matChecks = rec.materials.map((m) => {
+                        const have = player.inventory.filter((i) => i.templateId === m.templateId).reduce((s, i) => s + i.qty, 0);
+                        return {
+                          ...m,
+                          have,
+                          ok: have >= m.qty,
+                          name: ITEM_TEMPLATES[m.templateId]?.name || m.templateId,
+                        };
+                      });
+                      const hasBerries = player.berries >= rec.berries;
+                      const canCraft = hasBerries && matChecks.every((c) => c.ok);
+                      return (
+                        <div
+                          key={rec.id}
+                          className="rounded-lg border border-[#fb7185]/45 bg-[#0a1420] p-3 flex flex-col justify-between gap-2.5"
+                        >
+                          <div className="flex items-start gap-3">
+                            <div className="w-11 h-11 rounded-lg border border-[#fb7185] bg-[#1a0710] flex items-center justify-center shrink-0">
+                              <ItemIconCanvas item={tpl} size={34} />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-bold text-sm" style={{ color: RARITY_COLORS.mitico }}>
+                                  {tpl.name}
+                                </span>
+                                <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-[#fb7185]/20 text-[#fda4af] border border-[#fb7185]/50">
+                                  {RARITY_NAMES.mitico}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#94a3b8] mt-0.5">
+                                {tpl.slot ? SLOT_NAMES[tpl.slot] : 'Equipo'}
+                                {tpl.classReq ? ` · ${CLASSES[tpl.classReq].name}` : ' · Todas las clases'}
+                                {tpl.levelReq ? ` · Nv.${tpl.levelReq}` : ''}
+                              </div>
+                              <div className="text-[11px] text-[#cbd5e1] mt-1">{rec.desc}</div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1 text-xs font-mono-num">
+                            {matChecks.map((m) => (
+                              <div key={m.templateId} className="flex justify-between">
+                                <span className="text-[#cbd5e1]">{m.name}</span>
+                                <span className={m.ok ? 'text-[#4ade80] font-bold' : 'text-[#f87171] font-bold'}>
+                                  {m.have}/{m.qty}
+                                </span>
+                              </div>
+                            ))}
+                            <div className="flex justify-between border-t border-white/10 pt-1">
+                              <span className="text-[#94a3b8]">Costo de forja</span>
+                              <span className={hasBerries ? 'text-[#fbbf24] font-bold' : 'text-[#f87171] font-bold'}>
+                                ฿ {rec.berries.toLocaleString('es-ES')}
+                              </span>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={!canCraft}
+                            onClick={() => props.onCraftMythic?.(rec.id)}
+                            className="w-full py-2 rounded-lg bg-[#fb7185] text-[#1f050d] font-bold text-xs disabled:opacity-35 cursor-pointer hover:bg-[#fda4af]"
+                          >
+                            Forjar Mítico
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="rounded-lg border border-[#fef08a]/40 bg-[#1c1907]/70 px-3 py-2 text-xs text-[#fef9c3]">
+                    ¿Buscas la rareza suprema <strong style={{ color: RARITY_COLORS.tesoro_sagrado }}>{RARITY_NAMES.tesoro_sagrado}</strong>? Cambia a la pestaña <strong>Forja Sagrada (Kraken)</strong> para forjar el set completo con los 8 materiales del Kraken Abisal.
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="rounded-lg border border-[#fef08a]/50 bg-[#1c1604]/80 p-3 space-y-2.5 text-xs">
+                    <div className="text-[#fef9c3]">
+                      La <strong className="text-[#fef08a]">Forja Sagrada</strong> es la única forma de crear el set completo{' '}
+                      <strong style={{ color: RARITY_COLORS.tesoro_sagrado }}>{RARITY_NAMES.tesoro_sagrado}</strong>. Derrota al{' '}
+                      <strong className="text-[#e879f9]">Kraken Abisal</strong> (aparece cada <strong>1 hora</strong> en las rutas marinas) para conseguir sus <strong>8 materiales especiales</strong>.
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-num">
+                      {KRAKEN_MATERIAL_IDS.map((matId) => {
+                        const qty = player.inventory.filter((i) => i.templateId === matId).reduce((s, i) => s + i.qty, 0);
+                        const matTpl = ITEM_TEMPLATES[matId];
+                        return (
+                          <div
+                            key={matId}
+                            className="rounded border border-[#fef08a]/30 bg-[#0a1420] px-2 py-1.5 flex items-center gap-2"
+                          >
+                            {matTpl && (
+                              <div className="w-7 h-7 rounded border border-white/10 bg-[#060d16] flex items-center justify-center shrink-0">
+                                <ItemIconCanvas item={matTpl} size={22} />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="text-[10.5px] font-bold truncate" style={{ color: matTpl?.color || '#fef08a' }}>
+                                {matTpl?.name || matId}
+                              </div>
+                              <div className={qty > 0 ? 'text-[11px] text-[#4ade80] font-bold' : 'text-[11px] text-[#94a3b8]'}>
+                                x{qty}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {SACRED_RECIPES.map((rec) => {
+                      const tpl = ITEM_TEMPLATES[rec.resultTemplateId];
+                      if (!tpl) return null;
+                      const matChecks = rec.materials.map((m) => {
+                        const have = player.inventory.filter((i) => i.templateId === m.templateId).reduce((s, i) => s + i.qty, 0);
+                        return {
+                          ...m,
+                          have,
+                          ok: have >= m.qty,
+                          name: ITEM_TEMPLATES[m.templateId]?.name || m.templateId,
+                          color: ITEM_TEMPLATES[m.templateId]?.color || '#fef08a',
+                        };
+                      });
+                      const hasBerries = player.berries >= rec.berries;
+                      const canCraft = hasBerries && matChecks.every((c) => c.ok);
+                      return (
+                        <div
+                          key={rec.id}
+                          className="rounded-lg border border-[#fef08a]/50 bg-[#0d1420] p-3 flex flex-col justify-between gap-2.5"
+                        >
+                          <div className="flex items-start gap-3">
+                            <div className="w-11 h-11 rounded-lg border border-[#fef08a] bg-[#211a05] flex items-center justify-center shrink-0">
+                              <ItemIconCanvas item={tpl} size={34} />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-bold text-sm" style={{ color: RARITY_COLORS.tesoro_sagrado }}>
+                                  {tpl.name}
+                                </span>
+                                <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-[#fef08a]/20 text-[#fef08a] border border-[#fef08a]/60">
+                                  {RARITY_NAMES.tesoro_sagrado}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#94a3b8] mt-0.5">
+                                {tpl.slot ? SLOT_NAMES[tpl.slot] : 'Equipo'}
+                                {tpl.classReq ? ` · ${CLASSES[tpl.classReq].name}` : ' · Todas las clases'}
+                                {tpl.levelReq ? ` · Nv.${tpl.levelReq}` : ''}
+                              </div>
+                              <div className="text-[11px] text-[#fef9c3] mt-1">{rec.desc}</div>
+                              <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10.5px] font-mono-num text-[#fde047] mt-1">
+                                {tpl.atk ? <span>+{tpl.atk} ATQ</span> : null}
+                                {tpl.def ? <span>+{tpl.def} DEF</span> : null}
+                                {tpl.hp ? <span>+{tpl.hp} HP</span> : null}
+                                {tpl.mp ? <span>+{tpl.mp} MP</span> : null}
+                                {tpl.critPct ? <span>+{Math.round(tpl.critPct * 100)}% Crít</span> : null}
+                                {tpl.speedPct ? <span>+{Math.round(tpl.speedPct * 100)}% Vel</span> : null}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] font-mono-num">
+                            {matChecks.map((m) => (
+                              <div key={m.templateId} className="flex justify-between gap-1">
+                                <span className="truncate" style={{ color: m.color }}>
+                                  {m.name}
+                                </span>
+                                <span className={m.ok ? 'text-[#4ade80] font-bold shrink-0' : 'text-[#f87171] font-bold shrink-0'}>
+                                  {m.have}/{m.qty}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="flex justify-between border-t border-white/10 pt-1 text-xs font-mono-num">
+                            <span className="text-[#94a3b8]">Costo de forja</span>
+                            <span className={hasBerries ? 'text-[#fbbf24] font-bold' : 'text-[#f87171] font-bold'}>
+                              ฿ {rec.berries.toLocaleString('es-ES')}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={!canCraft}
+                            onClick={() => props.onCraftSacred?.(rec.id)}
+                            className="w-full py-2 rounded-lg bg-[#fef08a] text-[#1c1402] font-black text-xs disabled:opacity-35 cursor-pointer hover:bg-[#fde047]"
+                          >
+                            Forjar Tesoro Sagrado
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* RAID DE MARINEFORD (ACE) */}
+          {tab === 'raid' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border-2 border-[#fb923c]/60 bg-[#230c06]/90 p-5 space-y-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-xl border border-[#fb923c] bg-[#431407] flex items-center justify-center shrink-0">
+                    <Flame className="w-6 h-6 text-[#fb923c]" />
+                  </div>
+                  <div>
+                    <h3 className="font-display text-lg font-bold text-[#fed7aa]">
+                      Portgas D. Ace · Raid de Marineford
+                    </h3>
+                    <p className="text-xs text-[#fdba74]">
+                      5 oleadas crecientes en la arena cerrada de Marineford
+                    </p>
+                  </div>
+                </div>
+
+                <p className="text-sm text-[#f5efe1] leading-relaxed">
+                  Al aceptar, te teletransportaré a la arena de la Raid para enfrentar 5 oleadas intensas de Marines y Comandantes.
+                  Los enemigos sueltan equipamiento (hasta <strong>Legendario</strong>) y recolectables exclusivos necesarios para forjar equipo <strong style={{ color: RARITY_COLORS.mitico }}>Mítico</strong> con el Herrero.
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                  {(['esencia_llamas', 'nucleo_guerra', 'fragmento_mitico'] as const).map((matId) => {
+                    const tpl = ITEM_TEMPLATES[matId];
+                    const qty = player.inventory.filter((i) => i.templateId === matId).reduce((s, i) => s + i.qty, 0);
+                    return (
+                      <div key={matId} className="rounded-lg border border-[#fb923c]/35 bg-[#0a1420] p-2.5 flex items-center gap-2.5">
+                        {tpl && (
+                          <div className="w-9 h-9 rounded border border-white/10 bg-[#060d16] flex items-center justify-center shrink-0">
+                            <ItemIconCanvas item={tpl} size={28} />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#fed7aa] truncate">{tpl?.name || matId}</div>
+                          <div className="text-xs font-mono-num text-[#4ade80]">En mochila: x{qty}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="rounded-lg border border-white/10 bg-[#0a1420]/80 px-3 py-2 text-xs text-[#cbd5e1]">
+                  Nota: El equipo <strong style={{ color: RARITY_COLORS.mitico }}>Mítico</strong> no cae en enemigos ni tiendas; solo se crea en la <strong>Forja Mítica</strong> del Herrero. El set <strong style={{ color: RARITY_COLORS.tesoro_sagrado }}>Tesoro Sagrado</strong> se forja exclusivamente en la <strong>Forja Sagrada</strong> con los 8 materiales que suelta el <strong>Kraken Abisal</strong> (cada 1 hora).
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => props.onEnterRaid?.()}
+                    className="px-5 py-2.5 rounded-lg bg-[#fb923c] text-[#1c0a03] font-black text-sm hover:bg-[#fdba74] cursor-pointer flex items-center gap-2"
+                  >
+                    <Flame className="w-4 h-4" /> Entrar a la Raid de Marineford
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2.5 rounded-lg bg-white/10 text-[#cbd5e1] font-bold text-sm hover:bg-white/15 cursor-pointer"
+                  >
+                    Más tarde
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1118,7 +1451,8 @@ export const RpgModals: React.FC<Props> = (props) => {
                             </div>
                           )}
                           <div className="text-xs text-[#fbbf24] font-mono-num">
-                            +{q.exp.toLocaleString('es-ES')} EXP · ฿{q.berries.toLocaleString('es-ES')} · +{q.rubies} Rubíes · +{q.bounty.toLocaleString('es-ES')} Wanted
+                            +{q.exp.toLocaleString('es-ES')} EXP · ฿{q.berries.toLocaleString('es-ES')}
+                            {q.rubies > 0 ? ` · +${q.rubies} Rubíes` : ''} · +{q.bounty.toLocaleString('es-ES')} Wanted
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -1424,13 +1758,13 @@ export const RpgModals: React.FC<Props> = (props) => {
                       <div className="rounded-lg border border-[#fbbf24]/60 bg-[#261a08] p-3 space-y-1">
                         <div className="text-xs font-black text-[#fef08a]">LEGENDARIO · LINAJE D.</div>
                         <p className="text-xs text-[#fde68a]/85">
-                          +25% EXP, +15% stats base, regenera HP/Estamina en combate y 45% en Fusión Dúo. Cae del Jefe Secreto <strong className="text-white">Sombra del Rey Antiguo</strong>.
+                          +25% EXP, +15% stats base, regenera HP/Estamina en combate y 45% en Fusión Dúo. Cae de los <strong className="text-white">Jefes Especiales</strong> (rotación cada 20 min).
                         </p>
                       </div>
                       <div className="rounded-lg border border-[#22c55e]/60 bg-[#052614] p-3 space-y-1">
                         <div className="text-xs font-black text-[#86efac]">LEGENDARIO · HAKI DEL REY</div>
                         <p className="text-xs text-[#bbf7d0]/85">
-                          +25% EXP, +20% Crítico/ATQ y <em>Furia Conquistadora</em> (&lt;35% HP). Cae del Jefe Secreto o de Akainu (8%). Usa la <strong className="text-white">Brújula de Leyendas</strong> para invocarlo.
+                          +25% EXP, +20% Crítico/ATQ y <em>Furia Conquistadora</em> (&lt;35% HP). Cae de Akainu (8%) o de los <strong className="text-white">Jefes Especiales</strong> (Doflamingo, Barba Blanca, Barba Negra, Kaido, Big Mom).
                         </p>
                       </div>
                     </div>
@@ -2236,10 +2570,50 @@ export const RpgModals: React.FC<Props> = (props) => {
             );
           })()}
 
-          {/* GUARDADO JSON */}
+          {/* GUARDADO NUBE Y JSON */}
           {tab === 'guardado' && (
-            <div className="space-y-3 max-w-xl">
-              <div className="text-xs text-[#4ade80]">Guardado automático activo en localStorage.</div>
+            <div className="space-y-4 max-w-xl">
+              {props.cloudAccount ? (
+                <div className="rounded-xl border border-[#4ade80]/40 bg-[#072116]/75 p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-bold text-[#4ade80]">
+                      Cuenta en la nube: {props.cloudAccount.displayName}
+                    </div>
+                    <span className="text-xs font-mono-num text-[#bae6fd]">
+                      {props.cloudSaveStatus === 'saving'
+                        ? 'Guardando...'
+                        : props.cloudSaveStatus === 'error'
+                          ? 'Error al guardar'
+                          : 'Sincronizado ✓'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#cbd5e1]">
+                    Tu personaje se guarda automáticamente en la base de datos. Puedes iniciar sesión desde cualquier dispositivo con tu nombre único y contraseña.
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => props.onSaveCloudNow?.()}
+                      className="px-3.5 py-2 rounded bg-[#0e7490] hover:bg-[#0891b2] text-white font-bold text-xs cursor-pointer"
+                    >
+                      Guardar en la Nube ahora
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => props.onLogoutAccount?.()}
+                      className="px-3.5 py-2 rounded bg-[#7f1d1d] hover:bg-[#991b1b] text-[#fecaca] font-bold text-xs cursor-pointer"
+                    >
+                      Cerrar Sesión
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-[#fbbf24]/35 bg-[#1c1606]/70 p-3 text-xs text-[#fde68a]">
+                  Estás jugando con guardado local. Vuelve al Menú Principal para crear una cuenta en la nube o iniciar sesión.
+                </div>
+              )}
+
+              <div className="text-xs text-[#94a3b8]">Respaldo manual en JSON:</div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={props.onExportJson} className="px-3.5 py-2 rounded bg-[#d4a24c] text-[#091522] font-bold flex items-center gap-1.5 cursor-pointer">
                   <Download className="w-4 h-4" /> Exportar JSON

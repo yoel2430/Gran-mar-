@@ -1,0 +1,146 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Hardened Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidNameKey(key) {
+      return key is string && key.size() >= 3 && key.size() <= 24 && key.matches('^[a-z0-9_]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+        )
+        || (
+          request.auth.token.email_verified == true
+          && request.auth.token.email == 'yoelvismarte8@gmail.com'
+        )
+      );
+    }
+
+    // ---- Entity Validation Blueprints ----
+    function isValidUsername(data) {
+      return data.keys().hasAll(['ownerUid', 'nameKey', 'displayName', 'createdAt'])
+        && data.keys().hasOnly(['ownerUid', 'nameKey', 'displayName', 'createdAt'])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && isValidNameKey(data.nameKey)
+        && data.displayName is string
+        && data.displayName.size() >= 3
+        && data.displayName.size() <= 18
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlayerAccount(data) {
+      return data.keys().hasAll([
+        'ownerUid',
+        'nameKey',
+        'displayName',
+        'saveData',
+        'schemaVersion',
+        'createdAt',
+        'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'nameKey',
+          'displayName',
+          'saveData',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && isValidNameKey(data.nameKey)
+        && data.displayName is string
+        && data.displayName.size() >= 3
+        && data.displayName.size() <= 18
+        && data.saveData is map
+        && data.saveData.keys().size() <= 80
+        && data.schemaVersion is int
+        && data.schemaVersion >= 1
+        && data.schemaVersion <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Unique Character Name Reservations (zero PII; no listing/scraping) ----
+    match /usernames/{nameKey} {
+      // Single-doc get allowed for checking if a chosen character name is available
+      allow get: if isValidNameKey(nameKey);
+      allow list: if false;
+
+      // Atomically lock a unique character name during registration
+      allow create: if isSignedIn()
+        && isValidNameKey(nameKey)
+        && isValidUsername(incoming())
+        && incoming().nameKey == nameKey
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/usernames/$(nameKey));
+
+      // Reservations are permanent and immutable so names cannot be hijacked or duplicated
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ---- Verified Administrator Role Registry (console-only writes) ----
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && uid == request.auth.uid;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // ---- Private Player Cloud Saves (strictly owner-only or verified admin) ----
+    match /players/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (uid == request.auth.uid || isAdmin());
+      allow list: if false;
+
+      // Create requires atomic matching reservation in /usernames/{nameKey}
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidPlayerAccount(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/usernames/$(incoming().nameKey))
+        && getAfter(/databases/$(database)/documents/usernames/$(incoming().nameKey)).data.ownerUid == request.auth.uid;
+
+      // Update allows modifying only saveData, schemaVersion, and updatedAt while keeping identity immutable
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && (uid == request.auth.uid || isAdmin())
+        && isValidPlayerAccount(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().nameKey == existing().nameKey
+        && incoming().displayName == existing().displayName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['saveData', 'schemaVersion', 'updatedAt']);
+
+      allow delete: if false;
+    }
+  }
+}

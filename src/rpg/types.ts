@@ -44,6 +44,7 @@ export type ItemKind =
   | 'brazalete_vinculo'
   | 'comida_grumete'
   | 'material_raid'
+  | 'material_kraken'
   | 'fruta';
 export type ZoneId =
   | 'puerto_molino'
@@ -486,6 +487,7 @@ export interface PlayerData {
   dailyDone: boolean;
   questStates: Record<string, QuestState>;
   storyQuestVersion?: string;
+  dailyRubyDate?: string;
   chestsOpened: string[];
   dropHistory?: DropHistoryEntry[];
 }
@@ -726,6 +728,13 @@ export interface WorldEventState {
   rewardRubies: number;
   rewardExp: number;
   claimedIds?: string[];
+  bossKey?: string;
+}
+
+export interface NextWorldBossInfo {
+  bossKey: string;
+  title: string;
+  spawnsAt: number;
 }
 
 export type ChatChannel = 'global' | 'zona' | 'grupo';

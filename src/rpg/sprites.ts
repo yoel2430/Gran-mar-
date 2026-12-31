@@ -2699,8 +2699,9 @@ export function drawSeaCrate(
 }
 
 /**
- * Colossal Abyssal Kraken World Sea Boss — anatomical mantle, undulating fins,
- * fierce amber slit eyes, and 6 articulated Bézier tentacles with suction cups.
+ * Colossal Abyssal Kraken World Sea Boss — towering 1.48x silhouette, storm backdrop,
+ * armored barnacle-crusted mantle, undulating fins, fierce multi-layer slit eyes,
+ * Phase I/II/III bioluminescent veins & lightning, and 8 articulated Bézier tentacles.
  */
 export function drawKraken(
   ctx: CanvasRenderingContext2D,
@@ -2719,54 +2720,88 @@ export function drawKraken(
 ) {
   const aggro = Boolean(opts?.aggro);
   const hitFlash = Boolean(opts?.hitFlash);
-  const enraged = Boolean(opts?.enraged || hp / Math.max(1, maxHp) < 0.5);
+  const hpRatio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+  const phase3 = hpRatio < 0.2;
+  const enraged = Boolean(opts?.enraged || hpRatio < 0.5);
   const dir = opts?.dir && opts.dir < 0 ? -1 : 1;
   const atk = opts?.attackAnim || 'idle';
-  const spd = enraged && aggro ? 4.4 : aggro ? 3.0 : 1.7;
+  const spd = phase3 ? 5.6 : enraged && aggro ? 4.4 : aggro ? 3.1 : 1.75;
   const breathe = Math.sin(time * spd);
-  const headBob = breathe * (aggro ? 7 : 4.5) + (atk === 'slam' ? -16 : atk === 'ink' ? 8 : 0);
+  const headBob = breathe * (aggro ? 8 : 5) + (atk === 'slam' ? -18 : atk === 'ink' ? 10 : 0);
+  const KSCALE = 1.48;
 
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y));
 
-  // Subsurface ink shadow & churning whirlpool base rings
-  const poolR = atk === 'whirlpool' ? 215 : 155;
-  const poolG = ctx.createRadialGradient(0, 12, 16, 0, 12, poolR);
-  poolG.addColorStop(0, enraged ? 'rgba(88,28,135,0.68)' : 'rgba(15,23,42,0.72)');
-  poolG.addColorStop(0.55, atk === 'whirlpool' ? 'rgba(107,33,168,0.34)' : 'rgba(30,41,59,0.32)');
-  poolG.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = poolG;
+  // Scale body up to be truly towering & colossal over ships and pirate galleons
+  ctx.save();
+  ctx.scale(KSCALE, KSCALE);
+
+  // Towering dark abyssal storm cloud halo behind the Kraken
+  const stormG = ctx.createRadialGradient(0, -145, 24, 0, -145, 235);
+  if (phase3) {
+    stormG.addColorStop(0, 'rgba(250,204,21,0.28)');
+    stormG.addColorStop(0.35, 'rgba(190,18,60,0.34)');
+    stormG.addColorStop(0.75, 'rgba(30,10,45,0.24)');
+    stormG.addColorStop(1, 'rgba(0,0,0,0)');
+  } else if (enraged && aggro) {
+    stormG.addColorStop(0, 'rgba(217,70,239,0.32)');
+    stormG.addColorStop(0.45, 'rgba(88,28,135,0.28)');
+    stormG.addColorStop(1, 'rgba(0,0,0,0)');
+  } else {
+    stormG.addColorStop(0, 'rgba(56,189,248,0.16)');
+    stormG.addColorStop(0.45, 'rgba(15,23,42,0.34)');
+    stormG.addColorStop(1, 'rgba(0,0,0,0)');
+  }
+  ctx.fillStyle = stormG;
   ctx.beginPath();
-  ctx.ellipse(0, 14, poolR, 28, 0, 0, Math.PI * 2);
+  ctx.arc(0, -145, 235, 0, Math.PI * 2);
   ctx.fill();
 
-  if (atk === 'whirlpool') {
-    ctx.strokeStyle = enraged ? 'rgba(232,121,249,0.62)' : 'rgba(186,230,253,0.58)';
-    ctx.lineWidth = 2.6;
-    for (let r = 0; r < 3; r++) {
-      const ang = time * (4 + r) + r * 2.1;
+  // Crackling abyssal lightning arcs during Phase II / III or whirlpool
+  if ((enraged || atk === 'whirlpool') && !hitFlash) {
+    ctx.strokeStyle = phase3 ? 'rgba(254,240,138,0.78)' : 'rgba(232,121,249,0.62)';
+    ctx.lineWidth = phase3 ? 2.4 : 1.7;
+    for (let b = 0; b < (phase3 ? 4 : 2); b++) {
+      const side = b % 2 === 0 ? -1 : 1;
+      const flicker = Math.sin(time * 22 + b * 4.1);
+      if (flicker < 0.15) continue;
       ctx.beginPath();
-      ctx.ellipse(0, 12, 65 + r * 48, 12 + r * 5, 0, ang, ang + Math.PI * 1.15);
+      let lx = side * (62 + b * 14);
+      let ly = -215 + (b > 1 ? 45 : 0);
+      ctx.moveTo(lx, ly);
+      for (let seg = 1; seg <= 4; seg++) {
+        lx += side * (16 + Math.sin(time * 30 + seg * 3 + b) * 14);
+        ly += 34 + Math.cos(time * 25 + seg * 2) * 8;
+        ctx.lineTo(lx, ly);
+      }
       ctx.stroke();
     }
   }
 
-  // Deep abyssal bioluminescent aura
-  const auraG = ctx.createRadialGradient(0, -108, 22, 0, -108, enraged ? 200 : 155);
-  if (enraged && aggro) {
-    auraG.addColorStop(0, 'rgba(217,70,239,0.32)');
-    auraG.addColorStop(0.5, 'rgba(126,34,206,0.16)');
-    auraG.addColorStop(1, 'rgba(0,0,0,0)');
-  } else {
-    auraG.addColorStop(0, 'rgba(168,85,247,0.2)');
-    auraG.addColorStop(1, 'rgba(0,0,0,0)');
-  }
-  ctx.fillStyle = auraG;
+  // Massive subsurface ink shadow & churning whirlpool base rings
+  const poolR = atk === 'whirlpool' ? 255 : 190;
+  const poolG = ctx.createRadialGradient(0, 12, 16, 0, 12, poolR);
+  poolG.addColorStop(0, phase3 ? 'rgba(127,29,29,0.78)' : enraged ? 'rgba(88,28,135,0.76)' : 'rgba(2,6,23,0.82)');
+  poolG.addColorStop(0.55, atk === 'whirlpool' ? 'rgba(107,33,168,0.42)' : 'rgba(15,23,42,0.44)');
+  poolG.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = poolG;
   ctx.beginPath();
-  ctx.arc(0, -108, enraged ? 200 : 155, 0, Math.PI * 2);
+  ctx.ellipse(0, 14, poolR, 32, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Helper: articulated tentacle with shaded dorsal ridge + individual suction cups
+  if (atk === 'whirlpool' || phase3) {
+    ctx.strokeStyle = phase3 ? 'rgba(254,240,138,0.68)' : enraged ? 'rgba(232,121,249,0.65)' : 'rgba(186,230,253,0.62)';
+    ctx.lineWidth = 2.8;
+    for (let r = 0; r < 4; r++) {
+      const ang = time * (4.2 + r * 0.9) + r * 1.65;
+      ctx.beginPath();
+      ctx.ellipse(0, 12, 62 + r * 46, 11 + r * 5.2, 0, ang, ang + Math.PI * 1.2);
+      ctx.stroke();
+    }
+  }
+
+  // Helper: heavily shaded articulated tentacle with wet highlight, bioluminescent vein & double suction cups
   const drawTentacle = (
     bx: number,
     by: number,
@@ -2779,7 +2814,7 @@ export function drawKraken(
     baseThick: number,
     backLayer: boolean,
   ) => {
-    const samples = 14;
+    const samples = 16;
     const pts: Array<{ x: number; y: number; nx: number; ny: number; w: number }> = [];
     for (let i = 0; i <= samples; i++) {
       const t = i / samples;
@@ -2789,31 +2824,35 @@ export function drawKraken(
       const dx = 3 * it * it * (cx1 - bx) + 6 * it * t * (cx2 - cx1) + 3 * t * t * (tx - cx2);
       const dy = 3 * it * it * (cy1 - by) + 6 * it * t * (cy2 - cy1) + 3 * t * t * (ty - cy2);
       const len = Math.max(0.001, Math.hypot(dx, dy));
-      const w = baseThick * (1 - t * 0.84) + 1.8;
+      const w = baseThick * (1 - t * 0.82) + 2.1;
       pts.push({ x: px, y: py, nx: -dy / len, ny: dx / len, w });
     }
 
     const grad = ctx.createLinearGradient(bx, by, tx, ty);
     if (hitFlash) {
       grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(1, '#f3e8ff');
+      grad.addColorStop(1, '#fef08a');
     } else if (backLayer) {
-      grad.addColorStop(0, '#2e1036');
-      grad.addColorStop(0.55, '#4a1d4f');
-      grad.addColorStop(1, '#1e0b24');
+      grad.addColorStop(0, '#1e0b29');
+      grad.addColorStop(0.55, phase3 ? '#581c3a' : '#3b1542');
+      grad.addColorStop(1, '#12061a');
+    } else if (phase3) {
+      grad.addColorStop(0, '#7f1d1d');
+      grad.addColorStop(0.45, '#be123c');
+      grad.addColorStop(1, '#3b0764');
     } else if (enraged && aggro) {
       grad.addColorStop(0, '#6b1348');
-      grad.addColorStop(0.45, '#9d174d');
-      grad.addColorStop(1, '#3b0764');
+      grad.addColorStop(0.45, '#a21caf');
+      grad.addColorStop(1, '#2e1065');
     } else {
-      grad.addColorStop(0, '#581c4f');
-      grad.addColorStop(0.45, '#862e59');
-      grad.addColorStop(1, '#3b1033');
+      grad.addColorStop(0, '#4a143e');
+      grad.addColorStop(0.42, '#7e2256');
+      grad.addColorStop(1, '#240a2a');
     }
 
     ctx.fillStyle = grad;
-    ctx.strokeStyle = 'rgba(12,4,18,0.86)';
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = 'rgba(7,2,12,0.92)';
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
     ctx.moveTo(pts[0].x + pts[0].nx * pts[0].w, pts[0].y + pts[0].ny * pts[0].w);
     for (let i = 1; i <= samples; i++) {
@@ -2826,10 +2865,14 @@ export function drawKraken(
     ctx.fill();
     ctx.stroke();
 
-    // Glossy wet skin specular highlight along dorsal curve
+    // Glossy wet skin specular + glowing bioluminescent vein ridge
     if (!backLayer && !hitFlash) {
-      ctx.strokeStyle = enraged ? 'rgba(244,114,182,0.45)' : 'rgba(251,207,232,0.28)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = phase3
+        ? 'rgba(254,240,138,0.58)'
+        : enraged
+          ? 'rgba(244,114,182,0.5)'
+          : 'rgba(196,181,253,0.34)';
+      ctx.lineWidth = 2.1;
       ctx.beginPath();
       for (let i = 0; i < samples - 1; i++) {
         const p = pts[i];
@@ -2841,256 +2884,337 @@ export function drawKraken(
       ctx.stroke();
     }
 
-    // Individual pale anatomical suction cups along the inner curve
+    // Individual pale anatomical suction cups lining inner curve
     if (!hitFlash) {
       for (let i = 2; i <= samples - 1; i++) {
         const p = pts[i];
-        const r = Math.max(2.1, p.w * 0.46);
-        const sx = p.x - p.nx * (p.w * 0.56);
-        const sy = p.y - p.ny * (p.w * 0.56);
-        ctx.fillStyle = backLayer ? '#9d768d' : '#f5d0c5';
-        ctx.strokeStyle = '#3b0724';
-        ctx.lineWidth = 1;
+        const r = Math.max(2.1, p.w * 0.48);
+        const sx = p.x - p.nx * (p.w * 0.54);
+        const sy = p.y - p.ny * (p.w * 0.54);
+        ctx.fillStyle = backLayer ? '#8b6a83' : phase3 ? '#fef08a' : '#f5d0c5';
+        ctx.strokeStyle = '#2d061c';
+        ctx.lineWidth = 0.9;
         ctx.beginPath();
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = backLayer ? '#4a1d4f' : '#831843';
+        ctx.fillStyle = backLayer ? '#3b1542' : '#701a42';
         ctx.beginPath();
-        ctx.arc(sx, sy, r * 0.42, 0, Math.PI * 2);
+        ctx.arc(sx, sy, r * 0.44, 0, Math.PI * 2);
         ctx.fill();
       }
     }
   };
 
-  const w1 = Math.sin(time * spd) * 18;
-  const w2 = Math.cos(time * spd * 1.1 + 1.2) * 20;
-  const slamReach = atk === 'slam' ? 54 * dir : 0;
-  const slamDrop = atk === 'slam' ? 68 : 0;
+  const w1 = Math.sin(time * spd) * 19;
+  const w2 = Math.cos(time * spd * 1.12 + 1.1) * 22;
+  const w3 = Math.sin(time * spd * 0.9 + 2.4) * 16;
+  const slamReach = atk === 'slam' ? 62 * dir : 0;
+  const slamDrop = atk === 'slam' ? 76 : 0;
 
-  // Back pair of soaring tentacles
+  // 4 towering back crown tentacles rising menacingly into the storm sky
   drawTentacle(
-    -52, 8, -125 + w1, -65, -172 + w2, -162, -128 + w1 * 0.8, -210 + Math.abs(w2) * 0.3, 18, true,
+    -58, 10, -148 + w1, -85, -206 + w2, -198, -148 + w1 * 0.85, -258 + Math.abs(w2) * 0.25, 22, true,
   );
   drawTentacle(
-    52, 8, 128 - w2, -62, 178 - w1, -158, 134 - w2 * 0.7, -206 + Math.abs(w1) * 0.3, 18, true,
+    58, 10, 152 - w2, -82, 212 - w1, -194, 152 - w2 * 0.8, -254 + Math.abs(w1) * 0.25, 22, true,
+  );
+  drawTentacle(
+    -32, 12, -92 + w3, -108, -124 - w1 * 0.6, -214, -84 + w2 * 0.5, -278, 17, true,
+  );
+  drawTentacle(
+    32, 12, 96 - w3, -106, 128 + w1 * 0.6, -212, 86 - w2 * 0.5, -276, 17, true,
   );
 
-  // ---- Main Mantle & Head (Flipped smoothly by dir) ----
+  // ---- Main Armored Mantle & Head (Flipped smoothly by dir) ----
   ctx.save();
   ctx.scale(dir, 1);
   ctx.translate(0, headBob);
 
   // Lateral undulating muscular squid fins behind the mantle crown
-  const finFlap = Math.sin(time * spd * 1.3) * 12;
-  const finG = ctx.createLinearGradient(-115, -185, 115, -145);
+  const finFlap = Math.sin(time * spd * 1.35) * 14;
+  const finG = ctx.createLinearGradient(-130, -210, 130, -145);
   if (hitFlash) {
     finG.addColorStop(0, '#ffffff');
-    finG.addColorStop(1, '#e9d5ff');
+    finG.addColorStop(1, '#fef08a');
+  } else if (phase3) {
+    finG.addColorStop(0, '#fbbf24');
+    finG.addColorStop(0.5, '#be123c');
+    finG.addColorStop(1, '#2c0b30');
   } else {
     finG.addColorStop(0, enraged ? '#be185d' : '#6d214f');
     finG.addColorStop(0.5, enraged ? '#701a75' : '#4a154b');
-    finG.addColorStop(1, '#2c0b30');
+    finG.addColorStop(1, '#1e0624');
   }
   ctx.fillStyle = finG;
-  ctx.strokeStyle = '#14051a';
-  ctx.lineWidth = 2;
-  // Left wing fin
+  ctx.strokeStyle = '#0d0312';
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
-  ctx.moveTo(-26, -184);
-  ctx.quadraticCurveTo(-84, -210 + finFlap, -96, -162 + finFlap * 0.7);
-  ctx.quadraticCurveTo(-68, -138, -38, -132);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  // Right wing fin
-  ctx.beginPath();
-  ctx.moveTo(26, -184);
-  ctx.quadraticCurveTo(84, -210 - finFlap, 96, -162 - finFlap * 0.7);
-  ctx.quadraticCurveTo(68, -138, 38, -132);
+  ctx.moveTo(-28, -206);
+  ctx.quadraticCurveTo(-102, -238 + finFlap, -118, -174 + finFlap * 0.7);
+  ctx.quadraticCurveTo(-78, -140, -44, -138);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Bulbous anatomical Kraken mantle dome
-  const mantleG = ctx.createRadialGradient(-16, -162, 12, 0, -132, 92);
+  ctx.beginPath();
+  ctx.moveTo(28, -206);
+  ctx.quadraticCurveTo(102, -238 - finFlap, 118, -174 - finFlap * 0.7);
+  ctx.quadraticCurveTo(78, -140, 44, -138);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Bulbous colossal armored Kraken mantle dome
+  const mantleG = ctx.createRadialGradient(-18, -178, 12, 0, -138, 108);
   if (hitFlash) {
     mantleG.addColorStop(0, '#ffffff');
-    mantleG.addColorStop(1, '#f3e8ff');
+    mantleG.addColorStop(1, '#fef08a');
+  } else if (phase3) {
+    mantleG.addColorStop(0, '#f59e0b');
+    mantleG.addColorStop(0.32, '#e11d48');
+    mantleG.addColorStop(0.75, '#4c0519');
+    mantleG.addColorStop(1, '#140310');
   } else if (enraged && aggro) {
     mantleG.addColorStop(0, '#e11d48');
-    mantleG.addColorStop(0.42, '#9d174d');
-    mantleG.addColorStop(0.82, '#4c1d95');
-    mantleG.addColorStop(1, '#1e0b24');
+    mantleG.addColorStop(0.4, '#86198f');
+    mantleG.addColorStop(0.8, '#3b0764');
+    mantleG.addColorStop(1, '#14041c');
   } else {
-    mantleG.addColorStop(0, '#be4b72');
-    mantleG.addColorStop(0.38, '#7e2256');
-    mantleG.addColorStop(0.8, '#41113b');
-    mantleG.addColorStop(1, '#1c0821');
+    mantleG.addColorStop(0, '#c24d78');
+    mantleG.addColorStop(0.36, '#701a4f');
+    mantleG.addColorStop(0.78, '#361036');
+    mantleG.addColorStop(1, '#130519');
   }
   ctx.fillStyle = mantleG;
-  ctx.strokeStyle = '#0d0312';
-  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = '#09020e';
+  ctx.lineWidth = 3.0;
   ctx.beginPath();
-  ctx.moveTo(-48, -28);
-  ctx.bezierCurveTo(-64, -92, -72, -164, -36, -206);
-  ctx.quadraticCurveTo(0, -236, 38, -204);
-  ctx.bezierCurveTo(72, -162, 66, -92, 50, -28);
-  ctx.quadraticCurveTo(0, -14, -48, -28);
+  ctx.moveTo(-54, -26);
+  ctx.bezierCurveTo(-74, -104, -84, -182, -40, -228);
+  ctx.quadraticCurveTo(0, -264, 42, -226);
+  ctx.bezierCurveTo(84, -180, 76, -102, 56, -26);
+  ctx.quadraticCurveTo(0, -10, -54, -26);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Wet skin specular sheen on crown + mottled chromatophore speckles
+  // Wet sheen, armored ridges, battle scars & ancient golden Sacred Treasure barnacles
   if (!hitFlash) {
     ctx.fillStyle = 'rgba(253,242,248,0.22)';
     ctx.beginPath();
-    ctx.ellipse(-18, -168, 22, 34, -0.22, 0, Math.PI * 2);
+    ctx.ellipse(-22, -186, 25, 42, -0.22, 0, Math.PI * 2);
     ctx.fill();
 
+    // Vertical armored cephalopod crest ridges
+    ctx.strokeStyle = phase3 ? 'rgba(254,240,138,0.34)' : 'rgba(24,6,34,0.46)';
+    ctx.lineWidth = 2.6;
+    for (const rx of [-28, 0, 28]) {
+      ctx.beginPath();
+      ctx.moveTo(rx * 0.55, -238);
+      ctx.quadraticCurveTo(rx * 1.4, -172, rx * 1.1, -116);
+      ctx.stroke();
+    }
+
+    // Ancient battle scar slash across the left mantle
+    ctx.strokeStyle = 'rgba(254,202,202,0.45)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-44, -162);
+    ctx.lineTo(-10, -138);
+    ctx.stroke();
+
+    // Ancient golden crown barnacles embedded in its carapace (hinting at Tesoro Sagrado hoard!)
+    const barnacles = [
+      [-18, -214, 6], [6, -224, 7.2], [24, -206, 5.5], [-38, -192, 4.8], [38, -176, 5.2],
+    ];
+    for (const [bx, by, br] of barnacles) {
+      ctx.fillStyle = '#ca8a04';
+      ctx.strokeStyle = '#422006';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(bx - br * 0.2, by - br * 0.2, br * 0.44, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pulsing bioluminescent chromatophore markings
     const speckles = [
-      [-32, -142, 4.5], [-12, -176, 3.8], [16, -182, 4.2], [32, -148, 3.6],
-      [-24, -112, 4], [24, -118, 4.6], [4, -146, 3.2], [40, -124, 3],
-      [-38, -166, 3.2], [20, -158, 2.8],
+      [-38, -148, 5.2], [-14, -184, 4.4], [18, -190, 4.6], [38, -152, 4.2],
+      [-28, -116, 4.5], [28, -120, 5.0], [4, -150, 3.8], [46, -126, 3.4],
     ];
     for (let i = 0; i < speckles.length; i++) {
       const [sx, sy, sr] = speckles[i];
-      const pulse = 0.55 + Math.sin(time * 3.8 + i * 1.1) * 0.35;
-      ctx.fillStyle = enraged
-        ? `rgba(244,114,182,${0.55 * pulse})`
-        : `rgba(251,191,36,${0.28 * pulse})`;
+      const pulse = 0.52 + Math.sin(time * 4.2 + i * 1.1) * 0.38;
+      ctx.fillStyle = phase3
+        ? `rgba(254,240,138,${0.8 * pulse})`
+        : enraged
+          ? `rgba(244,114,182,${0.62 * pulse})`
+          : `rgba(56,189,248,${0.38 * pulse})`;
       ctx.beginPath();
       ctx.arc(sx, sy, sr, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Thick angry brow ridges shadowing the abyssal eyes
-    ctx.strokeStyle = '#1a0621';
-    ctx.lineWidth = 6.5;
+    // Heavy menacing brow plates shadowing the piercing abyssal eyes
+    ctx.strokeStyle = '#120419';
+    ctx.lineWidth = 8.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-40, -98);
-    ctx.quadraticCurveTo(-20, -82, -6, -86);
-    ctx.moveTo(42, -98);
-    ctx.quadraticCurveTo(22, -82, 8, -86);
+    ctx.moveTo(-48, -104);
+    ctx.quadraticCurveTo(-24, -84, -6, -90);
+    ctx.moveTo(50, -104);
+    ctx.quadraticCurveTo(24, -84, 8, -90);
     ctx.stroke();
 
     // Fierce gleaming cephalopod eyes with horizontal slit pupils
     const drawKrakenEye = (ex: number, ey: number, side: number) => {
-      const eyeGlow = ctx.createRadialGradient(ex, ey, 2, ex, ey, 20);
-      eyeGlow.addColorStop(0, enraged ? 'rgba(244,63,94,0.8)' : 'rgba(251,191,36,0.65)');
+      const eyeGlow = ctx.createRadialGradient(ex, ey, 2, ex, ey, 26);
+      eyeGlow.addColorStop(
+        0,
+        phase3 ? 'rgba(254,240,138,0.95)' : enraged ? 'rgba(244,63,94,0.88)' : 'rgba(251,191,36,0.75)',
+      );
       eyeGlow.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = eyeGlow;
       ctx.beginPath();
-      ctx.arc(ex, ey, 20, 0, Math.PI * 2);
+      ctx.arc(ex, ey, 26, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = enraged ? '#fb7185' : '#fbbf24';
+      ctx.fillStyle = phase3 ? '#fef08a' : enraged ? '#fb7185' : '#fbbf24';
       ctx.strokeStyle = '#09090b';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 2.0;
       ctx.beginPath();
-      ctx.ellipse(ex, ey, 11.5, 8.2, side * 0.24, 0, Math.PI * 2);
+      ctx.ellipse(ex, ey, 13.5, 9.5, side * 0.24, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Horizontal abyssal slit pupil
       ctx.fillStyle = '#09020a';
       ctx.beginPath();
-      ctx.ellipse(ex + side * -1, ey, 8.5, 2.3, side * 0.18, 0, Math.PI * 2);
+      ctx.ellipse(ex + side * -1, ey, 10, 2.5, side * 0.18, 0, Math.PI * 2);
       ctx.fill();
-      // Pinpoint glossy catchlight
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(ex - 3.5, ey - 3, 2, 0, Math.PI * 2);
+      ctx.arc(ex - 4, ey - 3.5, 2.4, 0, Math.PI * 2);
       ctx.fill();
     };
-    drawKrakenEye(-22, -78, 1);
-    drawKrakenEye(24, -78, -1);
+    drawKrakenEye(-25, -80, 1);
+    drawKrakenEye(27, -80, -1);
 
     // Abyssal siphon/beak mouth cavity glowing when firing ink
     if (atk === 'ink') {
-      const ig = ctx.createRadialGradient(4, -44, 3, 4, -44, 28);
+      const ig = ctx.createRadialGradient(4, -42, 4, 4, -42, 34);
       ig.addColorStop(0, '#090212');
-      ig.addColorStop(0.55, '#581c87');
+      ig.addColorStop(0.55, phase3 ? '#be123c' : '#581c87');
       ig.addColorStop(1, 'rgba(168,85,247,0)');
       ctx.fillStyle = ig;
       ctx.beginPath();
-      ctx.arc(4, -44, 28, 0, Math.PI * 2);
+      ctx.arc(4, -42, 34, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = '#14031c';
+    ctx.fillStyle = '#12021a';
     ctx.beginPath();
-    ctx.ellipse(2, -44, atk === 'ink' ? 14 : 9, atk === 'ink' ? 10 : 5.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(2, -42, atk === 'ink' ? 17 : 12, atk === 'ink' ? 13 : 7.5, 0, 0, Math.PI * 2);
     ctx.fill();
-    // Curved pale chitin beak
+    // Razor chitin beak
     ctx.fillStyle = '#e7e5e4';
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(-4, -48);
-    ctx.lineTo(2, -39);
-    ctx.lineTo(8, -48);
+    ctx.moveTo(-7, -48);
+    ctx.lineTo(2, -35);
+    ctx.lineTo(11, -48);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
   }
   ctx.restore();
 
-  // ---- Front sweeping & slamming tentacles emerging from churning foam ----
+  // ---- 4 Front sweeping & slamming tentacles emerging from churning foam ----
   drawTentacle(
-    -38, 12,
-    -116 + w2 * 0.7, -34,
-    -188 + w1 + (dir < 0 ? slamReach : 0), -104 + (dir < 0 ? slamDrop : 0),
-    -156 + w2 * 0.6 + (dir < 0 ? slamReach : 0), -18 + (dir < 0 ? slamDrop * 0.45 : 0),
-    20, false,
+    -42, 12,
+    -132 + w2 * 0.7, -38,
+    -218 + w1 + (dir < 0 ? slamReach : 0), -114 + (dir < 0 ? slamDrop : 0),
+    -182 + w2 * 0.6 + (dir < 0 ? slamReach : 0), -16 + (dir < 0 ? slamDrop * 0.45 : 0),
+    23, false,
   );
   drawTentacle(
-    38, 12,
-    118 - w1 * 0.7, -34,
-    190 - w2 + (dir > 0 ? slamReach : 0), -104 + (dir > 0 ? slamDrop : 0),
-    158 - w1 * 0.6 + (dir > 0 ? slamReach : 0), -18 + (dir > 0 ? slamDrop * 0.45 : 0),
-    20, false,
-  );
-  // Inner foreground grasping pair
-  drawTentacle(
-    -16, 14,
-    -54 + w1 * 0.5, -24,
-    -102 - w2 * 0.6, -54,
-    -76 + w1 * 0.4, 2,
-    15, false,
+    42, 12,
+    134 - w1 * 0.7, -38,
+    220 - w2 + (dir > 0 ? slamReach : 0), -114 + (dir > 0 ? slamDrop : 0),
+    184 - w1 * 0.6 + (dir > 0 ? slamReach : 0), -16 + (dir > 0 ? slamDrop * 0.45 : 0),
+    23, false,
   );
   drawTentacle(
-    16, 14,
-    56 - w2 * 0.5, -24,
-    104 + w1 * 0.6, -54,
-    78 - w2 * 0.4, 2,
-    15, false,
+    -18, 14,
+    -64 + w1 * 0.5, -28,
+    -116 - w2 * 0.6, -64,
+    -88 + w1 * 0.4, 4,
+    17, false,
+  );
+  drawTentacle(
+    18, 14,
+    66 - w2 * 0.5, -28,
+    118 + w1 * 0.6, -64,
+    90 - w2 * 0.4, 4,
+    17, false,
   );
 
   // Churning seafoam waterline splashes concealing tentacle roots
-  for (let i = -3; i <= 3; i++) {
-    const fx = i * 28 + Math.sin(time * 4 + i * 1.7) * 5;
-    const fr = 14 + Math.cos(time * 5 + i) * 3.5;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(240,249,255,0.78)' : 'rgba(186,230,253,0.58)';
+  for (let i = -4; i <= 4; i++) {
+    const fx = i * 32 + Math.sin(time * 4.4 + i * 1.7) * 6;
+    const fr = 16 + Math.cos(time * 5.2 + i) * 4;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(240,249,255,0.82)' : 'rgba(186,230,253,0.62)';
     ctx.beginPath();
-    ctx.ellipse(fx, 13, fr * 1.4, fr * 0.42, 0, 0, Math.PI * 2);
+    ctx.ellipse(fx, 13, fr * 1.45, fr * 0.46, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Overhead Kraken Title + HP Bar
+  ctx.restore(); // End colossal body scale
+
+  // Crisp unscaled Overhead Kraken Title + Full Numeric HP Bar
   ctx.save();
-  const barW = 196;
-  const barY = -246;
+  const barW = 290;
+  const barY = -422;
+  const label = phase3
+    ? 'KRAKEN ABISAL · FASE III · IRA DEL LEVIATÁN'
+    : enraged
+      ? 'KRAKEN ABISAL · FASE II · FURIA ABISAL'
+      : 'KRAKEN ABISAL · COLOSO DEL TESORO SAGRADO';
   ctx.textAlign = 'center';
-  ctx.font = 'bold 12px "Cinzel", serif';
+  ctx.font = 'bold 13px "Cinzel", serif';
   ctx.fillStyle = '#09090b';
-  ctx.fillText(enraged ? 'KRAKEN ABISAL · FASE II' : 'KRAKEN ABISAL', 1, barY - 6);
-  ctx.fillStyle = enraged ? '#f472b6' : '#d8b4fe';
-  ctx.fillText(enraged ? 'KRAKEN ABISAL · FASE II' : 'KRAKEN ABISAL', 0, barY - 7);
-  ctx.fillStyle = 'rgba(2,6,23,0.88)';
-  ctx.fillRect(-barW / 2 - 2, barY, barW + 4, 12);
-  const ratio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+  ctx.fillText(label, 1, barY - 7);
+  ctx.fillStyle = phase3 ? '#fef08a' : enraged ? '#f472b6' : '#e9d5ff';
+  ctx.fillText(label, 0, barY - 8);
+  ctx.fillStyle = 'rgba(2,6,23,0.92)';
+  ctx.fillRect(-barW / 2 - 2, barY, barW + 4, 16);
+  ctx.strokeStyle = phase3 ? '#fde047' : enraged ? '#f472b6' : '#a855f7';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(-barW / 2 - 2, barY, barW + 4, 16);
   const hpG = ctx.createLinearGradient(-barW / 2, barY, barW / 2, barY);
-  hpG.addColorStop(0, enraged ? '#be123c' : '#7e22ce');
-  hpG.addColorStop(1, enraged ? '#f472b6' : '#c084fc');
+  if (phase3) {
+    hpG.addColorStop(0, '#991b1b');
+    hpG.addColorStop(0.5, '#e11d48');
+    hpG.addColorStop(1, '#fde047');
+  } else if (enraged) {
+    hpG.addColorStop(0, '#701a75');
+    hpG.addColorStop(1, '#f472b6');
+  } else {
+    hpG.addColorStop(0, '#4c1d95');
+    hpG.addColorStop(1, '#c084fc');
+  }
   ctx.fillStyle = hpG;
-  ctx.fillRect(-barW / 2, barY + 2, barW * ratio, 8);
+  ctx.fillRect(-barW / 2, barY + 2, barW * hpRatio, 12);
+  ctx.font = 'bold 10px monospace';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(
+    `${Math.ceil(hp).toLocaleString('es-ES')} / ${Math.ceil(maxHp).toLocaleString('es-ES')}`,
+    0,
+    barY + 11.5,
+  );
   ctx.restore();
 
   ctx.restore();

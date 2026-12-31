@@ -12,6 +12,7 @@ import {
   ENEMIES,
   FRUIT_ORDER,
   ITEM_TEMPLATES,
+  KRAKEN_MATERIAL_IDS,
   NPCS,
   QUESTS,
   RACE_META,
@@ -554,19 +555,20 @@ export class GranLineaEngine {
     attackAnim: 'idle' as 'idle' | 'roar' | 'bite' | 'wave',
     animTimer: 0,
   };
-  // World Boss Kraken Abisal (spawns on sea routes every 150s; passive until attacked or very close!)
+  // World Boss Kraken Abisal (spawns on sea routes every 1 hour = 3600s; colossal endgame boss!)
   private kraken = {
     active: false,
     zoneId: 'mar_1' as ZoneId,
     x: 2400,
     homeX: 2400,
-    hp: 24000,
-    maxHp: 24000,
-    timerSec: 150,
-    atkCd: 1.9,
+    hp: 230000,
+    maxHp: 230000,
+    timerSec: 3600,
+    atkCd: 1.75,
     aggro: false,
     hitFlash: 0,
     atkCount: 0,
+    phase: 1 as 1 | 2 | 3,
     dir: 1,
     attackAnim: 'idle' as 'idle' | 'slam' | 'ink' | 'whirlpool',
     animTimer: 0,
@@ -644,52 +646,9 @@ export class GranLineaEngine {
     return true;
   }
 
-  public summonSecretBossNow(fromItem = false): boolean {
-    if (this.currentZone.isSafeZone || this.currentZone.isSeaZone) {
-      this.showBanner('La Brújula de Leyendas solo funciona en una isla de combate.', 3.2);
-      return false;
-    }
-    const existing = this.enemies.find((e) => e.alive && e.defId === 'boss_leyenda_secreta');
-    if (existing) {
-      this.showBanner('¡La Sombra del Rey Antiguo ya está en esta isla!', 3.0);
-      return false;
-    }
-    const bTpl = ENEMIES.boss_leyenda_secreta;
-    const z = this.currentZone;
-    const bx = Math.max(z.startX + 180, Math.min(z.endX - 180, this.px + (this.px > z.endX - 500 ? -280 : 280)));
-    this.enemies.push({
-      id: `secret_boss_${Date.now()}`,
-      defId: bTpl.id,
-      homeX: bx,
-      x: bx,
-      y: z.groundY,
-      vx: 0,
-      facing: bx > this.px ? -1 : 1,
-      hp: bTpl.maxHp,
-      maxHp: bTpl.maxHp,
-      alive: true,
-      respawn: 0,
-      atkCd: 1.4,
-      walkPhase: 0,
-      frozen: 0,
-      hitFlash: 0,
-      specialCd: 2.6,
-      obsCd: 0,
-      poisonTimer: 0,
-      poisonTick: 0,
-      poisonDmg: 0,
-    });
-    this.rareBanner = {
-      title: '¡JEFE SECRETO HA APARECIDO!',
-      subtitle: `${bTpl.name} en ${z.name} · Drop: Contrato Legendario`,
-      color: '#fde047',
-    };
-    this.rareBannerTimer = 6.5;
-    this.triggerShake(0.45, 9);
-    retroAudio.boom();
-    this.spawnRichBurst(bx, z.groundY - 40, '#22c55e', '#fde047', 34, 280);
-    if (fromItem) this.showBanner(`¡Usaste la Brújula de Leyendas! ${bTpl.name} apareció.`, 4.5);
-    return true;
+  public summonSecretBossNow(_fromItem = false): boolean {
+    this.showBanner('Los Jefes Especiales ya no se invocan: aparecen cada 20 min en cualquier zona de combate.', 3.8);
+    return false;
   }
 
   public notifyDiscipleRecruited(name: string, tier: DiscipleTier) {
@@ -1021,7 +980,14 @@ export class GranLineaEngine {
     this.discMoving = false;
     this.remoteDisciplePos.clear();
 
-    // 3. Strict separation: Safe Zone = NPCs only | Sea Zone = Ships/Sea King | Combat Zone = Enemies only
+    if (!z.isRaidZone && this.raid.active) {
+      this.raid.active = false;
+      this.raid.cleared = false;
+      this.raid.wave = 0;
+      this.raid.nextWaveTimer = 0;
+    }
+
+    // 3. Strict separation: Safe Zone = NPCs only | Sea Zone = Ships/Sea King | Raid Zone = Waves | Combat Zone = Enemies only
     if (z.isSafeZone) {
       this.npcs = NPCS.filter((n) => n.zoneId === z.id);
       this.enemies = [];
@@ -1083,6 +1049,10 @@ export class GranLineaEngine {
           bobSeed: i * 1.7 + Math.random() * 2,
         };
       });
+    } else if (z.isRaidZone) {
+      this.npcs = [];
+      this.enemies = [];
+      this.armaduraActive = false;
     } else {
       this.npcs = [];
       this.spawnZoneEnemies(z);
@@ -1274,7 +1244,7 @@ export class GranLineaEngine {
         poisonDmg: 0,
         isRaidEnemy: true,
         isRaidBoss: Boolean(entry.isBoss),
-        race: entry.isBoss ? 'humano' : pickRaceForZone(z.id, i + wave),
+        race: entry.isBoss ? 'humano' : pickRaceForZone(z.id, 'island'),
       });
       this.spawnBurst(sx, z.groundY - 26, entry.isBoss ? '#ef4444' : '#fb923c', 14, 160);
     });
@@ -1343,7 +1313,6 @@ export class GranLineaEngine {
       );
       this.cb.onGainReward({
         berries: 28000,
-        rubies: 30,
         exp: 72000,
         bounty: 2500000,
       });
@@ -1389,26 +1358,27 @@ export class GranLineaEngine {
       : unlockedSeas[unlockedSeas.length - 1] || SEA_ZONES[0];
     // Place Kraken off-center from the Sea King so both colossal bosses have room!
     const offset = this.seaKing.active && this.seaKing.zoneId === targetSea.id ? 920 : 0;
-    const center = Math.min(targetSea.endX - 580, Math.round(targetSea.endX * 0.5 + offset));
+    const center = Math.min(targetSea.endX - 640, Math.round(targetSea.endX * 0.5 + offset));
     const seaIdx = Math.max(1, Number(targetSea.id.replace('mar_', '')) || 1);
-    const maxHp = 18000 + seaIdx * 4200;
+    const maxHp = 185000 + seaIdx * 45000;
     this.kraken.active = true;
     this.kraken.zoneId = targetSea.id;
     this.kraken.maxHp = maxHp;
     this.kraken.hp = maxHp;
     this.kraken.homeX = center;
     this.kraken.x = center;
-    this.kraken.timerSec = 180;
+    this.kraken.timerSec = 3600;
     this.kraken.aggro = false;
-    this.kraken.atkCd = 1.9;
+    this.kraken.atkCd = 1.75;
     this.kraken.atkCount = 0;
+    this.kraken.phase = 1;
     this.kraken.hitFlash = 0;
     this.kraken.dir = 1;
     this.kraken.attackAnim = 'idle';
     this.kraken.animTimer = 0;
     this.showBanner(
-      `¡TENTÁCULOS EN ${targetSea.name.toUpperCase()}! Un Kraken Abisal emergió de las profundidades.`,
-      5.5
+      `¡COLOSO EN ${targetSea.name.toUpperCase()}! El Kraken Abisal ha emergido · Suelta los 8 materiales del Tesoro Sagrado.`,
+      6.5
     );
     retroAudio.boom();
   }
@@ -2546,14 +2516,7 @@ export class GranLineaEngine {
       if (this.kraken.timerSec <= 0) this.spawnKrakenNow();
     }
 
-    // Periodic Secret Boss spawn (if player is in a combat island)
-    if (!curZone.isSafeZone && !curZone.isSeaZone) {
-      this.secretBossTimer -= dt;
-      if (this.secretBossTimer <= 0) {
-        this.secretBossTimer = 900; // every 15 min
-        this.summonSecretBossNow(false);
-      }
-    }
+    // Special One Piece World Bosses are server-authoritative and spawn automatically every 20 minutes across combat zones.
 
     // Wild Devil Fruit Tree 10-minute timer & proximity pickup (only in matching combat zone)
     if (!this.wildFruit.active) {
@@ -3355,6 +3318,16 @@ export class GranLineaEngine {
                 phoenixActive: this.discPhoenixTimer > 0,
               };
             })()
+          : null,
+        raid: this.currentZone.isRaidZone
+          ? {
+              active: this.raid.active,
+              wave: this.raid.wave,
+              maxWaves: this.raid.maxWaves,
+              enemiesLeft: this.enemies.filter((e) => e.alive || (e.dyingTimer && e.dyingTimer > 0)).length,
+              nextWaveSec: Math.max(0, Math.ceil(this.raid.nextWaveTimer)),
+              cleared: this.raid.cleared,
+            }
           : null,
       });
     }
@@ -4319,10 +4292,10 @@ export class GranLineaEngine {
         life: 24,
       });
       if (b.isGhost && Math.random() < 0.45) {
-        this.cb.onGainReward({ berries, rubies: 6, exp, bounty, itemTemplateId: 'piedra_mejora' });
-        this.showBanner(`¡Hundiste un Galeón Fantasma! +฿${berries} · +6 Rubíes · Botín espectral.`, 4.2);
+        this.cb.onGainReward({ berries, exp, bounty, itemTemplateId: 'piedra_mejora', enemyKilledId: 'galeon_fantasma' });
+        this.showBanner(`¡Hundiste un Galeón Fantasma! +฿${berries} · Botín espectral.`, 4.2);
       } else {
-        this.cb.onGainReward({ berries, exp, bounty });
+        this.cb.onGainReward({ berries, exp, bounty, enemyKilledId: 'galeon_pirata' });
         this.showBanner(`¡Hundiste un galeón pirata enemigo! +฿${berries}`, 3.5);
       }
     }
@@ -4353,9 +4326,8 @@ export class GranLineaEngine {
     this.spawnRichBurst(c.x, SEA_Y - 8, c.kind === 'chest' ? '#fde047' : '#d97706', '#e0f2fe', 16, 185);
     retroAudio.hit(c.kind === 'chest');
     if (c.kind === 'chest') {
-      const gotRuby = Math.random() < 0.55;
-      this.cb.onGainReward({ berries, rubies: gotRuby ? 3 : 0, exp: 95 + seaIdx * 35 });
-      this.addText(gotRuby ? `+฿${berries} · +3 Rubíes` : `+฿${berries}`, c.x, SEA_Y - 46, '#fde047', true);
+      this.cb.onGainReward({ berries, exp: 95 + seaIdx * 35 });
+      this.addText(`+฿${berries}`, c.x, SEA_Y - 46, '#fde047', true);
     } else {
       this.cb.onGainReward({ berries, exp: 40 + seaIdx * 15 });
       this.addText(`+฿${berries} (Restos)`, c.x, SEA_Y - 44, '#fbbf24', false);
@@ -4403,83 +4375,117 @@ export class GranLineaEngine {
     }
 
     const z = this.currentZone;
-    const enraged = this.kraken.hp < this.kraken.maxHp * 0.5;
+    const hpRatio = this.kraken.hp / Math.max(1, this.kraken.maxHp);
+    const enraged = hpRatio < 0.5;
+    const phase3 = hpRatio < 0.2;
+    if (phase3 && this.kraken.phase < 3) {
+      this.kraken.phase = 3;
+      this.triggerShake(0.6, 14);
+      retroAudio.boom();
+      this.spawnRichBurst(this.kraken.x, SEA_Y - 125, '#fbbf24', '#be123c', 44, 380);
+      this.showBanner('¡FASE III · IRA DEL LEVIATÁN! ¡El Kraken Abisal desata su poder sagrado!', 4.8);
+      this.addText('¡IRA DEL LEVIATÁN!', this.kraken.x, SEA_Y - 340, '#fef08a', true);
+    } else if (enraged && this.kraken.phase < 2) {
+      this.kraken.phase = 2;
+      this.triggerShake(0.48, 12);
+      retroAudio.boom();
+      this.spawnRichBurst(this.kraken.x, SEA_Y - 125, '#f43f5e', '#c084fc', 36, 320);
+      this.showBanner('¡FASE II · FURIA ABISAL! ¡La coraza del Kraken se endurece!', 4.2);
+      this.addText('¡FURIA ABISAL!', this.kraken.x, SEA_Y - 340, '#f472b6', true);
+    }
+
     const dx = this.px - this.kraken.x;
     const dist = Math.abs(dx);
 
-    // Passive prowl until attacked (or player sails right against its tentacles < 160px)
+    // Passive prowl until attacked (or player sails right against its colossal tentacles < 210px)
     if (!this.kraken.aggro) {
-      const nextX = this.kraken.homeX + Math.sin(this.time * 0.55) * 230;
+      const nextX = this.kraken.homeX + Math.sin(this.time * 0.45) * 240;
       const moveDx = nextX - this.kraken.x;
       if (Math.abs(moveDx) > 0.05) this.kraken.dir = moveDx > 0 ? 1 : -1;
       this.kraken.x = nextX;
-      if (dist < 145) {
+      if (dist < 210) {
         this.kraken.aggro = true;
-        this.showBanner('¡EL KRAKEN ABISAL HA DESPERTADO! ¡Prepárate para sus tentáculos!', 3.8);
+        this.showBanner('¡EL KRAKEN ABISAL HA DESPERTADO! ¡Prepárate para un combate brutal!', 4.2);
         retroAudio.boom();
       }
       return;
     }
 
     if (Math.abs(dx) > 6) this.kraken.dir = dx > 0 ? 1 : -1;
-    const chaseSpd = enraged ? 105 : 72;
-    if (dist > 170) {
+    const chaseSpd = phase3 ? 132 : enraged ? 112 : 84;
+    if (dist > 205) {
       this.kraken.x += Math.sign(dx) * chaseSpd * dt;
-      this.kraken.x = Math.max(z.startX + 260, Math.min(z.endX - 260, this.kraken.x));
+      this.kraken.x = Math.max(z.startX + 300, Math.min(z.endX - 300, this.kraken.x));
     }
 
-    // Active whirlpool pulls ship inward smoothly
-    if (this.kraken.attackAnim === 'whirlpool' && this.onShip && dist < 520) {
-      const pull = Math.sign(this.kraken.x - this.shipX) * (enraged ? 135 : 95) * dt;
+    // Active whirlpool pulls ship inward aggressively
+    if (this.kraken.attackAnim === 'whirlpool' && this.onShip && dist < 640) {
+      const pull = Math.sign(this.kraken.x - this.shipX) * (phase3 ? 215 : enraged ? 175 : 135) * dt;
       this.shipX = Math.max(SEA_MUELLE_LEFT_END + 60, Math.min(SEA_MUELLE_RIGHT_START - 60, this.shipX + pull));
     }
 
     this.kraken.atkCd -= dt;
-    if (this.kraken.atkCd <= 0 && dist < 720) {
+    if (this.kraken.atkCd <= 0 && dist < 860) {
       this.kraken.atkCount++;
-      this.kraken.atkCd = enraged ? 1.65 : 2.3;
+      this.kraken.atkCd = phase3 ? 1.05 : enraged ? 1.35 : 1.85;
       const bossY = SEA_Y + 8;
-      const pick = this.kraken.atkCount % 3;
+      const pick = this.kraken.atkCount % 4;
       if (pick === 0) {
-        // 1. Remolino Abisal (Whirlpool pulling ship inward + AoE damage)
+        // 1. Remolino Abisal (Huge whirlpool pulling ship inward + brutal AoE damage)
         this.kraken.attackAnim = 'whirlpool';
         this.kraken.animTimer = 1.65;
-        this.triggerShake(0.35, 8);
+        this.triggerShake(0.45, 11);
         retroAudio.boom();
-        this.spawnRichBurst(this.kraken.x, bossY - 22, '#a855f7', '#bae6fd', 24, 240);
-        this.addText('¡REMOLINO ABISAL!', this.kraken.x, bossY - 205, '#e879f9', true);
-        if (dist < 360) {
-          this.damagePlayer(enraged ? 115 : 82, 'Kraken Abisal', 'other', true);
+        this.spawnRichBurst(this.kraken.x, bossY - 28, '#a855f7', '#bae6fd', 32, 310);
+        this.addText('¡REMOLINO ABISAL!', this.kraken.x, bossY - 310, '#e879f9', true);
+        if (dist < 460) {
+          this.damagePlayer(phase3 ? 480 : enraged ? 380 : 260, 'Kraken Abisal', 'other', true);
         }
-      } else if (pick === 1 && dist < 320) {
-        // 2. Azote de Tentáculo (Heavy Slam)
+      } else if (pick === 1 && dist < 420) {
+        // 2. Azote Colosal de Tentáculos (Devastating double slam)
         this.kraken.attackAnim = 'slam';
-        this.kraken.animTimer = 0.72;
-        this.triggerShake(0.3, 9);
-        this.spawnRichBurst(this.px, SEA_Y - 14, '#be185d', '#e0f2fe', 20, 220);
-        this.addText('¡AZOTE ABISAL!', this.kraken.x, bossY - 195, '#fb7185', true);
-        this.damagePlayer(enraged ? 142 : 102, 'Kraken Abisal', 'other', true);
+        this.kraken.animTimer = 0.78;
+        this.triggerShake(0.42, 13);
+        retroAudio.boom();
+        this.spawnRichBurst(this.px, SEA_Y - 18, '#be185d', '#e0f2fe', 30, 290);
+        this.addText('¡AZOTE COLOSAL!', this.kraken.x, bossY - 300, '#fb7185', true);
+        this.damagePlayer(phase3 ? 580 : enraged ? 465 : 340, 'Kraken Abisal', 'other', true);
+      } else if (pick === 2) {
+        // 3. Marea del Leviatán (Tidal shockwave pushing ship outward + wide AoE)
+        this.kraken.attackAnim = 'slam';
+        this.kraken.animTimer = 0.85;
+        this.triggerShake(0.46, 12);
+        retroAudio.boom();
+        this.spawnRichBurst(this.kraken.x, SEA_Y - 26, '#38bdf8', '#fde047', 34, 340);
+        this.addText('¡MAREA DEL LEVIATÁN!', this.kraken.x, bossY - 320, '#fde047', true);
+        if (dist < 560) {
+          this.damagePlayer(phase3 ? 510 : enraged ? 400 : 290, 'Kraken Abisal', 'other', true);
+          if (this.onShip) {
+            const push = Math.sign(this.shipX - this.kraken.x || 1) * (phase3 ? 110 : 75);
+            this.shipX = Math.max(SEA_MUELLE_LEFT_END + 60, Math.min(SEA_MUELLE_RIGHT_START - 60, this.shipX + push));
+          }
+        }
       } else {
-        // 3. Descarga de Tinta Abisal (Dark ink volley projectiles)
+        // 4. Descarga de Tinta Abisal (Multi-orb high-velocity barrage)
         this.kraken.attackAnim = 'ink';
-        this.kraken.animTimer = 0.6;
+        this.kraken.animTimer = 0.65;
         const dir = Math.sign(dx) || 1;
-        this.addText('¡TINTA ABISAL!', this.kraken.x, bossY - 195, '#c084fc', true);
-        const vys = enraged ? [-90, 0, 55] : [-55, 25];
+        this.addText('¡TINTA ABISAL!', this.kraken.x, bossY - 300, '#c084fc', true);
+        const vys = phase3 ? [-140, -70, 0, 55, 110] : enraged ? [-110, -40, 25, 85] : [-80, -10, 55];
         for (const vy of vys) {
           this.projectiles.push({
-            x: this.kraken.x + dir * 48,
-            y: SEA_Y - 52,
-            vx: dir * (enraged ? 470 : 385),
+            x: this.kraken.x + dir * 72,
+            y: SEA_Y - 78,
+            vx: dir * (phase3 ? 560 : enraged ? 495 : 435),
             vy,
-            r: 15,
-            color: '#9333ea',
-            dmg: enraged ? 98 : 72,
-            crit: false,
+            r: phase3 ? 20 : 17,
+            color: phase3 ? '#f43f5e' : '#9333ea',
+            dmg: phase3 ? 360 : enraged ? 295 : 210,
+            crit: phase3,
             isAoe: false,
             isFreeze: false,
             isCannon: false,
-            life: 1.9,
+            life: 2.2,
             fromEnemy: true,
             enemySource: 'Kraken Abisal',
             isBossProj: true,
@@ -4493,23 +4499,26 @@ export class GranLineaEngine {
     if (!this.kraken.active || this.kraken.zoneId !== this.currentZone.id) return;
     if (!this.kraken.aggro) {
       this.kraken.aggro = true;
-      this.kraken.atkCd = 0.85;
+      this.kraken.atkCd = 0.9;
       retroAudio.boom();
-      this.triggerShake(0.32, 9);
-      this.showBanner('¡Has provocado al Kraken Abisal! ¡Cuidado con sus tentáculos!', 3.8);
-      this.addText('¡FURIA ABISAL!', this.kraken.x, SEA_Y - 210, '#e879f9', true);
+      this.triggerShake(0.38, 11);
+      this.showBanner('¡Has provocado al Kraken Abisal! ¡Resiste sus tentáculos y consigue los 8 materiales sagrados!', 4.2);
+      this.addText('¡DESPERTAR DEL ABISMO!', this.kraken.x, SEA_Y - 320, '#e879f9', true);
     }
-    const dmg = Math.max(12, Math.round(rawDmg * (isCannon ? 1.2 : 1)));
+    // Armored Kraken hide resists direct hits; ship cannons punch harder through its carapace!
+    const baseArmor = isCannon ? 0.95 : 0.78;
+    const phaseArmor = this.kraken.phase === 3 ? 0.72 : this.kraken.phase === 2 ? 0.82 : 1.0;
+    const dmg = Math.max(15, Math.round(rawDmg * baseArmor * phaseArmor));
     this.kraken.hp = Math.max(0, this.kraken.hp - dmg);
     this.kraken.hitFlash = 0.14;
     this.addText(
       crit ? `¡${dmg}!` : `${dmg}`,
-      this.kraken.x + (Math.random() - 0.5) * 60,
-      SEA_Y - 165,
+      this.kraken.x + (Math.random() - 0.5) * 95,
+      SEA_Y - 240,
       crit ? '#fde047' : color,
       crit,
     );
-    this.spawnBurst(this.kraken.x, SEA_Y - 82, isCannon ? '#e879f9' : color, 11, 185);
+    this.spawnBurst(this.kraken.x, SEA_Y - 125, isCannon ? '#e879f9' : color, 13, 210);
     retroAudio.hit(crit);
     const nextFury = Math.min(100, this.player.fury + 12);
     if (nextFury !== this.player.fury) {
@@ -4521,13 +4530,40 @@ export class GranLineaEngine {
   private defeatKraken() {
     this.kraken.active = false;
     this.kraken.aggro = false;
-    this.kraken.timerSec = 180;
+    this.kraken.phase = 1;
+    this.kraken.timerSec = 3600;
     retroAudio.levelUp();
-    this.triggerShake(0.5, 12);
-    this.spawnRichBurst(this.kraken.x, SEA_Y - 78, '#c084fc', '#fbbf24', 40, 340);
-    const tplId = Math.random() < 0.65 ? pickRandomDevilFruitTemplate(true) : rollBalancedBossGearDrop(95, true);
-    this.cb.onGainReward({ berries: 12500, rubies: 55, exp: 4800, bounty: 48000, itemTemplateId: tplId });
-    this.showBanner('¡DERROTASTE AL KRAKEN ABISAL! +฿12,500 · +55 Rubíes · Botín mítico.', 5.8);
+    this.triggerShake(0.65, 15);
+    this.spawnRichBurst(this.kraken.x, SEA_Y - 125, '#fef08a', '#c084fc', 55, 420);
+    // Drop ALL 8 special Sacred Treasure crafting materials!
+    const matDrops: Record<(typeof KRAKEN_MATERIAL_IDS)[number], number> = {
+      ventosa_abisal: 3 + Math.floor(Math.random() * 3),
+      escamas_marea_negra: 3 + Math.floor(Math.random() * 3),
+      tinta_primordial: 2 + Math.floor(Math.random() * 3),
+      pico_titan: 2 + Math.floor(Math.random() * 2),
+      ojo_del_abismo: 2 + Math.floor(Math.random() * 2),
+      nucleo_remolino: 1 + Math.floor(Math.random() * 3),
+      sangre_leviatan: 1 + Math.floor(Math.random() * 2),
+      perla_sagrada: Math.random() < 0.45 ? 2 : 1,
+    };
+    for (const matId of KRAKEN_MATERIAL_IDS) {
+      if (ITEM_TEMPLATES[matId]) {
+        this.cb.onGainReward({ item: makeItem(matId, matDrops[matId]) });
+      }
+    }
+    const bonusTpl = Math.random() < 0.7 ? pickRandomDevilFruitTemplate(true) : rollBalancedBossGearDrop(100, true);
+    this.cb.onGainReward({
+      berries: 45000,
+      rubies: 15,
+      exp: 18500,
+      bounty: 120000,
+      itemTemplateId: bonusTpl,
+      enemyKilledId: 'kraken_abisal',
+    });
+    this.showBanner(
+      '¡DERROTASTE AL KRAKEN ABISAL! Obtuviste los 8 materiales del Tesoro Sagrado · +฿45,000 · +15 Rubíes · Botín extra.',
+      7.5,
+    );
   }
 
   private updateSeaKing(dt: number) {
@@ -5074,7 +5110,7 @@ export class GranLineaEngine {
           !hit &&
           this.kraken.active &&
           this.kraken.zoneId === this.currentZone.id &&
-          Math.hypot(pr.x - this.kraken.x, pr.y - (SEA_Y - 82)) < 106 + pr.r
+          Math.hypot(pr.x - this.kraken.x, pr.y - (SEA_Y - 125)) < 152 + pr.r
         ) {
           this.damageKraken(pr.dmg, pr.crit, pr.color, pr.isCannon);
           hit = true;
@@ -5558,7 +5594,7 @@ export class GranLineaEngine {
       if (
         this.kraken.active &&
         this.kraken.zoneId === this.currentZone.id &&
-        Math.hypot(this.kraken.x - cx, SEA_Y - 82 - cy) <= radius + 96
+        Math.hypot(this.kraken.x - cx, SEA_Y - 125 - cy) <= radius + 140
       ) {
         this.damageKraken(dmg, crit, color, false);
         hitAny = true;
@@ -6028,8 +6064,8 @@ export class GranLineaEngine {
       ? def.berries
       : Math.max(1, Math.round(def.berries * (0.55 + Math.random() * 0.9)));
     this.drops.push({ id: `d_${Date.now()}_${Math.random()}`, x: en.x, y: en.y - 10, vy: -180, kind: 'berry', amount: berryAmt, color: '#fbbf24', life: 24 });
-    if (Math.random() < def.rubyChance) {
-      this.drops.push({ id: `r_${Date.now()}_${Math.random()}`, x: en.x + 18, y: en.y - 10, vy: -220, kind: 'ruby', amount: def.isBoss ? 6 : 1, color: '#ef4444', life: 24 });
+    if (def.rubyChance > 0 && Math.random() < def.rubyChance) {
+      this.drops.push({ id: `r_${Date.now()}_${Math.random()}`, x: en.x + 18, y: en.y - 10, vy: -220, kind: 'ruby', amount: def.isBoss ? 2 : 1, color: '#ef4444', life: 24 });
     }
     if (def.isBoss || Math.random() < 0.35) {
       const dropTpl = def.isBoss
@@ -6081,8 +6117,8 @@ export class GranLineaEngine {
     this.triggerShake(0.45, 10);
     this.spawnRichBurst(this.seaKing.x, this.currentZone.groundY - 60, '#fbbf24', '#38bdf8', 36, 320);
     const tplId = Math.random() < 0.6 ? pickRandomDevilFruitTemplate(true) : rollBalancedBossGearDrop(90, true);
-    this.cb.onGainReward({ berries: 9500, rubies: 40, exp: 3600, bounty: 35000, itemTemplateId: tplId });
-    this.showBanner('¡VENCISTE AL REY MARINO COLOSAL! +฿9,500 · +40 Rubíes · Botín legendario.', 5.5);
+    this.cb.onGainReward({ berries: 9500, exp: 3600, bounty: 35000, itemTemplateId: tplId, enemyKilledId: 'rey_marino' });
+    this.showBanner('¡VENCISTE AL REY MARINO COLOSAL! +฿9,500 · Botín legendario.', 5.5);
   }
 
   private damagePlayer(raw: number, source: string, attackKind: 'cut' | 'ranged' | 'other' = 'other', isBoss = false) {
@@ -8218,79 +8254,293 @@ export class GranLineaEngine {
 
     const capeWave = Math.sin(t * (enraged || isCasting ? 13 : 5)) * (enraged || isCasting ? 9 : 4);
     const lowerTitle = ev.title.toLowerCase();
+    const bossKey = ev.bossKey || (
+      lowerTitle.includes('doflamingo') ? 'doflamingo'
+        : lowerTitle.includes('barba blanca') ? 'barba_blanca'
+          : lowerTitle.includes('barba negra') ? 'barba_negra'
+            : lowerTitle.includes('kaido') ? 'kaido'
+              : lowerTitle.includes('big mom') ? 'big_mom'
+                : ''
+    );
 
-    // Billowing royal/pirate cape behind boss
-    ctx.fillStyle = isFlashing ? '#ffffff' : enraged ? '#991b1b' : ev.color;
-    ctx.beginPath();
-    ctx.moveTo(-18, -72 + breathe);
-    ctx.lineTo(-34 - capeWave, -14);
-    ctx.lineTo(-10 - capeWave * 0.5, -18);
-    ctx.lineTo(14, -72 + breathe);
-    ctx.closePath();
-    ctx.fill();
-
-    // Ambient theme back props (tentacles / lightning arcs / flames)
-    if (lowerTitle.includes('kraken')) {
+    if (bossKey === 'doflamingo') {
+      // Feathered pink flamingo coat
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#ec4899';
+      ctx.beginPath();
+      ctx.moveTo(-26, -74 + breathe);
+      ctx.lineTo(-42 - capeWave, -18);
+      ctx.lineTo(-10 - capeWave * 0.4, -22);
+      ctx.lineTo(18, -74 + breathe);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f9a8d4';
+      for (let i = 0; i < 4; i++) {
+        ctx.fillRect(-30 + i * 16, -72 + breathe - (i % 2) * 4, 14, 12);
+      }
+      // Ito Ito no Mi string arcs
+      ctx.strokeStyle = isFlashing ? '#ffffff' : '#fbcfe8';
+      ctx.lineWidth = 1.6;
       for (let i = 0; i < 3; i++) {
-        const wave = Math.sin(t * 6 + i * 2) * 8;
-        ctx.strokeStyle = isFlashing ? '#ffffff' : '#0284c7';
-        ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.moveTo(-16, -24 - i * 8);
-        ctx.quadraticCurveTo(-40, -32 - i * 8 + wave, -48 - i * 4, -50 - i * 10 - wave);
+        ctx.moveTo(-24, -46 + i * 12);
+        ctx.quadraticCurveTo(0, -68 + Math.sin(t * 10 + i) * 14, 34, -38 + i * 10);
         ctx.stroke();
       }
-    } else if (lowerTitle.includes('tormenta') || lowerTitle.includes('poneglyph')) {
-      ctx.strokeStyle = isFlashing ? '#ffffff' : '#fde047';
-      ctx.lineWidth = 2;
+      // Legs & white shirt/chest
+      ctx.fillStyle = isFlashing ? '#e2e8f0' : '#be185d';
+      ctx.fillRect(-13 + walkSwing * 0.45, -24, 10, 24);
+      ctx.fillRect(4 - walkSwing * 0.45, -24, 10, 24);
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(-14 + walkSwing * 0.45, -8, 12, 8);
+      ctx.fillRect(3 - walkSwing * 0.45, -8, 12, 8);
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#f8fafc';
+      ctx.fillRect(-18, -68 + breathe, 36, 44);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(-18, -28 + breathe, 36, 5);
+      // Head, blonde spiky hair & iconic white sunglasses
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#fed7aa';
+      ctx.fillRect(-13, -90 + breathe, 26, 22);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(-15, -98 + breathe, 30, 10);
+      ctx.fillRect(-18, -104 + breathe, 8, 8);
+      ctx.fillRect(10, -104 + breathe, 8, 8);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-12, -83 + breathe, 24, 7);
+      ctx.fillStyle = '#e11d48';
+      ctx.fillRect(-10, -81 + breathe, 9, 4);
+      ctx.fillRect(1, -81 + breathe, 9, 4);
+    } else if (bossKey === 'barba_blanca') {
+      // Towering white captain coat & Gura Gura aura cracks
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#f8fafc';
       ctx.beginPath();
-      ctx.moveTo(-26, -80 + breathe);
-      ctx.lineTo(-18 + Math.sin(t * 25) * 6, -54);
-      ctx.lineTo(-28, -32);
+      ctx.moveTo(-26, -78 + breathe);
+      ctx.lineTo(-46 - capeWave, -10);
+      ctx.lineTo(-8 - capeWave * 0.4, -14);
+      ctx.lineTo(22, -78 + breathe);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(26, -62 + breathe);
+      ctx.lineTo(42, -52);
+      ctx.lineTo(30, -40);
+      ctx.lineTo(48, -28);
       ctx.stroke();
-    } else if (lowerTitle.includes('fénix') || lowerTitle.includes('fenix') || lowerTitle.includes('almirante')) {
-      for (let i = 0; i < (enraged || isCasting ? 6 : 3); i++) {
-        const p = (t * 2.1 + i * 0.22) % 1;
-        ctx.fillStyle = i % 2 === 0 ? '#ef4444' : '#fde047';
-        ctx.fillRect(Math.sin(t * 5 + i * 2) * 20 - 3, -24 - p * 68, 6, 6);
+      // Legs & massive bare chest with bandana
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-16 + walkSwing * 0.4, -24, 13, 24);
+      ctx.fillRect(4 - walkSwing * 0.4, -24, 13, 24);
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#fdba74';
+      ctx.fillRect(-26, -74 + breathe, 52, 50);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(-26, -30 + breathe, 52, 7);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-15, -96 + breathe, 30, 8);
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#fed7aa';
+      ctx.fillRect(-14, -89 + breathe, 28, 21);
+      // Iconic white crescent mustache
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(0, -76 + breathe);
+      ctx.quadraticCurveTo(-20, -72 + breathe, -30, -88 + breathe);
+      ctx.quadraticCurveTo(-18, -80 + breathe, 0, -80 + breathe);
+      ctx.quadraticCurveTo(18, -80 + breathe, 30, -88 + breathe);
+      ctx.quadraticCurveTo(20, -72 + breathe, 0, -76 + breathe);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-9, -84 + breathe, 6, 4);
+      ctx.fillRect(3, -84 + breathe, 6, 4);
+    } else if (bossKey === 'barba_negra') {
+      // Dark Yami Yami vortex swirling around Blackbeard
+      ctx.save();
+      ctx.fillStyle = 'rgba(88,28,135,0.52)';
+      ctx.beginPath();
+      ctx.arc(0, -48 + breathe, 44 + Math.sin(t * 7) * 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#111827';
+      ctx.beginPath();
+      ctx.moveTo(-24, -74 + breathe);
+      ctx.lineTo(-42 - capeWave, -12);
+      ctx.lineTo(-8 - capeWave * 0.4, -14);
+      ctx.lineTo(20, -74 + breathe);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(-16 + walkSwing * 0.4, -24, 13, 24);
+      ctx.fillRect(4 - walkSwing * 0.4, -24, 13, 24);
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#7f1d1d';
+      ctx.fillRect(-24, -70 + breathe, 48, 46);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-24, -30 + breathe, 48, 7);
+      // Head, thick black beard & captain hat
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#d97706';
+      ctx.fillRect(-14, -92 + breathe, 28, 22);
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(-16, -77 + breathe, 32, 16);
+      ctx.fillRect(-20, -100 + breathe, 40, 9);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-6, -106 + breathe, 12, 8);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(-9, -84 + breathe, 6, 4);
+      ctx.fillRect(3, -84 + breathe, 6, 4);
+    } else if (bossKey === 'kaido') {
+      // Purple-black feathered Yonko cape + dragon lightning
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#1e1b4b';
+      ctx.beginPath();
+      ctx.moveTo(-28, -80 + breathe);
+      ctx.lineTo(-48 - capeWave, -10);
+      ctx.lineTo(-8 - capeWave * 0.5, -16);
+      ctx.lineTo(24, -80 + breathe);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-34, -88 + breathe);
+      ctx.lineTo(-22 + Math.sin(t * 24) * 5, -56);
+      ctx.lineTo(-32, -26);
+      ctx.stroke();
+      // Massive legs & horned dragon-king torso
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-18 + walkSwing * 0.35, -24, 15, 24);
+      ctx.fillRect(5 - walkSwing * 0.35, -24, 15, 24);
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#0284c7';
+      ctx.fillRect(-28, -76 + breathe, 56, 52);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(-28, -28 + breathe, 56, 8);
+      ctx.fillStyle = '#7c2d12';
+      ctx.fillRect(-20, -68 + breathe, 18, 22);
+      // Long curved black horns & fierce face
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#f5d0a9';
+      ctx.fillRect(-15, -96 + breathe, 30, 22);
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(-18, -102 + breathe, 36, 9);
+      ctx.beginPath();
+      ctx.moveTo(-14, -98 + breathe);
+      ctx.quadraticCurveTo(-30, -110 + breathe, -26, -124 + breathe);
+      ctx.quadraticCurveTo(-20, -108 + breathe, -8, -100 + breathe);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(14, -98 + breathe);
+      ctx.quadraticCurveTo(30, -110 + breathe, 26, -124 + breathe);
+      ctx.quadraticCurveTo(20, -108 + breathe, 8, -100 + breathe);
+      ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-10, -88 + breathe, 7, 4);
+      ctx.fillRect(3, -88 + breathe, 7, 4);
+    } else if (bossKey === 'big_mom') {
+      // Prometheus (burning sun) & Zeus (storm cloud) orbiting Big Mom
+      const py = -96 + Math.sin(t * 4.5) * 6;
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(-44, py, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.arc(-44, py, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(42, -92 + Math.cos(t * 4) * 5, 11, 0, Math.PI * 2);
+      ctx.fill();
+      // Giant striped pink dress
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#ec4899';
+      ctx.beginPath();
+      ctx.moveTo(-22, -72 + breathe);
+      ctx.lineTo(-36, -2);
+      ctx.lineTo(36, -2);
+      ctx.lineTo(22, -72 + breathe);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f9a8d4';
+      ctx.fillRect(-16, -64 + breathe, 32, 48);
+      // Curly pink hair, face & Napoleon bicorne hat
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#f472b6';
+      ctx.fillRect(-24, -98 + breathe, 48, 28);
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#fde68a';
+      ctx.fillRect(-14, -92 + breathe, 28, 20);
+      ctx.fillStyle = '#111827';
+      ctx.beginPath();
+      ctx.moveTo(-24, -96 + breathe);
+      ctx.lineTo(0, -118 + breathe);
+      ctx.lineTo(24, -96 + breathe);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(-5, -109 + breathe, 10, 8);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(-10, -84 + breathe, 6, 4);
+      ctx.fillRect(4, -84 + breathe, 6, 4);
+    } else {
+      // Billowing royal/pirate cape behind Expedition Guardian
+      ctx.fillStyle = isFlashing ? '#ffffff' : enraged ? '#991b1b' : ev.color;
+      ctx.beginPath();
+      ctx.moveTo(-18, -72 + breathe);
+      ctx.lineTo(-34 - capeWave, -14);
+      ctx.lineTo(-10 - capeWave * 0.5, -18);
+      ctx.lineTo(14, -72 + breathe);
+      ctx.closePath();
+      ctx.fill();
+
+      if (lowerTitle.includes('kraken')) {
+        for (let i = 0; i < 3; i++) {
+          const wave = Math.sin(t * 6 + i * 2) * 8;
+          ctx.strokeStyle = isFlashing ? '#ffffff' : '#0284c7';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.moveTo(-16, -24 - i * 8);
+          ctx.quadraticCurveTo(-40, -32 - i * 8 + wave, -48 - i * 4, -50 - i * 10 - wave);
+          ctx.stroke();
+        }
+      } else if (lowerTitle.includes('tormenta') || lowerTitle.includes('poneglyph')) {
+        ctx.strokeStyle = isFlashing ? '#ffffff' : '#fde047';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-26, -80 + breathe);
+        ctx.lineTo(-18 + Math.sin(t * 25) * 6, -54);
+        ctx.lineTo(-28, -32);
+        ctx.stroke();
+      } else if (lowerTitle.includes('fénix') || lowerTitle.includes('fenix') || lowerTitle.includes('almirante')) {
+        for (let i = 0; i < (enraged || isCasting ? 6 : 3); i++) {
+          const p = (t * 2.1 + i * 0.22) % 1;
+          ctx.fillStyle = i % 2 === 0 ? '#ef4444' : '#fde047';
+          ctx.fillRect(Math.sin(t * 5 + i * 2) * 20 - 3, -24 - p * 68, 6, 6);
+        }
       }
+
+      ctx.fillStyle = isFlashing ? '#e2e8f0' : '#0f172a';
+      ctx.fillRect(-15 + walkSwing * 0.45, -24, 12, 24);
+      ctx.fillRect(4 - walkSwing * 0.45, -24, 12, 24);
+      ctx.fillStyle = ev.accent;
+      ctx.fillRect(-16 + walkSwing * 0.45, -8, 14, 8);
+      ctx.fillRect(3 - walkSwing * 0.45, -8, 14, 8);
+
+      ctx.fillStyle = isFlashing ? '#ffffff' : '#0f172a';
+      ctx.fillRect(-22, -70 + breathe, 44, 48);
+      ctx.fillStyle = isFlashing ? '#ffffff' : ev.color;
+      ctx.fillRect(-20, -64 + breathe, 40, 32);
+      ctx.fillStyle = enraged ? '#fde047' : ev.accent;
+      ctx.fillRect(-9, -56 + breathe, 18, 13);
+
+      ctx.fillStyle = isFlashing ? '#ffffff' : ev.accent;
+      ctx.fillRect(-32, -68 + breathe, 12, 16);
+      ctx.fillRect(20, -68 + breathe, 12, 16);
+
+      ctx.fillStyle = isFlashing ? '#ffffff' : lowerTitle.includes('xebec') ? '#ddd6fe' : '#f8fafc';
+      ctx.fillRect(-14, -92 + breathe, 28, 22);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-16, -98 + breathe, 32, 8);
+      ctx.fillStyle = enraged ? '#ef4444' : ev.accent;
+      ctx.fillRect(-18, -112 + breathe, 6, 16);
+      ctx.fillRect(12, -112 + breathe, 6, 16);
+      ctx.fillRect(-5, -110 + breathe, 10, 14);
+
+      ctx.fillStyle = enraged ? '#fef08a' : isWorldBoss ? '#ef4444' : '#38bdf8';
+      ctx.fillRect(-10, -84 + breathe, 7, 4);
+      ctx.fillRect(3, -84 + breathe, 7, 4);
     }
-
-    // Swinging animated legs
-    ctx.fillStyle = isFlashing ? '#e2e8f0' : '#0f172a';
-    ctx.fillRect(-15 + walkSwing * 0.45, -24, 12, 24);
-    ctx.fillRect(4 - walkSwing * 0.45, -24, 12, 24);
-    ctx.fillStyle = ev.accent;
-    ctx.fillRect(-16 + walkSwing * 0.45, -8, 14, 8);
-    ctx.fillRect(3 - walkSwing * 0.45, -8, 14, 8);
-
-    // Armored torso + breathing glowing core
-    ctx.fillStyle = isFlashing ? '#ffffff' : '#0f172a';
-    ctx.fillRect(-22, -70 + breathe, 44, 48);
-    ctx.fillStyle = isFlashing ? '#ffffff' : ev.color;
-    ctx.fillRect(-20, -64 + breathe, 40, 32);
-    ctx.fillStyle = enraged ? '#fde047' : ev.accent;
-    ctx.fillRect(-9, -56 + breathe, 18, 13);
-
-    // Pauldrons / shoulders
-    ctx.fillStyle = isFlashing ? '#ffffff' : ev.accent;
-    ctx.fillRect(-32, -68 + breathe, 12, 16);
-    ctx.fillRect(20, -68 + breathe, 12, 16);
-
-    // Head + Crown / Horns
-    ctx.fillStyle = isFlashing ? '#ffffff' : lowerTitle.includes('xebec') ? '#ddd6fe' : '#f8fafc';
-    ctx.fillRect(-14, -92 + breathe, 28, 22);
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-16, -98 + breathe, 32, 8);
-    ctx.fillStyle = enraged ? '#ef4444' : ev.accent;
-    ctx.fillRect(-18, -112 + breathe, 6, 16);
-    ctx.fillRect(12, -112 + breathe, 6, 16);
-    ctx.fillRect(-5, -110 + breathe, 10, 14);
-
-    // Intense glowing anime eyes
-    ctx.fillStyle = enraged ? '#fef08a' : isWorldBoss ? '#ef4444' : '#38bdf8';
-    ctx.fillRect(-10, -84 + breathe, 7, 4);
-    ctx.fillRect(3, -84 + breathe, 7, 4);
 
     // Animated giant weapon (raises overhead when casting, slashes violently on attackAnim!)
     ctx.save();

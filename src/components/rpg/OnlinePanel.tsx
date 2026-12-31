@@ -1,22 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Clock,
   Compass,
   Flag,
   MessageSquare,
+  Moon,
   Send,
   Shield,
   Skull,
   Sparkles,
+  Sun,
+  Sunrise,
+  Sunset,
   Swords,
   Users,
   X,
 } from 'lucide-react';
-import { CLASSES, ZONE_MAP } from '../../rpg/data';
+import { CLASSES, GameClockState, ZONE_MAP } from '../../rpg/data';
 import type {
   ChatChannel,
   ChatMessage,
   CrewFull,
   CrewSummary,
+  NextWorldBossInfo,
   PartyState,
   PlayerData,
   RemotePlayerState,
@@ -31,11 +37,17 @@ interface OnlinePanelProps {
   initialTab?: OnlineTab;
   onClose: () => void;
   connected: boolean;
+  onReconnect?: () => void;
   myId: string;
   player: PlayerData;
   currentZoneId: ZoneId;
   remotePlayers: RemotePlayerState[];
   worldEvents: WorldEventState[];
+  nextWorldBoss?: NextWorldBossInfo | null;
+  krakenActive?: boolean;
+  krakenTimerSec?: number;
+  krakenZoneName?: string;
+  gameClock?: GameClockState;
   chatMessages: ChatMessage[];
   party: PartyState | null;
   crews: CrewSummary[];
@@ -123,10 +135,21 @@ export const OnlinePanel: React.FC<OnlinePanelProps> = (props) => {
               <div className="font-display font-bold text-base text-[#fef3c7] leading-tight">
                 Comunidad y Eventos Online
               </div>
-              <div className="text-xs text-[#94a3b8]">
-                {props.connected
-                  ? `${props.remotePlayers.length + 1} pirata(s) en línea · ${props.worldEvents.length} eventos activos`
-                  : 'Reconectando al servidor del Gran Mar...'}
+              <div className="text-xs text-[#94a3b8] flex items-center gap-2">
+                <span>
+                  {props.connected
+                    ? `${props.remotePlayers.length + 1} pirata(s) en línea · ${props.worldEvents.length} eventos activos`
+                    : 'Reconectando al servidor del Gran Mar...'}
+                </span>
+                {!props.connected && props.onReconnect && (
+                  <button
+                    type="button"
+                    onClick={props.onReconnect}
+                    className="px-1.5 py-0.5 rounded bg-[#38bdf8]/20 text-[#7dd3fc] border border-[#38bdf8]/40 text-[10px] font-bold hover:bg-[#38bdf8]/30 cursor-pointer"
+                  >
+                    Reintentar
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -163,9 +186,60 @@ export const OnlinePanel: React.FC<OnlinePanelProps> = (props) => {
         <div className="flex-1 overflow-y-auto p-4 space-y-3 hud-scroll text-[13px]">
           {tab === 'eventos' && (
             <div className="space-y-3">
-              <div className="rounded border border-[#fbbf24]/30 bg-[#1a1609]/70 px-3 py-2 text-xs text-[#fde68a]">
-                Las Excursiones, Expediciones y Jefes Mundiales solo aparecen en <strong>zonas de combate</strong> y sueltan botín balanceado para todas las clases.
+              <div className="rounded border border-[#fbbf24]/30 bg-[#1a1609]/70 px-3 py-2 text-xs text-[#fde68a] space-y-1">
+                <div>
+                  Los <strong>Jefes Especiales</strong> aparecen automáticamente cada <strong>20 minutos</strong> en cualquier <strong>zona de combate</strong> (no se pueden invocar) y otorgan botín Épico/Legendario, piedras y Polvo Protector.
+                </div>
+                <div className="text-[11.5px] text-[#f5efe1]">
+                  Rotación: <span className="text-[#f472b6] font-bold">Doflamingo</span> → <span className="text-[#e0f2fe] font-bold">Barba Blanca</span> → <span className="text-[#c084fc] font-bold">Barba Negra</span> → <span className="text-[#38bdf8] font-bold">Kaido</span> → <span className="text-[#fbbf24] font-bold">Big Mom</span>
+                </div>
+                {props.nextWorldBoss && (
+                  <div className="text-[11.5px] text-[#67e8f9] font-mono-num">
+                    Próximo Jefe Especial: <strong className="text-[#fde047]">{props.nextWorldBoss.title}</strong> en{' '}
+                    <strong>{formatCountdown(props.nextWorldBoss.spawnsAt, now)}</strong>
+                  </div>
+                )}
               </div>
+              <div className="rounded border border-[#fef08a]/40 bg-[#1a1506]/75 px-3 py-2 text-xs text-[#fef9c3] space-y-1">
+                <div>
+                  <strong className="text-[#fef08a]">Kraken Abisal (Coloso · Cada 1 hora):</strong>{' '}
+                  Suelta los <strong>8 materiales especiales</strong> para forjar{' '}
+                  <strong className="text-[#fef08a]">Tesoro Sagrado</strong> y <strong>+15 Rubíes</strong> (fuente principal junto a los <strong>2 Rubíes diarios</strong>).
+                </div>
+                <div className="text-[11.5px] font-mono-num">
+                  {props.krakenActive ? (
+                    <span className="text-[#e879f9] font-bold">
+                      ¡ACTIVO AHORA en {props.krakenZoneName || 'Ruta Marina'}!
+                    </span>
+                  ) : (
+                    <span className="text-[#fde047]">
+                      Próxima aparición en{' '}
+                      <strong>
+                        {Math.floor((props.krakenTimerSec ?? 3600) / 60)}m{' '}
+                        {String((props.krakenTimerSec ?? 3600) % 60).padStart(2, '0')}s
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              </div>
+              {props.gameClock && (
+                <div className="rounded border border-[#38bdf8]/40 bg-[#071626]/85 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 text-[#e0f2fe]">
+                  <div className="flex items-center gap-2 font-mono-num">
+                    {props.gameClock.phase === 'dia' && <Sun className="w-4 h-4 text-[#fde047]" />}
+                    {props.gameClock.phase === 'noche' && <Moon className="w-4 h-4 text-[#a5b4fc]" />}
+                    {props.gameClock.phase === 'alba' && <Sunrise className="w-4 h-4 text-[#fdba74]" />}
+                    {props.gameClock.phase === 'ocaso' && <Sunset className="w-4 h-4 text-[#fb7185]" />}
+                    <span className="font-bold text-sm">{props.gameClock.formatted}</span>
+                    <span className="text-[11px] font-sans uppercase text-[#94a3b8]">
+                      Horario del Mundo · {props.gameClock.phaseLabel}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#94a3b8] flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-[#38bdf8]" />
+                    <span>1 día del juego = 1 hora real · listo para eventos por hora</span>
+                  </div>
+                </div>
+              )}
               {props.worldEvents.length === 0 ? (
                 <div className="text-center py-8 text-[#94a3b8]">No hay eventos activos en este instante.</div>
               ) : (
@@ -226,7 +300,8 @@ export const OnlinePanel: React.FC<OnlinePanelProps> = (props) => {
 
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#cbd5e1] pt-1 border-t border-white/10">
                         <span className="font-mono-num">
-                          Recompensa: ฿ {ev.rewardBerries.toLocaleString('es-ES')} · {ev.rewardRubies} Rubíes · {ev.rewardExp} XP · Equipo aleatorio
+                          Recompensa: ฿ {ev.rewardBerries.toLocaleString('es-ES')}
+                          {ev.rewardRubies > 0 ? ` · ${ev.rewardRubies} Rubíes` : ''} · {ev.rewardExp} XP · Equipo aleatorio
                         </span>
                         {alreadyClaimed ? (
                           <span className="text-[#4ade80] font-bold">Reclamado ✓</span>

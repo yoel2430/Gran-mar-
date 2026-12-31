@@ -161,19 +161,24 @@ export const ItemTooltipOverlay: React.FC<{
         top,
         width: cardW,
         borderColor: rarityCol,
-        boxShadow: `0 12px 32px rgba(0,0,0,0.72), 0 0 18px ${rarityCol}33`,
+        boxShadow:
+          item.rarity === 'tesoro_sagrado'
+            ? '0 14px 36px rgba(0,0,0,0.82), 0 0 26px rgba(254,240,138,0.45), inset 0 0 22px rgba(34,211,238,0.16)'
+            : item.rarity === 'mitico'
+              ? '0 14px 36px rgba(0,0,0,0.82), 0 0 24px rgba(244,63,94,0.42), inset 0 0 18px rgba(251,146,60,0.14)'
+              : `0 12px 32px rgba(0,0,0,0.72), 0 0 18px ${rarityCol}33`,
       }}
     >
       {/* Header */}
       <div className="flex items-start gap-2.5">
         <div
-          className="w-11 h-11 rounded-lg border flex items-center justify-center shrink-0 bg-[#050b12]"
-          style={{ borderColor: `${rarityCol}88` }}
+          className="w-13 h-13 rounded-lg border flex items-center justify-center shrink-0 bg-[#050b12]"
+          style={{ borderColor: `${rarityCol}99` }}
         >
           {item.fruitId ? (
-            <FruitIconCanvas fruitId={item.fruitId} size={36} />
+            <FruitIconCanvas fruitId={item.fruitId} size={44} />
           ) : (
-            <ItemIconCanvas item={item} size={36} />
+            <ItemIconCanvas item={item} size={44} />
           )}
         </div>
         <div className="min-w-0 flex-1">

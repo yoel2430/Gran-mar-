@@ -621,6 +621,7 @@ export interface TouchInputState {
 
 export interface RemoteEquipVisual {
   slot: EquipSlot;
+  templateId?: string;
   color?: string;
   shape?: ItemInstance['shape'];
   rarity: Rarity;

@@ -12,7 +12,7 @@ import type {
   ZoneId,
 } from './types';
 
-export type OnlineTransport = 'ws' | 'http' | 'offline';
+export type OnlineTransport = 'ws' | 'http';
 
 export interface OnlineCallbacks {
   onConnection: (connected: boolean, transport?: OnlineTransport) => void;
@@ -27,6 +27,8 @@ export interface OnlineCallbacks {
     serverNow?: number;
   }) => void;
   onPlayerUpdated: (player: RemotePlayerState) => void;
+  onPlayersReplace?: (players: RemotePlayerState[]) => void;
+  onServerNow?: (serverNow: number) => void;
   onPlayerLeft: (id: string) => void;
   onPlayerEmote: (id: string, emote: string) => void;
   onPlayerSkill?: (event: RemoteSkillEvent) => void;
@@ -77,6 +79,7 @@ export class OnlineClient {
   private httpPolling = false;
   private httpSyncInFlight = false;
   private httpConnected = false;
+  private httpFailCount = 0;
   private wsConnected = false;
   private pendingState: Record<string, unknown> | null = null;
   private lastJoinPayload: Record<string, unknown> | null = null;
@@ -96,7 +99,7 @@ export class OnlineClient {
     } else if (this.httpConnected) {
       this.cb.onConnection(true, 'http');
     } else {
-      this.cb.onConnection(false, 'offline');
+      this.cb.onConnection(false);
     }
   }
 
@@ -104,19 +107,16 @@ export class OnlineClient {
     this.lastJoinPayload = { ...joinPlayer };
     this.closedByUser = false;
     this.hasWorldInit = false;
+    this.httpFailCount = 0;
+    // Start both WebSocket and HTTP sync immediately so the player is live on frame 1 with zero wait!
     this.openSocket();
-    // If WebSocket takes more than 180ms (e.g. cold proxy or WS blocked), immediately go online via real HTTP sync!
-    if (this.httpBootTimer !== null) window.clearTimeout(this.httpBootTimer);
-    this.httpBootTimer = window.setTimeout(() => {
-      if (!this.closedByUser && !this.wsConnected) {
-        this.startHttpPolling(true);
-      }
-    }, 180);
+    this.startHttpPolling(true);
   }
 
   public forceReconnect() {
     if (this.closedByUser || !this.lastJoinPayload) return;
     this.reconnectAttempt = 0;
+    this.httpFailCount = 0;
     if (this.ws) {
       try {
         this.ws.close();
@@ -184,9 +184,9 @@ export class OnlineClient {
       this.wsConnected = false;
       this.stopPingLoop();
       if (!this.closedByUser) {
-        // Immediately stay online via real HTTP sync while WS reconnects in background
+        // Keep the session seamlessly alive via HTTP sync while WS reconnects in the background
         this.startHttpPolling(!this.hasWorldInit);
-        this.reportConnection();
+        if (this.httpConnected) this.reportConnection();
         this.scheduleWsRetry();
       } else {
         this.httpConnected = false;
@@ -235,8 +235,8 @@ export class OnlineClient {
           return;
         }
         void this.runHttpSync(!this.hasWorldInit);
-      }, 650);
-    } else if (immediateInit) {
+      }, 420);
+    } else if (immediateInit && !this.hasWorldInit) {
       void this.runHttpSync(true);
     }
   }
@@ -258,9 +258,10 @@ export class OnlineClient {
       const res = await fetch('/api/online/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
         body: JSON.stringify({
           playerId: this.playerId,
-          init,
+          init: init && !this.hasWorldInit,
           player: this.lastJoinPayload,
           state: statePatch || undefined,
         }),
@@ -274,28 +275,46 @@ export class OnlineClient {
         players?: RemotePlayerState[];
         events?: WorldEventState[];
         nextWorldBoss?: NextWorldBossInfo | null;
+        myCrew?: CrewFull | null;
+        myParty?: PartyState | null;
+        serverNow?: number;
         messages?: Record<string, unknown>[];
       };
       if (this.closedByUser) return;
       if (data.ok) {
+        this.httpFailCount = 0;
         if (!this.httpConnected) {
           this.httpConnected = true;
           this.reportConnection();
         }
-        if (data.init) {
+        if (typeof data.serverNow === 'number') {
+          this.cb.onServerNow?.(data.serverNow);
+        }
+        if (data.init && !this.hasWorldInit) {
           this.dispatch(data.init);
         } else {
           if (Array.isArray(data.players)) {
-            for (const rp of data.players) {
-              this.cb.onPlayerUpdated({
+            const sanitized = data.players
+              .filter((rp) => rp.id !== this.playerId)
+              .map((rp) => ({
                 ...rp,
                 disciple: rp.isFused || rp.disciple?.mode === 'HIDE' ? null : (rp.disciple ?? null),
                 isFused: Boolean(rp.isFused),
-              });
+              }));
+            if (this.cb.onPlayersReplace) {
+              this.cb.onPlayersReplace(sanitized);
+            } else {
+              for (const rp of sanitized) this.cb.onPlayerUpdated(rp);
             }
           }
           if (Array.isArray(data.events)) {
             this.cb.onEventsUpdate(data.events, data.nextWorldBoss ?? null);
+          }
+          if (data.myParty !== undefined) {
+            this.cb.onPartySync(data.myParty || null);
+          }
+          if (data.myCrew !== undefined) {
+            this.cb.onCrewUpdate(data.myCrew || null);
           }
         }
         if (Array.isArray(data.messages)) {
@@ -305,7 +324,8 @@ export class OnlineClient {
         }
       }
     } catch {
-      if (!this.wsConnected && this.httpConnected) {
+      this.httpFailCount += 1;
+      if (!this.wsConnected && this.httpConnected && this.httpFailCount >= 3) {
         this.httpConnected = false;
         this.reportConnection();
       }

@@ -3,7 +3,6 @@ import {
   Anchor,
   CheckCircle2,
   Cloud,
-  Download,
   Eye,
   EyeOff,
   Loader2,
@@ -12,7 +11,6 @@ import {
   LogOut,
   Play,
   Swords,
-  Upload,
   UserPlus,
   XCircle,
 } from 'lucide-react';
@@ -36,8 +34,6 @@ interface Props {
   onStartNew: (p: PlayerData, account?: CloudAccountMeta) => void;
   onLoginSuccess: (p: PlayerData, account: CloudAccountMeta) => void;
   onLogout: () => void;
-  onImportJson: (json: string) => void;
-  onExportJson: () => void;
 }
 
 const ORDER: ClassId[] = ['espadachin', 'pugilista', 'tirador', 'cocinero', 'navegante'];
@@ -50,8 +46,6 @@ export const MainMenu: React.FC<Props> = ({
   onStartNew,
   onLoginSuccess,
   onLogout,
-  onImportJson,
-  onExportJson,
 }) => {
   const [mode, setMode] = useState<'title' | 'login' | 'create'>(savedPlayer || cloudAccount ? 'title' : 'title');
   const [name, setName] = useState('');
@@ -70,8 +64,6 @@ export const MainMenu: React.FC<Props> = ({
   const [classId, setClassId] = useState<ClassId>('espadachin');
   const [avatarStyle, setAvatarStyle] = useState<AvatarStyleId>('sombrero_paja');
   const [testAttack, setTestAttack] = useState(false);
-  const [importText, setImportText] = useState('');
-  const [showImport, setShowImport] = useState(false);
 
   const previewRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -225,35 +217,33 @@ export const MainMenu: React.FC<Props> = ({
           {authLoading ? (
             <div className="rounded-lg border border-white/10 bg-[#0a1420] p-3 text-xs text-[#94a3b8] flex items-center justify-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin text-[#38bdf8]" />
-              Conectando con tu cuenta en la nube...
+              Conectando con el servidor online...
             </div>
-          ) : savedPlayer ? (
-            <div className="rounded-lg border border-[#d4a24c]/30 bg-[#0a1420] p-3 text-xs text-[#e2e8f0] space-y-1">
+          ) : cloudAccount && savedPlayer ? (
+            <div className="rounded-lg border border-[#4ade80]/40 bg-[#0a1420] p-3 text-xs text-[#e2e8f0] space-y-1">
               <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold">
-                <Cloud className={`w-3.5 h-3.5 ${cloudAccount ? 'text-[#4ade80]' : 'text-[#94a3b8]'}`} />
-                <span className={cloudAccount ? 'text-[#4ade80]' : 'text-[#94a3b8]'}>
-                  {cloudAccount ? 'Cuenta en la nube sincronizada' : 'Guardado local en este dispositivo'}
-                </span>
+                <Cloud className="w-3.5 h-3.5 text-[#4ade80]" />
+                <span className="text-[#4ade80]">Cuenta Online verificada</span>
               </div>
               <div>
                 <span className="font-bold text-[#fbbf24]">{savedPlayer.name}</span> · Nv. {savedPlayer.level} · {CLASSES[savedPlayer.classId].name}
               </div>
             </div>
           ) : (
-            <div className="rounded-lg border border-[#38bdf8]/30 bg-[#0a1420] p-3 text-xs text-[#bae6fd]">
-              Crea tu pirata con <strong>nombre único y contraseña</strong> para jugar desde cualquier dispositivo.
+            <div className="rounded-lg border border-[#38bdf8]/35 bg-[#0a1420] p-3 text-xs text-[#bae6fd]">
+              <strong>Juego 100% Online.</strong> Crea tu cuenta o inicia sesión con tu nombre único y contraseña para entrar al Gran Mar.
             </div>
           )}
 
           <div className="flex flex-col gap-2.5">
-            {savedPlayer && (
+            {cloudAccount && savedPlayer && (
               <button
                 type="button"
                 onClick={onContinue}
                 className="w-full py-3 rounded-lg bg-[#d4a24c] hover:bg-[#e5b55e] text-[#091522] font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Play className="w-4 h-4" />
-                Continuar Aventura
+                Entrar al Mundo Online
               </button>
             )}
 
@@ -266,7 +256,7 @@ export const MainMenu: React.FC<Props> = ({
               className="w-full py-2.5 rounded-lg bg-[#0e7490] hover:bg-[#0891b2] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
-              Crear Cuenta y Personaje
+              Crear Cuenta Online
             </button>
 
             <button
@@ -278,7 +268,7 @@ export const MainMenu: React.FC<Props> = ({
               className="w-full py-2.5 rounded-lg bg-[#1a2f45] hover:bg-[#23405e] border border-[#d4a24c]/30 text-[#f5efe1] font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               <LogIn className="w-4 h-4" />
-              Iniciar Sesión (Otro Dispositivo)
+              Iniciar Sesión
             </button>
 
             {cloudAccount && (
@@ -290,44 +280,6 @@ export const MainMenu: React.FC<Props> = ({
                 <LogOut className="w-3.5 h-3.5" />
                 Cerrar Sesión ({cloudAccount.displayName})
               </button>
-            )}
-
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={onExportJson}
-                className="py-2 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-[#cbd5e1] flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Exportar JSON
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowImport((v) => !v)}
-                className="py-2 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-[#cbd5e1] flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                Importar JSON
-              </button>
-            </div>
-            {showImport && (
-              <div className="space-y-2 pt-2">
-                <textarea
-                  value={importText}
-                  onChange={(e) => setImportText(e.target.value)}
-                  placeholder="Pega aquí tu código JSON de guardado..."
-                  className="w-full h-20 rounded bg-[#09121c] border border-white/15 p-2 text-[13px] font-mono text-[#e2e8f0]"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (importText.trim()) onImportJson(importText.trim());
-                  }}
-                  className="w-full py-1.5 rounded bg-[#0e7490] text-white text-xs font-bold cursor-pointer"
-                >
-                  Cargar Guardado
-                </button>
-              </div>
             )}
           </div>
         </div>

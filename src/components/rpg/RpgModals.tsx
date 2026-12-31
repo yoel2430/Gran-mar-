@@ -72,7 +72,7 @@ import {
   upgradeConfig,
 } from '../../rpg/data';
 import { drawDevilFruitIcon } from '../../rpg/sprites';
-import { drawDiscipleSprite } from '../../rpg/pixelSprites';
+import { drawChibiPlayer, drawDiscipleSprite } from '../../rpg/pixelSprites';
 import { ItemIconCanvas } from './ItemIconCanvas';
 import { InspectableItem, ItemTooltipOverlay, getShortEquipSummary } from './ItemTooltipCard';
 import { WorldMapChart } from './WorldMapChart';
@@ -157,6 +157,90 @@ const DisciplePreviewCanvas: React.FC<{
     return () => cancelAnimationFrame(raf);
   }, [disciple, hakiActive, furiaActive, phoenixActive]);
   return <canvas ref={ref} width={164} height={144} className="block mx-auto" />;
+};
+
+function getRarityBoxStyle(rarity: import('../../rpg/types').Rarity | undefined) {
+  if (!rarity) return { borderColor: 'rgba(255,255,255,0.12)' };
+  const c = RARITY_COLORS[rarity];
+  if (rarity === 'tesoro_sagrado') {
+    return {
+      borderColor: '#fef08a',
+      boxShadow: 'inset 0 0 18px rgba(34,211,238,0.18), 0 0 14px rgba(254,240,138,0.34)',
+    };
+  }
+  if (rarity === 'mitico') {
+    return {
+      borderColor: '#fb7185',
+      boxShadow: 'inset 0 0 14px rgba(244,63,94,0.18), 0 0 12px rgba(251,146,60,0.28)',
+    };
+  }
+  if (rarity === 'legendario') {
+    return {
+      borderColor: '#fbbf24',
+      boxShadow: '0 0 10px rgba(251,191,36,0.22)',
+    };
+  }
+  if (rarity === 'epico') {
+    return {
+      borderColor: c,
+      boxShadow: '0 0 8px rgba(192,132,252,0.18)',
+    };
+  }
+  return { borderColor: c };
+}
+
+const PlayerPreviewCanvas: React.FC<{
+  player: PlayerData;
+  isFruitAwakened?: boolean;
+}> = ({ player, isFruitAwakened }) => {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    let raf = 0;
+    const start = performance.now();
+    const loop = (now: number) => {
+      const t = (now - start) / 1000;
+      ctx.clearRect(0, 0, c.width, c.height);
+      // Soft ocean showcase spotlight beneath feet
+      const sg = ctx.createRadialGradient(c.width / 2, c.height - 24, 6, c.width / 2, c.height - 24, 58);
+      sg.addColorStop(0, 'rgba(56,189,248,0.22)');
+      sg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      const cyc = t % 3.6;
+      const isSwinging = cyc > 2.75 && cyc < 3.25;
+      const swingTimer = isSwinging ? Math.max(0.01, (3.25 - cyc) * 0.56) : 0;
+      drawChibiPlayer(ctx, player, {
+        x: c.width / 2,
+        y: c.height - 20,
+        facing: 1,
+        walkPhase: t * 8,
+        moving: cyc > 0.8 && cyc < 2.0,
+        vy: 0,
+        squashX: 1,
+        squashY: 1,
+        swingTimer,
+        combo: 1,
+        invulnTimer: 0,
+        armaduraActive: false,
+        observacionCharges: 0,
+        awakened: false,
+        fruitAwakened: Boolean(isFruitAwakened),
+        zActiveFruit: null,
+        inWater: false,
+        groundY: c.height - 20,
+        time: t,
+      });
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [player, isFruitAwakened]);
+  return <canvas ref={ref} width={176} height={138} className="block mx-auto" />;
 };
 
 interface Props {
@@ -326,6 +410,12 @@ export const RpgModals: React.FC<Props> = (props) => {
           {tab === 'inventario' && (
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
               <div className="md:col-span-4 space-y-2">
+                <div className="rounded-xl border border-white/15 bg-gradient-to-b from-[#0b1929] to-[#060f19] p-2 text-center">
+                  <PlayerPreviewCanvas player={player} isFruitAwakened={isCurrentFruitAwakened} />
+                  <div className="text-[11px] font-semibold text-[#94a3b8] -mt-1">
+                    Vista en vivo · {CLASSES[player.classId].name}
+                  </div>
+                </div>
                 <div className="font-display font-bold text-[#fbbf24]">Equipo (6 Ranuras)</div>
                 {SLOTS.map((slot) => {
                   const it = player.equipment[slot];
@@ -340,7 +430,7 @@ export const RpgModals: React.FC<Props> = (props) => {
                       className={`rounded border px-2.5 py-2 bg-[#0a1420] flex justify-between items-center gap-2.5 transition ${
                         it ? 'cursor-help hover:brightness-115' : ''
                       }`}
-                      style={{ borderColor: it ? RARITY_COLORS[it.rarity] : 'rgba(255,255,255,0.12)' }}
+                      style={getRarityBoxStyle(it?.rarity)}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div
@@ -414,7 +504,7 @@ export const RpgModals: React.FC<Props> = (props) => {
                         onMouseMove={moveTip}
                         onMouseLeave={hideTip}
                         className="min-h-24 rounded border bg-[#0b1623] p-1.5 flex flex-col justify-between gap-1 cursor-help transition hover:brightness-115"
-                        style={{ borderColor: RARITY_COLORS[it.rarity] }}
+                        style={getRarityBoxStyle(it.rarity)}
                       >
                         <div className="flex items-start gap-2" onClick={(e) => showTip(e, it, false)}>
                           <div
@@ -2134,7 +2224,7 @@ export const RpgModals: React.FC<Props> = (props) => {
                           className={`rounded-lg border p-2 bg-[#060f19] flex flex-col justify-between gap-1.5 min-h-[96px] ${
                             it ? 'cursor-help' : ''
                           }`}
-                          style={{ borderColor: it ? RARITY_COLORS[it.rarity] : 'rgba(255,255,255,0.12)' }}
+                          style={getRarityBoxStyle(it?.rarity)}
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <div className="w-8 h-8 rounded border border-white/10 bg-[#040a12] flex items-center justify-center shrink-0">
@@ -2176,7 +2266,7 @@ export const RpgModals: React.FC<Props> = (props) => {
                               onMouseMove={moveTip}
                               onMouseLeave={hideTip}
                               className="rounded border bg-[#060f19] p-1.5 flex flex-col justify-between gap-1 cursor-help"
-                              style={{ borderColor: RARITY_COLORS[it.rarity] }}
+                              style={getRarityBoxStyle(it.rarity)}
                             >
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <ItemIconCanvas item={it} size={24} />
@@ -2608,35 +2698,16 @@ export const RpgModals: React.FC<Props> = (props) => {
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border border-[#fbbf24]/35 bg-[#1c1606]/70 p-3 text-xs text-[#fde68a]">
-                  Estás jugando con guardado local. Vuelve al Menú Principal para crear una cuenta en la nube o iniciar sesión.
+                <div className="rounded-xl border border-[#fb7185]/45 bg-[#2a0b12]/70 p-3 text-xs text-[#fecdd3]">
+                  Sesión online requerida. Vuelve al Menú Principal para iniciar sesión con tu cuenta.
                 </div>
               )}
 
-              <div className="text-xs text-[#94a3b8]">Respaldo manual en JSON:</div>
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={props.onExportJson} className="px-3.5 py-2 rounded bg-[#d4a24c] text-[#091522] font-bold flex items-center gap-1.5 cursor-pointer">
-                  <Download className="w-4 h-4" /> Exportar JSON
-                </button>
-                <button type="button" onClick={props.onBackMenu} className="px-3.5 py-2 rounded bg-white/10 text-white cursor-pointer">
+                <button type="button" onClick={props.onBackMenu} className="px-3.5 py-2 rounded bg-white/10 hover:bg-white/15 text-white text-xs font-bold cursor-pointer">
                   Volver al Menú Principal
                 </button>
               </div>
-              <textarea
-                value={importTxt}
-                onChange={(e) => setImportTxt(e.target.value)}
-                placeholder="Pega JSON aquí para restaurar partida..."
-                className="w-full h-24 rounded bg-[#09121c] border border-white/15 p-2 font-mono text-[13px]"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  if (importTxt.trim()) props.onImportJson(importTxt.trim());
-                }}
-                className="px-4 py-1.5 rounded bg-[#0e7490] text-white font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Upload className="w-3.5 h-3.5" /> Importar JSON
-              </button>
             </div>
           )}
         </div>

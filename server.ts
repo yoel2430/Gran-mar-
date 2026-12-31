@@ -1432,14 +1432,19 @@ async function start() {
     const others = Array.from(clients.values())
       .filter((c) => c.player.id !== id)
       .map((c) => c.player);
+    const myCrew = client.player.crewId ? crews.get(client.player.crewId) || null : null;
+    const myParty = client.player.partyId ? serializeParty(parties.get(client.player.partyId) || null) : null;
     res.json({
       ok: true,
       init: isJoin ? buildWorldInitPayload(id) : null,
       players: others,
       events: getSerializedEvents(),
       nextWorldBoss: getNextWorldBossInfo(),
+      myCrew,
+      myParty,
       messages: drained,
       onlinePlayers: clients.size,
+      serverNow: Date.now(),
     });
   });
 

@@ -3112,6 +3112,7 @@ export class GranLineaEngine {
         if (it) {
           eqSummary[slot] = {
             slot,
+            templateId: it.templateId,
             color: it.color,
             shape: it.shape,
             rarity: it.rarity,
@@ -3132,6 +3133,7 @@ export class GranLineaEngine {
                 if (it) {
                   dEq[sl] = {
                     slot: it.slot || 'arma',
+                    templateId: it.templateId,
                     color: it.color,
                     shape: it.shape,
                     rarity: it.rarity,
@@ -7162,7 +7164,7 @@ export class GranLineaEngine {
           if (ev) {
             syntheticEquip[slot] = {
               uid: `rp_${rp.id}_${slot}`,
-              templateId: '',
+              templateId: ev.templateId || '',
               name: '',
               kind: 'equipo',
               rarity: ev.rarity,

@@ -1,4 +1,13 @@
 import { CLASSES, DEVIL_FRUITS, RACE_META, getBountyRank } from './data';
+import {
+  drawEquipRarityAura,
+  drawEquippedAmuletBack,
+  drawEquippedCapeBack,
+  drawEquippedHat,
+  drawEquippedLegBootExtras,
+  drawEquippedTorsoExtras,
+  drawEquippedWeapon,
+} from './equipRender';
 import { DevilFruitId, EnemyDef, ItemInstance, NpcDef, PlayerData, RaceId, Rarity } from './types';
 
 // ============================================================
@@ -733,16 +742,9 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
   const by = st.bodyY + (o.castPhase === 'windup' ? Math.min(3, Math.floor(mCastLvl / 3)) : 0);
   const baraLift = isBaraSplit ? 4 : 0;
 
-  // === BACK PROPS (Raijin Drums, Phoenix Wings, Gear 5 Cloud Scarf, Flowing Cape, Sheathed Swords) ===
-  if (amuleto?.shape === 'tambores' || isAmaru || (isAwk && fruit === 'goro')) {
-    for (let i = 0; i < 4; i++) {
-      const a = -Math.PI * 0.9 + (i / 3) * Math.PI * 0.85;
-      const dx = Math.round(Math.cos(a) * 13) - 2;
-      const dy = Math.round(Math.sin(a) * 13) - 24 + by;
-      pxBox(ctx, dx - 2, dy - 2, 4, 4, '#0f172a', '#fde047');
-      px(ctx, dx - 1, dy - 1, 2, 2, '#38bdf8');
-    }
-  }
+  // === BACK PROPS (Rarity Aura, Raijin Drums / Sacred Pearls, Phoenix Wings, Gear 5 Cloud Scarf, Flowing Cape, Sheathed Swords) ===
+  drawEquipRarityAura(ctx, [arma, sombrero, abrigo, pantalon, botas, amuleto], o.time, by, false);
+  drawEquippedAmuletBack(ctx, amuleto, o.time, by, isAmaru || (isAwk && fruit === 'goro'), false);
   if (isTori) {
     const flap = Math.round(Math.sin(o.time * (isAwk ? 14 : 10)) * 4);
     const wingG = isAwk ? '#fde047' : '#e0f2fe';
@@ -760,23 +762,16 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     pxBox(ctx, 5, -26 + by + cw, 5, 3, '#f8fafc', '#cbd5e1');
   }
 
-  // Animated flowing cape / coat tail
-  if (
-    abrigo?.shape === 'capa' ||
-    abrigo?.shape === 'capa_justicia' ||
-    style === 'cirujano_muerte' ||
-    style === 'cazador_espadas' ||
-    style === 'sombrero_paja'
-  ) {
-    const wave = Math.round(Math.sin(o.time * 9 + (o.moving ? 4 : 0)) * (o.moving ? 2 : 1));
-    const capeCol = abrigo?.shape === 'capa_justicia' ? '#f8fafc' : abrigo?.shape === 'capa' ? abrigo.color || '#b91c1c' : coatColor;
-    const capeSh = shadeHex(capeCol, -36);
-    pxBox(ctx, -10 - (o.moving ? 2 : 0), -19 + by, 6, 12, capeCol, INK, capeSh);
-    pxBox(ctx, -13 - (o.moving ? 3 : 0) + wave, -10 + by, 7, 6, capeCol, INK, capeSh);
-    if (abrigo?.shape === 'capa_justicia') {
-      pxBox(ctx, -10, -21 + by, 5, 2, '#fbbf24', INK);
-    }
-  }
+  // Animated flowing cape / mantle (escalates dramatically for Legendario / Mítico / Tesoro Sagrado!)
+  drawEquippedCapeBack(
+    ctx,
+    abrigo,
+    coatColor,
+    o.moving,
+    o.time,
+    by,
+    style === 'cirujano_muerte' || style === 'cazador_espadas' || style === 'sombrero_paja',
+  );
 
   // Sheathed katanas at hip for Cazador de Espadas
   if (style === 'cazador_espadas') {
@@ -819,15 +814,11 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     pxBox(ctx, 0 + st.fLeg, -10 + by, 4, 7, hakiCoatFull ? HAKI_OBS : pantsColor, effLegOutline, hakiCoatFull ? HAKI_OBS_SHADE : pantsShade);
     if (hakiCoatFull) {
       px(ctx, 1 + st.fLeg, -9 + by, 1, 5, '#a855f7');
-    } else if (pantalon && (pantalon.rarity === 'epico' || pantalon.rarity === 'legendario' || pantalon.rarity === 'raro')) {
-      px(ctx, 2 + st.fLeg, -9 + by, 1, 5, pantalon.rarity === 'legendario' ? '#fde047' : '#e2e8f0');
     }
     const legIsKokaBoot = hakiCoatFull || (hakiCoatWeapon && cls.weaponShape === 'pierna');
     pxBox(ctx, 0 + st.fLeg, -3 + by, 5, 3, legIsKokaBoot ? HAKI_OBS : bootColor, legIsKokaBoot ? HAKI_RIM : INK);
     px(ctx, 1 + st.fLeg, -3 + by, 3, 1, legIsKokaBoot ? '#a855f7' : shadeHex(bootColor, 26));
-    if (!hakiCoatFull && botas && (botas.rarity === 'epico' || botas.rarity === 'legendario' || botas.rarity === 'raro')) {
-      px(ctx, 0 + st.fLeg, -4 + by, 4, 1, botas.rarity === 'legendario' ? '#fde047' : botas.color || '#38bdf8');
-    }
+    drawEquippedLegBootExtras(ctx, pantalon, botas, st.fLeg, by, hakiCoatFull);
   }
 
   // Subtle pixel dust puff while sprinting
@@ -888,11 +879,8 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     px(ctx, 0, ty - 5, 1, 4, '#38bdf8');
   }
 
-  // Equipped non-drum Amulet glow medallion on chest!
-  if (amuleto && amuleto.shape !== 'tambores') {
-    const glow = Math.sin(o.time * 5) > 0;
-    pxBox(ctx, -1, ty + 2, 3, 3, amuleto.color || '#fde047', glow ? '#ffffff' : INK);
-  }
+  // Equipped coat trim, shoulder pauldrons & amulet medallion glow on chest!
+  drawEquippedTorsoExtras(ctx, abrigo, amuleto, ty, o.time, hakiCoatTorso);
 
   // === HEAD (Sharp Chiseled Anime Pixel Head ~9x9 grid; Full-Body Koka at Stage IV+) ===
   const hy = -30 + by + idleHeadShift - Math.round(baraLift * 1.4);
@@ -973,30 +961,10 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     pxBox(ctx, hx + 8, hy - 6, 2, 4, '#ca8a04', INK);
   }
 
-  // === HEADGEAR / HATS (Equipped sombrero ALWAYS displays its exact design & rarity trim!) ===
+  // === HEADGEAR / HATS (Equipped sombrero ALWAYS displays its exact design & rarity extravagance!) ===
   if (!isGear5) {
     if (sombrero) {
-      const hCol = sombrero.color || '#eab308';
-      const hShade = shadeHex(hCol, -36);
-      const trim = sombrero.rarity === 'legendario' ? '#fde047' : sombrero.rarity === 'epico' ? '#e879f9' : INK;
-      if (sombrero.shape === 'tricornio') {
-        pxBox(ctx, hx - 3, hy - 1, 15, 2, hShade, trim);
-        pxBox(ctx, hx, hy - 5, 9, 4, hCol, trim);
-        px(ctx, hx + 4, hy - 4, 2, 2, '#fbbf24');
-      } else if (sombrero.shape === 'gorra_marina') {
-        pxBox(ctx, hx - 1, hy - 4, 11, 3, hCol, INK);
-        pxBox(ctx, hx + 1, hy - 1, 11, 2, '#1e3a8a', INK);
-        px(ctx, hx + 3, hy - 3, 3, 1, '#fbbf24');
-      } else if (sombrero.shape === 'casco') {
-        pxBox(ctx, hx - 1, hy - 5, 11, 5, hCol, trim, hShade);
-        px(ctx, hx + 3, hy - 7, 3, 2, '#fbbf24');
-        px(ctx, hx + 1, hy - 4, 2, 3, shadeHex(hCol, 42));
-      } else {
-        // Straw hat design in item's exact color
-        pxBox(ctx, hx - 4, hy - 1, 17, 2, hCol, INK);
-        pxBox(ctx, hx - 1, hy - 5, 11, 4, shadeHex(hCol, 18), trim, hShade);
-        px(ctx, hx - 1, hy - 2, 11, 1, '#dc2626');
-      }
+      drawEquippedHat(ctx, sombrero, hx, hy, o.time);
     } else if (style === 'cirujano_muerte') {
       pxBox(ctx, hx - 1, hy - 5, 11, 5, '#f8fafc', INK, '#cbd5e1');
       px(ctx, hx, hy - 3, 2, 1, '#1e293b');
@@ -1106,61 +1074,22 @@ export function drawChibiPlayer(ctx: CanvasRenderingContext2D, p: PlayerData, o:
     ctx.fillRect(6, -6 - (o.castPhase ? Math.min(6, mCastLvl) : 0), wGlowLen, 16 + (o.castPhase ? mCastLvl * 1.4 : 0));
   }
 
-  // Strictly render the weapon corresponding to the equipped item & class!
+  // Strictly render the extravagant weapon design corresponding to the equipped item & rarity!
   const isKRoomBlade = isAwk && fruit === 'ope';
-  if (isKRoomBlade) {
-    pxBox(ctx, 1, 2, 5, 2, '#0f172a', INK);
-    pxBox(ctx, 6, 1, 38, 3, '#38bdf8', '#e0f2fe');
-  } else if (arma?.shape === 'garfio') {
-    pxBox(ctx, 1, 2, 5, 4, hakiCoatWeapon ? HAKI_OBS : '#b45309', wOutline);
-    pxBox(ctx, 6, 0, 5, 2, hakiCoatWeapon ? HAKI_OBS : '#fbbf24', wOutline);
-    pxBox(ctx, 10, 1, 2, 5, hakiCoatWeapon ? HAKI_OBS : '#fbbf24', wOutline);
-    pxBox(ctx, 7, 5, 4, 2, hakiCoatWeapon ? '#a855f7' : '#fde047', wOutline);
-  } else if (arma?.shape === 'nonosama') {
-    pxBox(ctx, 2, -12, 2, 28, hakiCoatWeapon ? HAKI_OBS : '#fde047', wOutline, wShade);
-    pxBox(ctx, 1, -16, 4, 4, hakiCoatWeapon ? '#a855f7' : '#38bdf8', hakiCoatWeapon ? HAKI_RIM : '#fde047');
-    px(ctx, 2, -15, 2, 1, hakiCoatWeapon ? '#f0abfc' : '#e0f2fe');
-  } else if (cls.weaponShape === 'espada') {
-    pxBox(ctx, 1, 3, 4, 2, '#78350f', INK);
-    pxBox(ctx, 5, 1, 1, 6, hakiCoatWeapon ? HAKI_RIM : '#fbbf24', INK);
-    if (arma?.shape === 'curva') {
-      pxBox(ctx, 6, 2, 8, 2, wColor, wOutline, wShade);
-      pxBox(ctx, 13, 1, 8, 2, wColor, wOutline, wShade);
-      px(ctx, 14, 1, 7, 1, hakiCoatWeapon ? HAKI_RIM : '#f8fafc');
-    } else {
-      pxBox(ctx, 6, 2, 16, 2, wColor, wOutline, wShade);
-      px(ctx, 6, 2, 15, 1, hakiCoatWeapon ? HAKI_RIM : '#f8fafc');
-    }
-  } else if (cls.weaponShape === 'punos') {
-    pxBox(ctx, 0, 1, 6, 6, isMagmaArm ? '#dc2626' : hakiCoatWeapon ? HAKI_OBS : wColor, hakiCoatWeapon ? HAKI_RIM : armOutline, wShade);
-    px(ctx, 1, 2, 4, 1, hakiCoatWeapon ? HAKI_RIM : '#fde047');
-    if (isAttacking) {
-      px(ctx, 8, 0, 4, 1, hakiCoatWeapon ? HAKI_RIM : '#ffffff');
-      px(ctx, 9, 3, 5, 1, hakiCoatWeapon ? '#a855f7' : '#fde047');
-      px(ctx, 8, 6, 4, 1, hakiCoatWeapon ? HAKI_RIM : '#ffffff');
-    }
-  } else if (cls.weaponShape === 'pistola') {
-    pxBox(ctx, 1, 3, 4, 3, '#78350f', INK);
-    pxBox(ctx, 5, 1, 11, 2, wColor, wOutline, wShade);
-    pxBox(ctx, 14, 1, 2, 3, hakiCoatWeapon ? '#a855f7' : '#fbbf24', wOutline);
-    if (isAttacking && atkProg < 0.45) {
-      px(ctx, 17, -1, 4, 6, hakiCoatWeapon ? '#a855f7' : '#fde047');
-      px(ctx, 18, 1, 6, 2, '#ffffff');
-      px(ctx, 19, -3, 2, 10, hakiCoatWeapon ? HAKI_RIM : '#fb923c');
-    }
-  } else if (cls.weaponShape === 'baston') {
-    pxBox(ctx, 2, -9, 2, 22, hakiCoatWeapon ? HAKI_OBS : '#0284c7', wOutline);
-    px(ctx, 2, -2, 2, 7, hakiCoatWeapon ? '#7e22ce' : '#f97316');
-    px(ctx, 2, 5, 2, 6, hakiCoatWeapon ? '#a855f7' : '#38bdf8');
-    pxBox(ctx, 1, -13, 4, 4, wColor, hakiCoatWeapon ? HAKI_RIM : '#e0f2fe');
-    if (isAttacking) {
-      px(ctx, 0, -16, 6, 2, hakiCoatWeapon ? HAKI_RIM : '#fde047');
-      px(ctx, 5, -12, 3, 2, hakiCoatWeapon ? '#a855f7' : '#38bdf8');
-    }
-  } else if (cls.weaponShape === 'pierna' && isAttacking) {
-    px(ctx, 2, 2, 3, 3, hakiCoatWeapon ? '#9333ea' : '#f97316');
-    px(ctx, 3, 3, 2, 2, hakiCoatWeapon ? HAKI_RIM : '#fef08a');
-  }
+  drawEquippedWeapon(ctx, {
+    arma,
+    weaponShape: cls.weaponShape,
+    wColor,
+    wOutline,
+    wShade,
+    hakiCoatWeapon,
+    isAttacking,
+    atkProg,
+    isMagmaArm,
+    armOutline,
+    isKRoomBlade,
+    time: o.time,
+  });
 
   ctx.restore();
 
@@ -2059,6 +1988,7 @@ export function drawNpcSprite(ctx: CanvasRenderingContext2D, n: NpcDef, marker: 
 }
 
 export interface DiscipleGearVisual {
+  templateId?: string;
   color?: string;
   shape?: ItemInstance['shape'];
   rarity?: Rarity;
@@ -2379,16 +2309,9 @@ export function drawDiscipleSprite(ctx: CanvasRenderingContext2D, opts: Disciple
       px(ctx, -12, -3, 2, 2, 'rgba(226,232,240,0.45)');
     }
 
-    // Back props: Raijin drums (if equipped), Tori mini wings, Flowing cape/coat tail!
-    if (accesorio?.shape === 'tambores') {
-      for (let i = 0; i < 4; i++) {
-        const a = -Math.PI * 0.9 + (i / 3) * Math.PI * 0.85;
-        const dx = Math.round(Math.cos(a) * 12) - 2;
-        const dy = Math.round(Math.sin(a) * 12) - 22 + bodyY;
-        pxBox(ctx, dx - 2, dy - 2, 4, 4, '#0f172a', '#fde047');
-        px(ctx, dx - 1, dy - 1, 2, 2, '#38bdf8');
-      }
-    }
+    // Back props: Rarity Aura, Raijin drums / Sacred Pearls, Tori mini wings, Flowing cape/mantle!
+    drawEquipRarityAura(ctx, [arma, sombrero, abrigo, botas, accesorio], time, bodyY, true);
+    drawEquippedAmuletBack(ctx, accesorio, time, bodyY, false, true);
     if (isTori) {
       const flap = Math.round(Math.sin(time * 10.5) * 3.5);
       pxBox(ctx, -20, -28 + flap + bodyY, 13, 3, '#22d3ee', '#e0f2fe', '#0284c7');
@@ -2396,30 +2319,19 @@ export function drawDiscipleSprite(ctx: CanvasRenderingContext2D, opts: Disciple
       pxBox(ctx, -17, -22 + flap + bodyY, 8, 2, '#fde047', '#e0f2fe');
     }
 
-    const showCape =
-      abrigo?.shape === 'capa' ||
-      abrigo?.shape === 'capa_justicia' ||
-      classType === 'NAVIGATOR' ||
-      tier !== 'NORMAL';
-    if (showCape) {
-      const wave = Math.round(Math.sin(time * 9.5 + (moving ? 3.5 : 0)) * (moving ? 2.4 : 1.1));
-      const capeCol =
-        abrigo?.shape === 'capa_justicia'
-          ? '#f8fafc'
-          : abrigo?.shape === 'capa'
-            ? abrigo.color || coat
-            : tier === 'LEGENDARY_MYTHIC'
-              ? '#fef08a'
-              : tier === 'LEGENDARY_BERSERKER'
-                ? '#7f1d1d'
-                : '#0ea5e9';
-      const capeSh = shadeHex(capeCol, -36);
-      pxBox(ctx, -9 - (moving ? 2 : 0), -19 + bodyY, 5, 11, capeCol, INK, capeSh);
-      pxBox(ctx, -12 - (moving ? 2 : 0) + wave, -10 + bodyY, 6, 5, capeCol, INK, capeSh);
-      if (abrigo?.shape === 'capa_justicia') {
-        pxBox(ctx, -9, -20 + bodyY, 5, 2, '#fbbf24', INK); // Marine gold epaulets!
-      }
-    }
+    drawEquippedCapeBack(
+      ctx,
+      abrigo,
+      tier === 'LEGENDARY_MYTHIC'
+        ? '#fef08a'
+        : tier === 'LEGENDARY_BERSERKER'
+          ? '#7f1d1d'
+          : '#0ea5e9',
+      moving,
+      time,
+      bodyY,
+      classType === 'NAVIGATOR' || tier !== 'NORMAL',
+    );
 
     // Sheathed hilt hint for Swordsman
     if (classType === 'SWORDSMAN' && !swinging) {
@@ -2435,9 +2347,7 @@ export function drawDiscipleSprite(ctx: CanvasRenderingContext2D, opts: Disciple
     pxBox(ctx, 0 + fLeg, -10 + bodyY, 4, 7, pantsColor, INK, pantsShade);
     pxBox(ctx, 0 + fLeg, -3 + bodyY, 5, 3, bootColor, INK);
     px(ctx, 1 + fLeg, -3 + bodyY, 3, 1, shadeHex(bootColor, 28));
-    if (botas && (botas.rarity === 'raro' || botas.rarity === 'epico' || botas.rarity === 'legendario')) {
-      px(ctx, 0 + fLeg, -4 + bodyY, 4, 1, botas.rarity === 'legendario' ? '#fde047' : botas.color || '#38bdf8');
-    }
+    drawEquippedLegBootExtras(ctx, undefined, botas, fLeg, bodyY, false);
 
     // === BACK ARM ===
     pxBox(ctx, -7 - Math.round(armSwing * 0.4), -18 + bodyY, 3, 6, coatShade, INK);
@@ -2453,17 +2363,8 @@ export function drawDiscipleSprite(ctx: CanvasRenderingContext2D, opts: Disciple
     pxBox(ctx, -5, ty + 8, 10, 2, accent, INK); // sash/belt
     px(ctx, 0, ty + 8, 2, 2, '#fde047'); // buckle
 
-    // Rarity trim on equipped coat
-    if (abrigo?.rarity === 'legendario' || abrigo?.rarity === 'epico') {
-      px(ctx, -4, ty + 1, 1, 6, abrigo.rarity === 'legendario' ? '#fde047' : '#e879f9');
-      px(ctx, 3, ty + 1, 1, 6, abrigo.rarity === 'legendario' ? '#fde047' : '#e879f9');
-    }
-
-    // Equipped Accessory Medallion glow on chest!
-    if (accesorio && accesorio.shape !== 'tambores') {
-      const glow = Math.sin(time * 5.4) > 0;
-      pxBox(ctx, -1, ty + 2, 3, 3, accesorio.color || '#fde047', glow ? '#ffffff' : INK);
-    }
+    // Rarity trim, shoulder pauldrons & amulet medallion glow on equipped discple!
+    drawEquippedTorsoExtras(ctx, abrigo, accesorio, ty, time, false);
 
     // === HEAD & ANIME FACE ===
     const hy = -29 + bodyY + headSway;
@@ -2501,29 +2402,9 @@ export function drawDiscipleSprite(ctx: CanvasRenderingContext2D, opts: Disciple
       pxBox(ctx, hx + 7, hy - 5, 3, 3, hair, INK);
     }
 
-    // === EQUIPPED SOMBRERO / HEADGEAR (Visible across ALL hat shapes!) ===
+    // === EQUIPPED SOMBRERO / HEADGEAR (Visible across ALL rarities & shapes!) ===
     if (sombrero) {
-      const hCol = sombrero.color || '#eab308';
-      const hShade = shadeHex(hCol, -36);
-      const trim = sombrero.rarity === 'legendario' ? '#fde047' : sombrero.rarity === 'epico' ? '#e879f9' : INK;
-      if (sombrero.shape === 'tricornio') {
-        pxBox(ctx, hx - 3, hy - 1, 15, 2, hShade, trim);
-        pxBox(ctx, hx, hy - 5, 9, 4, hCol, trim);
-        px(ctx, hx + 4, hy - 4, 2, 2, '#fbbf24');
-      } else if (sombrero.shape === 'gorra_marina') {
-        pxBox(ctx, hx - 1, hy - 4, 11, 3, hCol, INK);
-        pxBox(ctx, hx + 1, hy - 1, 11, 2, '#1e3a8a', INK);
-        px(ctx, hx + 3, hy - 3, 3, 1, '#fbbf24');
-      } else if (sombrero.shape === 'casco') {
-        pxBox(ctx, hx - 1, hy - 5, 11, 5, hCol, trim, hShade);
-        px(ctx, hx + 3, hy - 7, 3, 2, '#fbbf24');
-        px(ctx, hx + 1, hy - 4, 2, 3, shadeHex(hCol, 42));
-      } else {
-        // Straw hat design in exact item color
-        pxBox(ctx, hx - 4, hy - 1, 17, 2, hCol, INK);
-        pxBox(ctx, hx - 1, hy - 5, 11, 4, shadeHex(hCol, 18), trim, hShade);
-        px(ctx, hx - 1, hy - 2, 11, 1, '#dc2626');
-      }
+      drawEquippedHat(ctx, sombrero, hx, hy, time);
     } else if (classType === 'BRAWLER' || tier === 'LEGENDARY_MYTHIC') {
       // Signature apprentice headband when no hat equipped
       pxBox(ctx, hx - 1, hy, 10, 2, tier === 'LEGENDARY_MYTHIC' ? '#fde047' : '#dc2626', INK);
@@ -2560,47 +2441,35 @@ export function drawDiscipleSprite(ctx: CanvasRenderingContext2D, opts: Disciple
       ctx.fillRect(4 * P, -4 * P, 16 * P, 9 * P);
     }
 
-    if (weapShape === 'garfio') {
-      pxBox(ctx, 1, 2, 4, 4, '#b45309', INK);
-      pxBox(ctx, 5, 0, 5, 2, '#fbbf24', INK);
-      pxBox(ctx, 9, 1, 2, 5, '#fbbf24', INK);
-    } else if (weapShape === 'nonosama') {
-      pxBox(ctx, 2, -10, 2, 22, '#fde047', INK, '#ca8a04');
-      pxBox(ctx, 1, -13, 4, 3, '#38bdf8', '#fde047');
-    } else if (weapShape === 'rifle') {
-      pxBox(ctx, 1, 3, 3, 2, '#78350f', INK);
-      pxBox(ctx, 4, 1, 10, 2, wColor, INK, wShade);
-      if (swinging && atkProg < 0.45) {
-        px(ctx, 15, 0, 3, 4, '#fde047');
-        px(ctx, 16, 1, 4, 2, '#ffffff');
-      }
-    } else if (weapShape === 'curva' || weapShape === 'katana' || (!weapShape && classType === 'SWORDSMAN')) {
-      pxBox(ctx, 1, 3, 3, 2, '#78350f', INK);
-      pxBox(ctx, 4, 1, 1, 5, '#fbbf24', INK);
-      if (weapShape === 'curva') {
-        pxBox(ctx, 5, 2, 7, 2, wColor, INK, wShade);
-        pxBox(ctx, 11, 1, 6, 2, wColor, INK, wShade);
-      } else {
-        pxBox(ctx, 5, 2, 13, 2, wColor, INK, wShade);
-      }
-      px(ctx, 6, 2, 10, 1, '#f8fafc');
-    } else if (weapShape === 'baston' || (!weapShape && classType === 'NAVIGATOR')) {
-      pxBox(ctx, 2, -8, 2, 18, '#0284c7', INK);
-      px(ctx, 2, -1, 2, 5, '#f97316');
-      pxBox(ctx, 1, -11, 4, 3, wColor, '#e0f2fe');
-      if (swinging) {
-        px(ctx, 0, -14, 6, 2, '#fde047');
-        px(ctx, 5, -10, 2, 2, '#38bdf8');
-      }
-    } else {
-      // BRAWLER gauntlet / fists
-      pxBox(ctx, 0, 1, 5, 5, furiaActive || hakiActive ? '#fde047' : wColor, INK, wShade);
-      px(ctx, 1, 2, 3, 1, '#fef08a');
-      if (swinging) {
-        px(ctx, 7, 0, 3, 1, '#ffffff');
-        px(ctx, 8, 3, 4, 1, fruitDef?.auraColor || '#fde047');
-      }
-    }
+    const discWeaponShape: 'espada' | 'punos' | 'pistola' | 'pierna' | 'baston' =
+      weapShape === 'rifle'
+        ? 'pistola'
+        : weapShape === 'greba'
+          ? 'pierna'
+          : weapShape === 'baston' || weapShape === 'nonosama'
+            ? 'baston'
+            : weapShape === 'curva' || weapShape === 'katana'
+              ? 'espada'
+              : weapShape === 'guante' || weapShape === 'garfio'
+                ? 'punos'
+                : classType === 'SWORDSMAN'
+                  ? 'espada'
+                  : classType === 'NAVIGATOR'
+                    ? 'baston'
+                    : 'punos';
+    drawEquippedWeapon(ctx, {
+      arma,
+      weaponShape: discWeaponShape,
+      wColor: furiaActive || hakiActive ? '#fde047' : wColor,
+      wOutline: hakiActive ? '#e879f9' : INK,
+      wShade,
+      hakiCoatWeapon: Boolean(hakiActive),
+      isAttacking: swinging,
+      atkProg,
+      armOutline: hakiActive ? '#c026d3' : INK,
+      time,
+      compact: true,
+    });
     ctx.restore();
 
     // Dynamic stepped-pixel slash / impact smear during attack!

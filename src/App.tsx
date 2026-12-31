@@ -277,7 +277,7 @@ const DEFAULT_HUD: HudState = {
 };
 
 export default function App() {
-  const [savedPlayer, setSavedPlayer] = useState<PlayerData | null>(() => loadSaved());
+  const [savedPlayer, setSavedPlayer] = useState<PlayerData | null>(null);
   const [player, setPlayer] = useState<PlayerData | null>(null);
   const [hud, setHud] = useState<HudState>(DEFAULT_HUD);
   const [modalTab, setModalTab] = useState<ModalTab | null>(null);
@@ -393,11 +393,6 @@ export default function App() {
           }
           setCloudAccount(res.account);
           setSavedPlayer(clean);
-          try {
-            localStorage.setItem(SAVE_KEY_2D, JSON.stringify(clean));
-          } catch {
-            // Ignore localStorage quota
-          }
           lastCloudSavedHashRef.current = JSON.stringify(clean);
           setCloudSaveStatus('saved');
         }
@@ -413,7 +408,7 @@ export default function App() {
     };
   }, []);
 
-  // Persist player progress automatically in localStorage + debounced Firestore cloud auto-save
+  // Persist player progress automatically in Firestore cloud database (online-only)
   useEffect(() => {
     if (!player) return;
     const toSave: PlayerData = {
@@ -422,17 +417,11 @@ export default function App() {
       x: hud.x,
       y: hud.y,
     };
-    let serialized = '';
-    try {
-      serialized = JSON.stringify(toSave);
-      localStorage.setItem(SAVE_KEY_2D, serialized);
-      setSavedPlayer(toSave);
-    } catch {
-      // Ignore quota errors
-    }
+    const serialized = JSON.stringify(toSave);
+    setSavedPlayer(toSave);
     engineRef.current?.setPlayer(player);
 
-    if (cloudAccount && serialized && serialized !== lastCloudSavedHashRef.current) {
+    if (cloudAccount && serialized !== lastCloudSavedHashRef.current) {
       if (cloudSaveTimerRef.current) window.clearTimeout(cloudSaveTimerRef.current);
       setCloudSaveStatus('saving');
       cloudSaveTimerRef.current = window.setTimeout(() => {
@@ -444,7 +433,7 @@ export default function App() {
           .catch(() => {
             setCloudSaveStatus('error');
           });
-      }, 6000);
+      }, 4500);
     }
   }, [player, hud.zoneId, hud.x, hud.y, cloudAccount]);
 
@@ -850,7 +839,7 @@ export default function App() {
     const eqSummary: Partial<Record<EquipSlot, RemoteEquipVisual>> = {};
     (['arma', 'sombrero', 'abrigo', 'pantalon', 'botas', 'amuleto'] as EquipSlot[]).forEach((slot) => {
       const it = p.equipment[slot];
-      if (it) eqSummary[slot] = { slot, color: it.color, shape: it.shape, rarity: it.rarity, upgradeLevel: it.upgradeLevel };
+      if (it) eqSummary[slot] = { slot, templateId: it.templateId, color: it.color, shape: it.shape, rarity: it.rarity, upgradeLevel: it.upgradeLevel };
     });
 
     setOnlineConnecting(true);
@@ -881,6 +870,13 @@ export default function App() {
           next[idx] = rp;
           return next;
         });
+      },
+      onPlayersReplace: (players) => {
+        setRemotePlayers(players.filter((x) => x.id !== playerClientId));
+      },
+      onServerNow: (serverNow) => {
+        serverClockOffsetRef.current = serverNow - Date.now();
+        setGameClock(getGameClock(Date.now() + serverClockOffsetRef.current));
       },
       onPlayerLeft: (id) => {
         setRemotePlayers((prev) => prev.filter((x) => x.id !== id));
@@ -1159,6 +1155,7 @@ export default function App() {
     }
     await logoutCloudAccount();
     setCloudAccount(null);
+    setSavedPlayer(null);
     setCloudSaveStatus('idle');
     lastCloudSavedHashRef.current = '';
     setModalTab(null);
@@ -1166,7 +1163,7 @@ export default function App() {
   }, [cloudAccount, hud.zoneId, hud.x, hud.y]);
 
   const handleContinue = () => {
-    if (!savedPlayer) return;
+    if (!cloudAccount || !savedPlayer) return;
     retroAudio.unlock();
     const z = ZONE_MAP[savedPlayer.zoneId] || ZONES[0];
     setHud((prev) => ({
@@ -2051,8 +2048,6 @@ export default function App() {
         onLogout={() => {
           void handleLogoutAccount();
         }}
-        onImportJson={handleImportJson}
-        onExportJson={handleExportJson}
       />
     );
   }
@@ -3523,6 +3518,30 @@ export default function App() {
           onSpawnSeaKing={() => engineRef.current?.spawnSeaKingNow()}
           onSpawnWildFruit={() => engineRef.current?.spawnWildFruitNow()}
         />
+      )}
+
+      {/* Online-Only Connection Guard (shown only after repeated sync failures while auto-retrying) */}
+      {!wsConnected && !onlineConnecting && (
+        <div className="fixed inset-0 z-[60] bg-[#060d16]/80 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl naval-card border-2 border-[#38bdf8]/75 p-5 text-center space-y-3 shadow-2xl">
+            <div className="font-display text-lg font-bold text-[#fef3c7]">
+              Reconectando al Servidor Online
+            </div>
+            <p className="text-xs text-[#cbd5e1] leading-relaxed">
+              Gran Línea 2D es un juego <strong>100% Online</strong>. Estamos restableciendo tu conexión con el mundo automáticamente...
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setOnlineConnecting(true);
+                onlineRef.current?.forceReconnect();
+              }}
+              className="px-4 py-2 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer"
+            >
+              Reintentar ahora
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

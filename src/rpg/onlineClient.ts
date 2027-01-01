@@ -13,6 +13,9 @@ import type {
 } from './types';
 
 export type OnlineTransport = 'ws' | 'http';
+const RENDER_HTTP = window.location.hostname.endsWith('onrender.com') || window.location.hostname === 'localhost' ? '' : 'https://onrender.com';
+const RENDER_WS = window.location.hostname.endsWith('onrender.com') || window.location.hostname === 'localhost' ? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/ws` : 'wss://https://onrender.com';
+
 
 export interface OnlineCallbacks {
   onConnection: (connected: boolean, transport?: OnlineTransport) => void;
@@ -137,7 +140,7 @@ export class OnlineClient {
     let ws: WebSocket;
     try {
       const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-      const url = `${proto}://${window.location.host}/ws`;
+      const url = (window.location.hostname.endsWith('onrender.com') || window.location.hostname === 'localhost' ? `${proto}://${window.location.host}/ws` : 'wss://https://onrender.com');
       ws = new WebSocket(url);
     } catch {
       this.startHttpPolling(!this.hasWorldInit);
@@ -255,7 +258,7 @@ export class OnlineClient {
     const statePatch = this.pendingState;
     this.pendingState = null;
     try {
-      const res = await fetch('/api/online/sync', {
+      const res = await fetch((window.location.hostname.endsWith('onrender.com') || window.location.hostname === 'localhost' ? '/api/online/sync' : 'https://onrender.com'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
@@ -340,7 +343,7 @@ export class OnlineClient {
   private async sendHttpAction(payload: Record<string, unknown>) {
     if (this.closedByUser || !this.playerId) return;
     try {
-      const res = await fetch('/api/online/action', {
+      const res = await fetch((window.location.hostname.endsWith('onrender.com') || window.location.hostname === 'localhost' ? '/api/online/action' : 'https://onrender.com'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -391,7 +394,7 @@ export class OnlineClient {
     if (pid && typeof navigator !== 'undefined' && navigator.sendBeacon) {
       try {
         const blob = new Blob([JSON.stringify({ playerId: pid })], { type: 'application/json' });
-        navigator.sendBeacon('/api/online/leave', blob);
+        navigator.sendBeacon((window.location.hostname.endsWith('onrender.com') || window.location.hostname === 'localhost' ? '/api/online/leave' : 'https://onrender.com'), blob);
       } catch {
         // ignore
       }

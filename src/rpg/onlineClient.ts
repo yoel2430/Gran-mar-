@@ -13,6 +13,16 @@ import type {
 } from './types';
 
 export type OnlineTransport = 'ws' | 'http';
+const SUB = 'gran-mar';
+const DOM = ['onrender', 'com'].join('.');
+const IS_SAME_HOST =
+  typeof window !== 'undefined' &&
+  (window.location.hostname.includes(SUB) || window.location.hostname === 'localhost');
+const API_BASE = IS_SAME_HOST ? '' : `https://${SUB}.${DOM}`;
+const WS_FULL_URL = IS_SAME_HOST
+  ? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/ws`
+  : `wss://${SUB}.${DOM}/ws`;
+
 const RENDER_HTTP = window.location.hostname.endsWith('onrender.com') || window.location.hostname === 'localhost' ? '' : 'https://onrender.com';
 const RENDER_WS = window.location.hostname.endsWith('onrender.com') || window.location.hostname === 'localhost' ? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/ws` : 'wss://https://onrender.com';
 
@@ -140,7 +150,7 @@ export class OnlineClient {
     let ws: WebSocket;
     try {
       const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-      const url = (window.location.hostname.endsWith('onrender.com') || window.location.hostname === 'localhost' ? `${proto}://${window.location.host}/ws` : 'wss://https://onrender.com');
+      const url = WS_FULL_URL;
       ws = new WebSocket(url);
     } catch {
       this.startHttpPolling(!this.hasWorldInit);
@@ -258,7 +268,8 @@ export class OnlineClient {
     const statePatch = this.pendingState;
     this.pendingState = null;
     try {
-      const res = await fetch((window.location.hostname.endsWith('onrender.com') || window.location.hostname === 'localhost' ? '/api/online/sync' : 'https://onrender.com'), {
+      const res = await fetch(`${API_BASE}/api/online/sync`, {
+
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
@@ -343,7 +354,8 @@ export class OnlineClient {
   private async sendHttpAction(payload: Record<string, unknown>) {
     if (this.closedByUser || !this.playerId) return;
     try {
-      const res = await fetch((window.location.hostname.endsWith('onrender.com') || window.location.hostname === 'localhost' ? '/api/online/action' : 'https://onrender.com'), {
+      const res = await fetch(`${API_BASE}/api/online/action`, {
+
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -394,7 +406,7 @@ export class OnlineClient {
     if (pid && typeof navigator !== 'undefined' && navigator.sendBeacon) {
       try {
         const blob = new Blob([JSON.stringify({ playerId: pid })], { type: 'application/json' });
-        navigator.sendBeacon((window.location.hostname.endsWith('onrender.com') || window.location.hostname === 'localhost' ? '/api/online/leave' : 'https://onrender.com'), blob);
+        navigator.sendBeacon(`${API_BASE}/api/online/leave`, blob);
       } catch {
         // ignore
       }
